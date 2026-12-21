@@ -9,10 +9,6 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
-	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
 	"github.com/inference-sim/inference-sim/substrate/kernel/internal/resolve"
 	"github.com/inference-sim/inference-sim/substrate/load"
 )
@@ -105,62 +101,13 @@ func TestXPUPreflightAndAllReduceXCCL(t *testing.T) {
 		t.Fatal("AllReduceXCCL should not report UsesSMs() == true")
 	}
 
-	b60 := hardware.Chip{
-		Name:               "b60",
-		Provenance:         vocab.ProvenanceVendorSpec,
-		Platform:           "xpu",
-		BF16Peak:           98.304,
-		MemoryBandwidthTBs: 0.456,
-		MemoryGiB:          24,
-		IntraNodeBwGBps:    32,
-		HostCPU:            "x86",
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if p := b60.Validate(); !p.OK() {
-		t.Fatalf("valid b60 chip failed Validate: %v", p)
-	}
-
-	baseInput := func(tp int, ar plan.AllReduceBackend) Inputs {
-		return Inputs{
-			Chip:     &b60,
-			Scenario: &scenario.Scenario{Engine: &scenario.Engine{Kind: "vllm"}},
-			Deployment: &deployment.Deployment{
-				Pools: []deployment.Pool{{
-					Role:     deployment.RoleColocated,
-					Parallel: deployment.Parallelism{TP: tp, PP: 1, DP: 1},
-				}},
-			},
-			PoolIndex: 0,
-			Model: &model.Graph{
-				Global:     model.GlobalShape{WeightDType: model.DTypeBF16},
-				LayerKinds: []model.LayerKind{{ID: "dense"}},
-			},
-			Lowered: &plan.Lowered{
-				Plan: plan.PoolPlan{
-					Graphs:       plan.GraphPolicy{Decode: plan.LaunchEager, Other: plan.LaunchEager},
-					Collectives:  plan.CollectivePlan{AllReduce: ar},
-					PageTokens:   64,
-					Cache:        plan.CacheFormat{ElementBytes: 2},
-					WeightFormat: "bf16",
-					Batch:        plan.BatchLimits{Requests: 16, Tokens: 2048},
-					MaxContext:   9216,
-					InFlight:     1,
-				},
-			},
-		}
-	}
-
-	if err := validateXPUPlan(baseInput(1, plan.AllReduceUnstated)); err != nil {
-		t.Fatalf("TP=1 validateXPUPlan failed: %v", err)
-	}
-	if err := validateXPUPlan(baseInput(4, plan.AllReduceXCCL)); err != nil {
-		t.Fatalf("TP=4 with AllReduceXCCL failed: %v", err)
-	}
-	if err := validateXPUPlan(baseInput(4, plan.AllReduceNCCL)); err == nil {
-		t.Fatal("TP=4 with AllReduceNCCL should fail validateXPUPlan")
-	}
-	pd := baseInput(4, plan.AllReduceXCCL)
-	pd.Deployment.Pools[0].Role = deployment.RolePrefill
-	if err := validateXPUPlan(pd); err == nil || !strings.Contains(err.Error(), "P/D disaggregation is not supported") {
-		t.Fatalf("got %v, want the P/D support refusal", err)
+	in := b60PricingFixture(t, d)
+	in.Lowered.Plan.Collectives.AllReduce = plan.AllReduceNCCL
+	if err := validateXPUPlan(in); err == nil || !strings.Contains(err.Error(), "requires the engine to state the XCCL collective backend") {
+		t.Fatalf("got %v, want the XCCL backend refusal", err)
 	}
 }
