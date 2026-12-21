@@ -1774,16 +1774,6 @@ coefficients:
         - {kind: model, cite: "https://github.com/ai-dynamo/aisimulate/blob/77ee9fc0dbce4563fe17b25ad591a95486c8dd2c/python/aisimulate/src/aisimulate_core/systems/data/b60/attention/vllm/0.28.0/context_attention_perf.parquet", role: primary}
       rationale: >
         Effective compute scale for GQA prefill attention on Intel Arc Pro B60.
-  - attention_prefill_m_half:
-      value: 192
-      units: tokens
-      method: assumed
-      fitted: false
-      scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
-      sources:
-        - {kind: model, cite: "Intel Arc Pro B60 GQA prefill attention calibration", role: primary}
-      rationale: >
-        Half-saturation query-token count for GQA prefill attention on Intel Arc Pro B60.
   - attention_decode_floor:
       value: 8.5
       units: us_per_transfer

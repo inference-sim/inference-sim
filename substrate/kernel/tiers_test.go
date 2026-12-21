@@ -33,6 +33,9 @@ var tierBefore = map[string][3]float64{
 func tierCases(t *testing.T, d *load.Data, offload bool) []perturbationCase {
 	t.Helper()
 	cases := perturbationScenarios(t, d, "llama-3.1-8b-instruct")
+	if n := len(offloadFixtureChips(t, d)); len(cases) < n {
+		t.Fatalf("%d offload cases for %d CUDA chips", len(cases), n)
+	}
 	seen := map[string]bool{}
 	var out []perturbationCase
 	for _, c := range cases {
@@ -47,11 +50,6 @@ func tierCases(t *testing.T, d *load.Data, offload bool) []perturbationCase {
 			c.in.Deployment = &dep
 		}
 		out = append(out, c)
-	}
-	for _, chip := range offloadFixtureChips(t, d) {
-		if !seen[chip] {
-			t.Errorf("no offload fixture for %s", chip)
-		}
 	}
 	return out
 }

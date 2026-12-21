@@ -26,7 +26,7 @@ func xpuPreflight(in Inputs) error {
 	}
 	if in.Chip.Name != "b60" ||
 		(pl.TP != 1 && pl.TP != 2 && pl.TP != 4) || pl.PP != 1 || pl.DP != 1 || pl.PCP > 1 || pl.DCP > 1 ||
-		pl.EnableExpertParallel || in.Draft != nil ||
+		low.Collectives.MoEDispatches || low.Collectives.SequenceParallelModel || in.Draft != nil ||
 		in.Deployment.StatesOffload() {
 		return fmt.Errorf("XPU pricing requires B60, TP 1/2/4, PP=DP=1, no expert or context parallelism, offload or draft")
 	}

@@ -391,13 +391,6 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 	} else {
 		elementwise += s.tokensF * head.ElementwiseTokenShardedBytesPerToken
 	}
-	if k.chip.EffectivePlatform() == "xpu" {
-		for _, node := range k.graph.Head {
-			if node.Role == "hidden_row_select" {
-				elementwise += (s.logitsRows - s.tokensF) * float64(node.BytesPerToken)
-			}
-		}
-	}
 	// The final mHC post, where the measured form covers it.
 	mhcSM, mhcBytes := k.mhcSeconds(&head, s, k.layout.ModelSequenceParallel)
 	elementwise = math.Max(elementwise-mhcBytes, 0)

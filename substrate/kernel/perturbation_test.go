@@ -2,7 +2,6 @@ package latencykernel
 
 import (
 	"fmt"
-	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,11 +15,13 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
+	"github.com/inference-sim/inference-sim/substrate/kernel/internal/price"
 	"github.com/inference-sim/inference-sim/substrate/load"
 	"gopkg.in/yaml.v3"
 )
@@ -38,9 +39,19 @@ func pricesOf(k *Kernel) string {
 	// A prefill of the engine's whole token budget, which is where a collective's message is
 	// large enough for its bandwidth ceiling (the peak rate) to bind rather than its ramp.
 	huge := kernel.ReqShape{Scheduled: 8192, PromptLen: 8192}
+	if k.allReduce == plan.AllReduceXCCL {
+		huge = kernel.ReqShape{Scheduled: 2048, PromptLen: 2048}
+	}
 	for _, reqs := range [][]kernel.ReqShape{{decode}, {prefill}, {decode, prefill, decode}, {huge}} {
 		e := k.StepTime(kernel.Batch{DecodeThreshold: 1, Reqs: reqs})
 		fmt.Fprintf(&b, "step %d %d|", e.Overlap, e.NoOverlap)
+	}
+	if k.allReduce == plan.AllReduceXCCL {
+		for _, op := range []model.Op{model.OpAllReduce, model.OpAllGather} {
+			for _, bytes := range []float64{4 << 10, 1 << 20, 64 << 20} {
+				fmt.Fprintf(&b, "collective %g|", k.collectiveSeconds(collKey{Op: op, Group: price.GroupTP}, bytes))
+			}
+		}
 	}
 	fmt.Fprintf(&b, "host %d %d %d|", k.AdmissionOverhead(1024), k.OutputTokenOverhead(), k.CompletionOverhead())
 	// A transfer to and from each tier, at a small and a large size and at two queue depths.
@@ -58,7 +69,9 @@ func pricesOf(k *Kernel) string {
 			}
 		}
 	}
-	fmt.Fprintf(&b, "pd %d", k.PDTransferTime(4096, kernel.Placement{Node: 0, Pool: deployment.RolePrefill}, kernel.Placement{Node: 1, Pool: deployment.RoleDecode}))
+	if k.allReduce != plan.AllReduceXCCL {
+		fmt.Fprintf(&b, "pd %d", k.PDTransferTime(4096, kernel.Placement{Node: 0, Pool: deployment.RolePrefill}, kernel.Placement{Node: 1, Pool: deployment.RoleDecode}))
+	}
 	return b.String()
 }
 
@@ -466,8 +479,8 @@ func TestEveryCoefficientFamilyChangesSomePriceOrIsListed(t *testing.T) {
 	var pricedSet, readSet sync.Map
 	var built atomic.Int64
 	pairs := perturbationPairs(t, d, nil)
-	errAt := make([]error, len(pairs))
-	forEachPerturbationPair(t, d, pairs, perturbationWorkers(t), func(pi int, cases []perturbationCase) {
+	errAt := make([]error, len(pairs)+1)
+	perturb := func(pi int, cases []perturbationCase) {
 		built.Add(int64(len(cases)))
 		for _, s := range cases {
 			base, err := New(s.in)
@@ -499,7 +512,9 @@ func TestEveryCoefficientFamilyChangesSomePriceOrIsListed(t *testing.T) {
 				}
 			}
 		}
-	})
+	}
+	forEachPerturbationPair(t, d, pairs, perturbationWorkers(t), perturb)
+	perturb(len(pairs), []perturbationCase{{label: "qwen2.5-7b-instruct/b60/tp4", in: b60PricingFixture(t, d)}})
 	if built.Load() < 400 {
 		t.Fatalf("only %d scenarios build; the perturbation is not reaching the kernel", built.Load())
 	}

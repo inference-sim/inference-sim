@@ -12,7 +12,42 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
 	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
+	"github.com/inference-sim/inference-sim/substrate/load"
 )
+
+func b60PricingFixture(t *testing.T, d *load.Data) Inputs {
+	t.Helper()
+	return planCase(t, d, "qwen2.5-7b-instruct", "b60", 1, "tp: 4, dp: 1, pp: 1", func(l *plan.Lowered) {
+		p := &l.Plan
+		p.Batch = plan.BatchLimits{Requests: 16, Tokens: 2048}
+		p.PageTokens = 64
+		p.Graphs.Decode, p.Graphs.Other = plan.LaunchEager, plan.LaunchEager
+		p.WeightFormat = "bf16"
+		p.Collectives.AllReduce = plan.AllReduceXCCL
+	})
+}
+
+func TestB60CatalogPricingAndOffloadRefusal(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := b60PricingFixture(t, d)
+	k, err := New(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := k.StepTime(kernel.Batch{Reqs: []kernel.ReqShape{{Scheduled: 1, Computed: 4095, PromptLen: 4096}}, DecodeThreshold: 1})
+	if e.Overlap <= 0 || e.NoOverlap < e.Overlap {
+		t.Fatalf("invalid B60 decode price: %+v", e)
+	}
+	dep := *in.Deployment
+	dep.Offload = &deployment.Offload{Tiers: []deployment.Tier{{Device: "cpu_dram", Bytes: 1 << 30}}}
+	in.Deployment = &dep
+	if _, err := New(in); err == nil || !strings.Contains(err.Error(), "offload") {
+		t.Fatalf("got %v, want the XPU offload refusal", err)
+	}
+}
 
 func TestPlatformCoefficientsKeepsB60AndFabricEntries(t *testing.T) {
 	sets := []*coefficient.Set{

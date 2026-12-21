@@ -112,6 +112,9 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 		if pool.Role != deployment.RoleColocated || in.Deployment.StatesPDTransfer() {
 			return nil, fmt.Errorf("B60 XPU supports only aggregated deployments; P/D disaggregation is not supported")
 		}
+		if pool.Parallel.EnableExpertParallel {
+			return nil, fmt.Errorf("B60 XPU does not support expert parallelism")
+		}
 		if (in.Settings.AttentionBackend != "" && !strings.EqualFold(in.Settings.AttentionBackend, "auto")) ||
 			(in.Settings.AttentionConfigBackend != "" && !strings.EqualFold(in.Settings.AttentionConfigBackend, "auto")) {
 			return nil, fmt.Errorf("B60 XPU requires automatic attention backend selection")
