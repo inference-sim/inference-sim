@@ -178,7 +178,7 @@ func stackCommit(t *testing.T, kind string) string {
 // commit stack.json pins and of the committed cases.
 func agreementSpace(t *testing.T, engine string) (agreementCases, map[string]agreementVerdict, agreementVerdicts) {
 	t.Helper()
-	dir := filepath.Join("..", "engines", engine, "oracle", "agreement")
+	dir := agreementDir(engine)
 	raw := readMaybeGz(t, filepath.Join(dir, "cases.json"))
 	var cases agreementCases
 	if err := json.Unmarshal(raw, &cases); err != nil {
@@ -465,8 +465,74 @@ func classifyAgreement(v agreementVerdict, ok bool, blisAccepted bool, blisCause
 	return agreeCause
 }
 
+// agreementCountErrors compares a run's counts with known_causes.json. Any run fails on a cause the
+// file does not hold or a count above the one it holds (pr_cases on the PR subset, cases on a full
+// run). A full run of the committed space also fails on any count, cases or pr_cases, below or
+// beside the file's, on the classes and on the started list, so every number the file commits is
+// the code's; a full run of another space (agreementSpaceEnv) holds the head only from above, and
+// a head that improves on that space passes.
+func agreementCountErrors(known agreementCauses, seen, prSeen map[[2]string]int, counts map[string]int, started []string, example map[[2]string]string, full, other bool) []string {
+	var errs []string
+	limit, prLimit := map[[2]string]int{}, map[[2]string]int{}
+	for _, c := range known.Causes {
+		key := [2]string{c.Class, c.Cause}
+		limit[key], prLimit[key] = c.Cases, c.PRCases
+		if !full {
+			limit[key] = c.PRCases
+		}
+	}
+	for key, n := range seen {
+		max, listed := limit[key]
+		switch {
+		case !listed:
+			errs = append(errs, fmt.Sprintf("%s for a cause known_causes.json does not hold, %d cases, e.g. %s\n  BLIS: %s", key[0], n, example[key], key[1]))
+		case n > max:
+			errs = append(errs, fmt.Sprintf("%s: %d cases, more than the %d known_causes.json holds, e.g. %s\n  BLIS: %s", key[0], n, max, example[key], key[1]))
+		}
+	}
+	if !full || other {
+		sort.Strings(errs)
+		return errs
+	}
+	for key, max := range limit {
+		if n := seen[key]; n < max {
+			errs = append(errs, fmt.Sprintf("%s: %d cases now, below the %d known_causes.json holds: commit the lower count (-update-agreement-gaps)\n  BLIS: %s", key[0], n, max, key[1]))
+		}
+		if n := prSeen[key]; n != prLimit[key] {
+			errs = append(errs, fmt.Sprintf("%s: %d cases in the PR subset, and known_causes.json holds %d: commit the counts (-update-agreement-gaps)\n  BLIS: %s", key[0], n, prLimit[key], key[1]))
+		}
+	}
+	if !reflect.DeepEqual(counts, known.Classes) {
+		errs = append(errs, fmt.Sprintf("cases by class are %v, and known_causes.json states %v: commit them (-update-agreement-gaps)", counts, known.Classes))
+	}
+	if !reflect.DeepEqual(sortedCopy(started), sortedCopy(known.Started)) {
+		errs = append(errs, fmt.Sprintf("%d cases started by both, and known_causes.json lists %d others: commit them (-update-agreement-gaps)", len(started), len(known.Started)))
+	}
+	sort.Strings(errs)
+	return errs
+}
+
+func sortedCopy(s []string) []string {
+	c := append([]string{}, s...)
+	sort.Strings(c)
+	return c
+}
+
+// agreementSpaceEnv names a directory holding another agreement space for each engine,
+// <dir>/<engine>/{cases.json.gz,verdicts.json.gz,known_causes.json}, that the test reads in place of
+// the committed one. internal/ratchetcheck writes the base's space there to hold the head's code to
+// the base's counts over the base's cases when a pull request re-draws the space at the pin.
+const agreementSpaceEnv = "BLIS_AGREEMENT_SPACE"
+
+func agreementDir(engine string) string {
+	if d := os.Getenv(agreementSpaceEnv); d != "" {
+		return filepath.Join(d, engine)
+	}
+	return filepath.Join("..", "engines", engine, "oracle", "agreement")
+}
+
 func agreementCausesPath(engine string) string {
-	return filepath.Join("..", "engines", engine, "oracle", "agreement", "known_causes.json")
+	return filepath.Join(agreementDir(engine), "known_causes.json")
 }
 
 // agreementCause is one line of known_causes.json: a class of disagreement, the BLIS cause, and
@@ -495,17 +561,18 @@ type agreementCauses struct {
 	UnenrolledCauses map[string]string `json:"unenrolled_causes,omitempty"`
 }
 
-// unenrolledCauses are the causes -update-agreement-gaps commits: each stated cause, and for a model
-// unenrolled for the first time with none stated, one this change adds to the catalog, the reason gen
-// writes. It lands in the committed file, so the ratchet (internal/ratchetcheck) still sees every new
-// model, and still refuses one the base's catalog holds.
+// unenrolledCauses are the causes -update-agreement-gaps commits, one per model still unenrolled: its
+// stated cause, or, for a model unenrolled for the first time with none stated, one this change adds to
+// the catalog, the reason gen writes. A model the run enrolled loses its cause, as the agreement test
+// requires. The causes land in the committed file, so the ratchet (internal/ratchetcheck) still sees
+// every new model, and still refuses one the base's catalog holds.
 func unenrolledCauses(known agreementCauses, unenrolled []string, gen func(string) string) map[string]string {
 	causes := map[string]string{}
-	for m, why := range known.UnenrolledCauses {
-		causes[m] = why
-	}
 	for _, m := range unenrolled {
-		if _, stated := causes[m]; !stated && !contains(known.Unenrolled, m) {
+		switch why, stated := known.UnenrolledCauses[m]; {
+		case stated:
+			causes[m] = why
+		case !contains(known.Unenrolled, m):
 			causes[m] = gen(m)
 		}
 	}
@@ -595,6 +662,8 @@ func runEngineAgreement(t *testing.T, engine string) {
 	full := len(selected) == len(cases.Cases)
 	known := readAgreementCauses(t, engine)
 	// Enrolment: every catalog model (a separate drafter beside a target) has a recorded verdict.
+	// Another space (agreementSpaceEnv) was enrolled against its own catalog: only its counts bind.
+	other := os.Getenv(agreementSpaceEnv) != ""
 	enrolled := map[string]bool{}
 	for _, c := range cases.Cases {
 		if v, ok := verdicts[c.Name]; ok && v.InputMissing == "" {
@@ -611,26 +680,21 @@ func runEngineAgreement(t *testing.T, engine string) {
 			unenrolled = append(unenrolled, m)
 		}
 		switch {
-		case *updateAgreementGaps:
+		case *updateAgreementGaps, other:
 		case !enrolled[m] && !listed:
 			t.Errorf("%s: the catalog model has no recorded %s verdict (no configuration: %v)", m, engine, contains(run.rec.Provenance.NoConfiguration, m))
 		case enrolled[m] && listed:
 			t.Errorf("%s: listed as unenrolled in known_causes.json, now has verdicts: take it off the list", m)
 		}
 	}
+	// The update drops the cause of a model this run enrolled (unenrolledCauses), as it takes the model
+	// off the list above.
 	for m := range known.UnenrolledCauses {
-		if !contains(unenrolled, m) {
+		if !*updateAgreementGaps && !other && !contains(unenrolled, m) {
 			t.Errorf("%s: known_causes.json states why it is unenrolled, and it is not: drop the cause", m)
 		}
 	}
 
-	limit := map[[2]string]int{}
-	for _, c := range known.Causes {
-		limit[[2]string{c.Class, c.Cause}] = c.Cases
-		if !full {
-			limit[[2]string{c.Class, c.Cause}] = c.PRCases
-		}
-	}
 	inSubset := map[string]bool{}
 	for _, c := range agreementSubset(cases.Cases, verdicts, known.Started) {
 		inSubset[c.Name] = true
@@ -671,24 +735,8 @@ func runEngineAgreement(t *testing.T, engine string) {
 		}
 	}
 	if !*updateAgreementGaps {
-		for key, n := range seen {
-			max, listed := limit[key]
-			switch {
-			case !listed:
-				t.Errorf("%s for a cause known_causes.json does not hold, %d cases, e.g. %s\n  BLIS: %s", key[0], n, example[key], key[1])
-			case n > max:
-				t.Errorf("%s: %d cases, more than the %d known_causes.json holds, e.g. %s\n  BLIS: %s", key[0], n, max, example[key], key[1])
-			}
-		}
-		if full {
-			for key, max := range limit {
-				if n := seen[key]; n < max {
-					t.Errorf("%s: %d cases now, below the %d known_causes.json holds: commit the lower count (-update-agreement-gaps)\n  BLIS: %s", key[0], n, max, key[1])
-				}
-			}
-			if !reflect.DeepEqual(counts, known.Classes) {
-				t.Errorf("cases by class are %v, and known_causes.json states %v: commit them (-update-agreement-gaps)", counts, known.Classes)
-			}
+		for _, e := range agreementCountErrors(known, seen, prSeen, counts, started, example, full, other) {
+			t.Error(e)
 		}
 	}
 	var classes []string
@@ -740,11 +788,12 @@ func runEngineAgreement(t *testing.T, engine string) {
 	}
 }
 
-// A model unenrolled for the first time gets a written cause; a stated cause is kept, and a model
-// already listed as unenrolled is not given one. The cause names the architecture, a drafter's
-// targets and the engine's pin.
+// A model unenrolled for the first time gets a written cause; a stated cause is kept while its model
+// is unenrolled and dropped once the run enrolls it; a model already listed as unenrolled is not given
+// one. The cause names the architecture, a drafter's targets and the engine's pin.
 func TestUnenrolledCausesAreWrittenForNewModels(t *testing.T) {
-	known := agreementCauses{Unenrolled: []string{"old"}, UnenrolledCauses: map[string]string{"stated": "by hand"}}
+	known := agreementCauses{Unenrolled: []string{"old"}, UnenrolledCauses: map[string]string{"stated": "by hand",
+		"enrolled": "was new to the catalog"}}
 	got := unenrolledCauses(known, []string{"old", "stated", "new"}, func(m string) string { return "gen " + m })
 	want := map[string]string{"stated": "by hand", "new": "gen new"}
 	if !reflect.DeepEqual(got, want) {
@@ -760,5 +809,69 @@ func TestUnenrolledCausesAreWrittenForNewModels(t *testing.T) {
 				t.Errorf("%s: cause %q does not name %s", engine, why, part)
 			}
 		}
+	}
+}
+
+// A full run of the committed space pins every number known_causes.json commits; a full run of
+// another space (the ratchet's hold over the base's space) and a PR-subset run bound it only from
+// above.
+func TestAgreementCountErrorsPinTheCommittedCounts(t *testing.T) {
+	x, y := [2]string{"coverage_gap", "x"}, [2]string{"coverage_gap", "y"}
+	known := agreementCauses{
+		Causes:  []agreementCause{{Class: "coverage_gap", Cause: "x", Cases: 10, PRCases: 2}},
+		Classes: map[string]int{"agrees": 5, "coverage_gap": 10},
+		Started: []string{"a", "b"},
+	}
+	type run struct {
+		seen, pr map[[2]string]int
+		counts   map[string]int
+		started  []string
+	}
+	same := run{map[[2]string]int{x: 10}, map[[2]string]int{x: 2}, map[string]int{"agrees": 5, "coverage_gap": 10}, []string{"b", "a"}}
+	with := func(edit func(*run)) run {
+		r := run{map[[2]string]int{x: 10}, map[[2]string]int{x: 2}, map[string]int{"agrees": 5, "coverage_gap": 10}, []string{"b", "a"}}
+		edit(&r)
+		return r
+	}
+	for _, c := range []struct {
+		name        string
+		r           run
+		full, other bool
+		want        string // substring of the errors; "" passes
+	}{
+		{"full, equal", same, true, false, ""},
+		{"full, a rise", with(func(r *run) { r.seen[x] = 11 }), true, false, "11 cases, more than the 10"},
+		{"full, a new cause", with(func(r *run) { r.seen[y] = 1 }), true, false, "does not hold, 1 cases"},
+		{"full, a fall", with(func(r *run) { r.seen[x] = 9 }), true, false, "below the 10"},
+		{"full, pr_cases off", with(func(r *run) { r.pr[x] = 1 }), true, false, "1 cases in the PR subset, and known_causes.json holds 2"},
+		{"full, classes off", with(func(r *run) { r.counts["agrees"] = 6 }), true, false, "cases by class"},
+		{"full, started off", with(func(r *run) { r.started = []string{"a"} }), true, false, "started by both"},
+		{"subset, within pr_cases", with(func(r *run) { r.seen[x] = 2; r.pr[x] = 0 }), false, false, ""},
+		{"subset, above pr_cases", with(func(r *run) { r.seen[x] = 3 }), false, false, "3 cases, more than the 2"},
+		{"other space, improved", with(func(r *run) { r.seen[x] = 4; r.pr[x] = 0; r.counts["agrees"] = 9; r.started = nil }), true, true, ""},
+		{"other space, a rise", with(func(r *run) { r.seen[x] = 11 }), true, true, "11 cases, more than the 10"},
+		{"other space, a new cause", with(func(r *run) { r.seen[y] = 1 }), true, true, "does not hold"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := strings.Join(agreementCountErrors(known, c.r.seen, c.r.pr, c.r.counts, c.r.started, map[[2]string]string{}, c.full, c.other), "\n")
+			if c.want == "" && got != "" || c.want != "" && !strings.Contains(got, c.want) {
+				t.Errorf("errors %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// BLIS_AGREEMENT_SPACE moves every file of the space the test reads; unset, the committed one.
+func TestAgreementDirReadsAnotherSpace(t *testing.T) {
+	committed := filepath.Join("..", "engines", "sglang", "oracle", "agreement")
+	if got := agreementDir("sglang"); got != committed {
+		t.Errorf("unset: %s, want %s", got, committed)
+	}
+	t.Setenv(agreementSpaceEnv, "/base")
+	if got, want := agreementDir("sglang"), filepath.Join("/base", "sglang"); got != want {
+		t.Errorf("set: %s, want %s", got, want)
+	}
+	if got, want := agreementCausesPath("sglang"), filepath.Join("/base", "sglang", "known_causes.json"); got != want {
+		t.Errorf("causes: %s, want %s", got, want)
 	}
 }

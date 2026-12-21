@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"math/bits"
 	"net"
 	"slices"
 	"sort"
@@ -64,9 +65,10 @@ type Options struct {
 	Adapters []string
 	// PodLabels returns the labels of an instance's pod.
 	PodLabels func(id cluster.InstanceID, role cluster.PoolRole) map[string]string
-	// GatewayLatencyUs is the time from a request's arrival to the router's first look at it:
-	// the network and proxy hops before the Endpoint Picker.
+	// GatewayLatencyUs is the fixed delay before the Endpoint Picker sees a request.
 	GatewayLatencyUs int64
+	// GatewayLatencyPer1KTokensUs adds microseconds per 1,000 prompt tokens to that delay.
+	GatewayLatencyPer1KTokensUs int64
 	// ScrapeJitter bounds the seeded phase offset of each endpoint's metrics collection.
 	ScrapeJitter time.Duration
 	// KVEventDelayUs is the time from an engine publishing its KV events (at the end of a step)
@@ -164,6 +166,8 @@ type Gateway struct {
 type endpoint struct {
 	inst *cluster.InstanceSimulator
 	ep   embed.Endpoint
+	// offloadTokens is the largest CPU capacity reported on this endpoint's scrapes.
+	offloadTokens int64
 	// registered is set once the router has been told of the endpoint.
 	registered bool
 	ready      bool
@@ -252,16 +256,14 @@ func (g *Gateway) Start(host cluster.GatewayHost) (err error) {
 	g.router = router
 	g.rt.setScope(router.Pool().ID())
 
-	var endpointBlocks []int64
+	// Preserve the initial budget for all engines, including ranks that share an endpoint.
+	var capacities []endpointCapacity
 	for _, inst := range host.Instances() {
-		endpointBlocks = append(endpointBlocks, inst.TotalKVBlocks())
+		capacities = append(capacities, endpointCapacity{gpuBlocks: inst.TotalKVBlocks()})
 	}
 	page := promptPageSize(router.WantsKVEvents(), int(host.BlockSizeTokens()))
 	g.canon = newPromptCanon(g.rt.seed, page, 1, g.req.PrefixIndexes...)
-	g.canon.capacity = max(canonCapacity(g.req, endpointBlocks, host.BlockSizeTokens(), int64(g.canon.blockSize)), 1)
-	if g.canonCapacity > 0 {
-		g.canon.capacity = g.canonCapacity
-	}
+	g.growCanonCapacity(capacities)
 	g.kvHeld = map[cluster.InstanceID]map[string]int{}
 	g.kvChains = map[cluster.InstanceID]map[string]*engineChain{}
 	g.echoed = map[string]map[string]string{}
@@ -555,12 +557,45 @@ func (g *Gateway) sortedFlights() []string {
 // LiveCoroutines returns the number of router coroutines that have not finished.
 func (g *Gateway) LiveCoroutines() int { return g.rt.co.Live() }
 
+// routerArrival rounds the whole gateway delay once to the nearest microsecond.
+// A positive trip takes at least one tick. Keep the full product until division
+// so even a large rate that fits after scaling gives the right timestamp.
+func (o *Options) routerArrival(now, tokens int64) (int64, bool) {
+	fixed, rate := o.GatewayLatencyUs, o.GatewayLatencyPer1KTokensUs
+	if fixed < 0 || rate < 0 || fixed > math.MaxInt64-now {
+		return 0, false
+	}
+	at := now + fixed
+	if rate == 0 || tokens == 0 {
+		return at, true
+	}
+	hi, lo := bits.Mul64(uint64(tokens), uint64(rate))
+	if hi >= 500 { // product >= 1,000 * 2^63, so even the quotient overflows int64
+		return 0, false
+	}
+	us, remainder := bits.Div64(hi, lo, 1000)
+	if remainder >= 500 || (fixed == 0 && us == 0) {
+		us++
+	}
+	if us > uint64(math.MaxInt64-at) {
+		return 0, false
+	}
+	return at + int64(us), true
+}
+
 // OnArrival implements cluster.Gateway: the router sees the request after the gateway latency.
 func (g *Gateway) OnArrival(req *sim.Request) {
+	at, ok := g.opts.routerArrival(g.host.Now(), req.InputLen())
+	if !ok {
+		g.host.Abort(fmt.Errorf("request %s at %d µs: gateway_latency_us=%d and gateway_latency_per_1k_tokens_us=%d "+
+			"for %d prompt tokens must give a non-negative delay that fits the simulation clock",
+			req.ID, g.host.Now(), g.opts.GatewayLatencyUs, g.opts.GatewayLatencyPer1KTokensUs, req.InputLen()))
+		return
+	}
 	g.pending++
 	f := &flight{req: req, held: true, stream: req.Streaming}
 	g.flights[req.ID] = f
-	g.host.Schedule(g.host.Now()+g.opts.GatewayLatencyUs, PriorityRequest, false, func() { g.handleRequest(f) })
+	g.host.Schedule(at, PriorityRequest, false, func() { g.handleRequest(f) })
 	if req.Deadline > 0 {
 		// The client gives up at its deadline. While the router still holds the request (flow
 		// control), that cancels the request's context, as a client disconnect does; once it is
@@ -1254,22 +1289,59 @@ func promptPageSize(wantsKVEvents bool, enginePage int) int {
 	return routerDefaultBlockSizeTokens
 }
 
+type endpointCapacity struct {
+	gpuBlocks, offloadTokens int64
+}
+
+// The CPU tier appears after the engine's first step. Grow only when the
+// router learns a larger capacity for an index that uses it.
+func (g *Gateway) observeOffloadCapacity(id cluster.InstanceID, tokens int64) {
+	ep := g.endpoints[id]
+	if ep == nil || tokens <= ep.offloadTokens {
+		return
+	}
+	ep.offloadTokens = tokens
+	if !slices.ContainsFunc(g.req.ApproxPrefixIndexes, func(ix embed.ApproxPrefixIndex) bool { return ix.FollowsOffload }) {
+		return
+	}
+	// A router endpoint can represent several ranks. Its scrape covers all
+	// of them, so count the endpoint's index once. Only integer sums follow.
+	capacities := make([]endpointCapacity, 0, len(g.endpoints))
+	for _, ep := range g.endpoints {
+		if ep.inst.State != sim.InstanceStateTerminated {
+			capacities = append(capacities, endpointCapacity{gpuBlocks: ep.inst.TotalKVBlocks(), offloadTokens: ep.offloadTokens})
+		}
+	}
+	g.growCanonCapacity(capacities)
+}
+
+// growCanonCapacity sizes the canonicalizer at startup and when an endpoint first
+// publishes its offload capacity. Keep the existing chains and their token IDs.
+func (g *Gateway) growCanonCapacity(capacities []endpointCapacity) {
+	if g.canonCapacity > 0 {
+		g.canon.capacity = g.canonCapacity
+		return
+	}
+	needed := canonCapacity(g.req, capacities, g.host.BlockSizeTokens(), int64(g.canon.blockSize))
+	g.canon.capacity = max(g.canon.capacity, needed)
+}
+
 // canonCapacity is how many prefix chains the prompt canonicalizer remembers. It remembers a
 // conversation's prefix for at least as long as the router's approximate prefix indexes can: while
 // an index still holds a prompt, a returning conversation's prompt must canonicalize to the same
-// tokens, or the index sees a new prompt and the conversation loses its affinity. An index holds
-// EntriesPerEndpoint entries per endpoint (each endpoint's KV-cache blocks when it follows the
-// endpoint, as llm-d's autoTune does) of BlockTokens tokens each (the endpoint's block, floored at
-// MinBlockTokens, when it follows the endpoint). The canonicalizer's chains are chainTokens each
+// tokens, or the index sees a new prompt and the conversation loses its affinity. For autoTune
+// we budget one entry per GPU block until an offload tier the index follows is published.
+// The router then sizes each endpoint by its largest selected tier in whole router blocks
+// (approximateprefix.makeserver). The canonicalizer's chains are chainTokens each
 // (promptCanon.blockSize: the router's 64 tokens, or the engine's page or a smaller precise
 // producer's block when the router takes KV events), so an entry of b tokens is ceil(b /
 // chainTokens) chains. It keeps twice the indexes' total, a margin rather than a derived bound: the indexes
 // evict per endpoint and the canonicalizer across all of them, so their orders differ. It never
 // keeps less than twice the engines' KV blocks, the capacity before indexes were counted.
-func canonCapacity(req embed.Requirements, endpointBlocks []int64, engineBlock, chainTokens int64) int {
+func canonCapacity(req embed.Requirements, endpoints []endpointCapacity, engineBlock, chainTokens int64) int {
 	var kv int64
-	for _, b := range endpointBlocks {
-		kv += b
+	for _, ep := range endpoints {
+		kv += ep.gpuBlocks
 	}
 	capacity := 2 * kv
 	if chainTokens <= 0 {
@@ -1277,15 +1349,24 @@ func canonCapacity(req embed.Requirements, endpointBlocks []int64, engineBlock, 
 	}
 	var chains int64
 	for _, ix := range req.ApproxPrefixIndexes {
-		for _, b := range endpointBlocks {
-			entries, block := int64(ix.EntriesPerEndpoint), int64(ix.BlockTokens)
-			if ix.FollowsEndpoint {
-				if b > 0 {
-					entries = b
+		block := int64(ix.BlockTokens)
+		if ix.FollowsEndpoint {
+			block = max(engineBlock, int64(ix.MinBlockTokens))
+		}
+		chainsPerEntry := (block + chainTokens - 1) / chainTokens
+		for _, ep := range endpoints {
+			entries := int64(ix.EntriesPerEndpoint)
+			switch {
+			case ix.FollowsOffload && ep.offloadTokens > 0 && block > 0:
+				tokens := ep.offloadTokens
+				if ix.FollowsHBM {
+					tokens = max(tokens, ep.gpuBlocks*engineBlock)
 				}
-				block = max(engineBlock, int64(ix.MinBlockTokens))
+				entries = max(1, tokens/block)
+			case ix.FollowsEndpoint && ep.gpuBlocks > 0:
+				entries = ep.gpuBlocks
 			}
-			chains += entries * ((block + chainTokens - 1) / chainTokens)
+			chains += entries * chainsPerEntry
 		}
 	}
 	return int(max(capacity, 2*chains))

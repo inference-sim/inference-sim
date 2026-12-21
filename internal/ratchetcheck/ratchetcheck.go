@@ -20,7 +20,16 @@
 //     commit other than the base's, that commit is the pin the head's tree states, and the head's
 //     classes count 0 accepts_refused cases, the head's counts are the new baseline and are not
 //     compared with the base's, which counted another space; the check says so with both commits
-//     and the cases by class. Any other re-record is held to the counts;
+//     and the cases by class;
+//   - a re-drawn space (a catalog change re-draws it) re-baselines too: when the head's cases differ
+//     from the base's, the head's verdicts were recorded at the pin over exactly those cases (their
+//     cases_sha256), the head's classes count 0 accepts_refused cases, and the head's code holds the
+//     base's code's counts over the base's own cases (HoldToBase runs the agreement test on the
+//     base's space, whose verdicts the unchanged pin keeps true), the head's counts are the new
+//     baseline;
+//     the check says so with both cases digests and the cases by class. Either new baseline also
+//     needs every count the head commits (cases, pr_cases, classes, started) to be the head's code's
+//     over its own space (HeadCounts). Any other re-record is held to the counts;
 //   - a newly unenrolled model passes only when the base's catalog lacks it and unenrolled_causes
 //     states why the engine gives it no verdict.
 package ratchetcheck
@@ -28,6 +37,7 @@ package ratchetcheck
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -49,15 +59,24 @@ var (
 	}
 )
 
-// Space is what an engine's known_causes.json was counted on: the recorded verdicts (whose
-// provenance names the engine commit they were recorded at) and the file that states the pin.
-type Space struct{ Verdicts, Pin string }
+// Space is what an engine's known_causes.json was counted on: the cases, the verdicts recorded
+// over them (whose provenance names the engine commit and the cases' sha256), the file that states
+// the pin (a Go file's Commit constant, or stack.json's entry for the engine), and the engine.
+type Space struct{ Cases, Verdicts, Pin, Engine string }
 
-// Spaces are the cause files a pin move may re-baseline, by path.
+// Spaces are the cause files a pin move or a re-drawn space may re-baseline, by path.
 var Spaces = map[string]Space{
 	"engines/vllm/oracle/agreement/known_causes.json": {
+		Cases:    "engines/vllm/oracle/agreement/cases.json.gz",
 		Verdicts: "engines/vllm/oracle/agreement/verdicts.json.gz",
 		Pin:      "engines/vllm/internal/upstream/upstream.go",
+		Engine:   "vllm",
+	},
+	"engines/sglang/oracle/agreement/known_causes.json": {
+		Cases:    "engines/sglang/oracle/agreement/cases.json.gz",
+		Verdicts: "engines/sglang/oracle/agreement/verdicts.json.gz",
+		Pin:      "stack.json",
+		Engine:   "sglang",
 	},
 }
 
@@ -117,73 +136,178 @@ func classesOfRows(f causeFile) map[string]int {
 	return m
 }
 
-// spaceCommit is the engine commit a gzipped verdicts file was recorded at, or "".
-func spaceCommit(b []byte, ok bool) (string, error) {
+type provenance struct {
+	Commit      string `json:"commit"`
+	CasesSHA256 string `json:"cases_sha256"`
+}
+
+// gunzip is a gzipped file's content, or nil when the tree lacks it.
+func gunzip(b []byte, ok bool) ([]byte, error) {
 	if !ok {
-		return "", nil
+		return nil, nil
 	}
 	zr, err := gzip.NewReader(bytes.NewReader(b))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	raw, err := io.ReadAll(zr)
-	if err != nil {
-		return "", err
+	return io.ReadAll(zr)
+}
+
+// spaceOf is the provenance of a gzipped verdicts file (the engine commit it was recorded at and
+// the sha256 of the cases it was recorded over), or zero when the tree lacks it.
+func spaceOf(b []byte, ok bool) (provenance, error) {
+	raw, err := gunzip(b, ok)
+	if err != nil || raw == nil {
+		return provenance{}, err
 	}
 	var v struct {
-		Provenance struct {
-			Commit string `json:"commit"`
-		} `json:"provenance"`
+		Provenance provenance `json:"provenance"`
 	}
 	if err := json.Unmarshal(raw, &v); err != nil {
+		return provenance{}, err
+	}
+	return v.Provenance, nil
+}
+
+// casesDigest is the sha256 of a gzipped cases file's content, or "" when the tree lacks it.
+func casesDigest(b []byte, ok bool) (string, error) {
+	raw, err := gunzip(b, ok)
+	if err != nil || raw == nil {
 		return "", err
 	}
-	return v.Provenance.Commit, nil
+	return fmt.Sprintf("%x", sha256.Sum256(raw)), nil
 }
 
 var pinLine = regexp.MustCompile(`(?m)^\s*Commit\s*=\s*"([0-9a-f]{40})"`)
 
-// pinCommit is the Commit constant a pin file states, or "".
-func pinCommit(b []byte, ok bool) string {
-	if m := pinLine.FindSubmatch(b); ok && m != nil {
-		return string(m[1])
+// pinCommit is the commit a pin file states, or "": a Go file's Commit constant, or stack.json's
+// commit for the engine.
+func (sp Space) pinCommit(b []byte, ok bool) string {
+	if !ok {
+		return ""
+	}
+	if strings.HasSuffix(sp.Pin, ".go") {
+		if m := pinLine.FindSubmatch(b); m != nil {
+			return string(m[1])
+		}
+		return ""
+	}
+	var st struct {
+		Engines []struct{ Kind, Commit string } `json:"engines"`
+	}
+	if json.Unmarshal(b, &st) != nil {
+		return ""
+	}
+	for _, e := range st.Engines {
+		if e.Kind == sp.Engine && len(e.Commit) == 40 {
+			return e.Commit
+		}
 	}
 	return ""
 }
 
-// rebaseline reports whether the head's counts of cause file p are a new baseline (a pin move,
-// with no defect), and the note that says so.
-func rebaseline(p string, base, head Reader, hf, bf causeFile) (bool, string, error) {
+// HoldToBase runs the head's agreement test for an engine over every case of another space, the base's files
+// by name (cases.json.gz, verdicts.json.gz, known_causes.json), and fails when the head loosens
+// the base's counts. The command recounts the base's code over that space first, as the base's
+// file may predate later commits, and runs go test; nil refuses every re-drawn space.
+var HoldToBase func(engine string, space map[string][]byte) error
+
+// HeadCounts runs the head's agreement test for an engine over every case of the head's own
+// space, and fails unless every count the head's known_causes.json commits (cases, pr_cases,
+// classes, started) is the one the head's code gives. A re-baseline takes those counts without
+// comparing them with the base's, so it needs them to be the code's. nil refuses every re-baseline.
+var HeadCounts func(engine string) error
+
+// rebaseline is rebaselineOf, with the head's counts checked against the head's code (HeadCounts)
+// whenever they become the new baseline.
+func rebaseline(p string, base, head Reader, hf, bf causeFile) (bool, string, string, error) {
+	fresh, note, problem, err := rebaselineOf(p, base, head, hf, bf)
+	if err != nil || !fresh || problem != "" {
+		return fresh, note, problem, err
+	}
+	if HeadCounts == nil {
+		return true, "", fmt.Sprintf("%s: a new baseline, and nothing checks its counts against the head's code", p), nil
+	}
+	if err := HeadCounts(Spaces[p].Engine); err != nil {
+		return true, "", fmt.Sprintf("%s: a new baseline, and its counts are not the ones the head's code gives over the head's space: %v", p, err), nil
+	}
+	return true, note, "", nil
+}
+
+// rebaselineOf reports whether the head's counts of cause file p are a new baseline (a pin move,
+// or a space re-drawn at the pin, with no defect), and the note that says so; or why a re-drawn
+// space is not one.
+func rebaselineOf(p string, base, head Reader, hf, bf causeFile) (bool, string, string, error) {
 	sp, ok := Spaces[p]
 	if !ok || hf.Classes == nil || hf.Classes[defectClass] != 0 {
-		return false, "", nil
+		return false, "", "", nil
 	}
-	bv, bok, err := base(sp.Verdicts)
+	read := func(r Reader, path string) ([]byte, bool, error) {
+		if path == "" {
+			return nil, false, nil
+		}
+		return r(path)
+	}
+	bv, bok, err := read(base, sp.Verdicts)
 	if err != nil {
-		return false, "", err
+		return false, "", "", err
 	}
-	hv, hok, err := head(sp.Verdicts)
+	hv, hok, err := read(head, sp.Verdicts)
 	if err != nil {
-		return false, "", err
+		return false, "", "", err
 	}
-	old, err := spaceCommit(bv, bok)
+	old, err := spaceOf(bv, bok)
 	if err != nil {
-		return false, "", fmt.Errorf("%s at the base: %w", sp.Verdicts, err)
+		return false, "", "", fmt.Errorf("%s at the base: %w", sp.Verdicts, err)
 	}
-	now, err := spaceCommit(hv, hok)
+	now, err := spaceOf(hv, hok)
 	if err != nil {
-		return false, "", fmt.Errorf("%s: %w", sp.Verdicts, err)
+		return false, "", "", fmt.Errorf("%s: %w", sp.Verdicts, err)
 	}
-	pb, pok, err := head(sp.Pin)
+	pb, pok, err := read(head, sp.Pin)
 	if err != nil {
-		return false, "", err
+		return false, "", "", err
 	}
-	pin := pinCommit(pb, pok)
-	if old == "" || now == "" || old == now || now != pin {
-		return false, "", nil
+	pin := sp.pinCommit(pb, pok)
+	if old.Commit == "" || now.Commit == "" || now.Commit != pin {
+		return false, "", "", nil
 	}
-	return true, fmt.Sprintf("%s: the space was re-recorded at the pin, %s -> %s, with 0 %s cases: its counts are the new baseline (cases by class, base %s, head %s)",
-		p, old, now, defectClass, classString(classesOfRows(bf)), classString(hf.Classes)), nil
+	counts := fmt.Sprintf("cases by class, base %s, head %s", classString(classesOfRows(bf)), classString(hf.Classes))
+	if old.Commit != now.Commit {
+		return true, fmt.Sprintf("%s: the space was re-recorded at the pin, %s -> %s, with 0 %s cases: its counts are the new baseline (%s)",
+			p, old.Commit, now.Commit, defectClass, counts), "", nil
+	}
+	bc, bcok, err := read(base, sp.Cases)
+	if err != nil {
+		return false, "", "", err
+	}
+	hc, hcok, err := read(head, sp.Cases)
+	if err != nil {
+		return false, "", "", err
+	}
+	was, err := casesDigest(bc, bcok)
+	if err != nil {
+		return false, "", "", fmt.Errorf("%s at the base: %w", sp.Cases, err)
+	}
+	is, err := casesDigest(hc, hcok)
+	if err != nil {
+		return false, "", "", fmt.Errorf("%s: %w", sp.Cases, err)
+	}
+	if was == "" || is == "" || was == is || now.CasesSHA256 != is {
+		return false, "", "", nil
+	}
+	bk, bkok, err := base(p)
+	if err != nil || !bkok {
+		return false, "", "", err
+	}
+	if HoldToBase == nil {
+		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and nothing holds the head to the base's counts over the base's cases", p), nil
+	}
+	if err := HoldToBase(sp.Engine, map[string][]byte{"cases.json.gz": bc, "verdicts.json.gz": bv, "known_causes.json": bk}); err != nil {
+		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and the head could not be held to the base's counts over the base's cases: %v", p, err), nil
+	}
+	return true, fmt.Sprintf("%s: the space was re-drawn and re-recorded at the pin %s, cases %s -> %s, with 0 %s cases: the head holds the base's counts over the base's cases, and its counts are the new baseline (%s)",
+		p, pin, was, is, defectClass, counts), "", nil
 }
 
 func classString(m map[string]int) string {
@@ -247,11 +371,14 @@ func Check(base, head Reader) (bad, notes []string, err error) {
 			if n := hf.Classes[defectClass]; n > 0 {
 				bad = append(bad, fmt.Sprintf("%s: %d %s cases (BLIS starts what the engine refuses): a ratchet admits no defect", p, n, defectClass))
 			}
-			fresh, note, err := rebaseline(p, base, head, hf, bf)
+			fresh, note, problem, err := rebaseline(p, base, head, hf, bf)
 			if err != nil {
 				return nil, nil, err
 			}
-			if fresh {
+			if problem != "" {
+				bad = append(bad, problem)
+			}
+			if note != "" {
 				notes = append(notes, note)
 			}
 			if fresh {

@@ -548,6 +548,7 @@ func TestRefusalMessagesMatchSource(t *testing.T) {
 		{"moonep-requirements", cfg, "The moonep all2all backend currently supports BF16 models"},
 		{"engram-config-valid", engram, "dp_shared_memory requires cpu_offload=True"},
 		{"engram-config-valid", engram, "dp_shared_memory requires data_parallel_size > 1."},
+		{"engram-config-valid", engram, "Flash Engram does not support {option}"},
 		{"max-model-len-within-context-window", modelCfg, "is greater \"\n                f\"than the derived max_model_len"},
 		{"dbo-thresholds-at-least-microbatches", parallel, "be at least the number of microbatches"},
 		{"engram-excludes-dbo", cfg, "f\"{model_config.architecture} Engram does not support DBO or \"\n                \"microbatching. \""},
@@ -682,6 +683,15 @@ func TestEngramMatchSource(t *testing.T) {
 	}
 	sort.Strings(archs)
 	assertSameSet(t, "EngramArchitectures", Pack().EngramArchitectures, archs)
+	flash := regexp.MustCompile(`(?s)_FLASH_ENGRAM_ARCHITECTURES\s*=\s*\{([^}]*)\}`).FindStringSubmatch(src)
+	if flash == nil {
+		t.Fatal("_FLASH_ENGRAM_ARCHITECTURES was not found")
+	}
+	var names []string
+	for _, m := range regexp.MustCompile(`"([^"]+)"`).FindAllStringSubmatch(flash[1], -1) {
+		names = append(names, m[1])
+	}
+	assertSameSet(t, "Flash Engram architectures", flashEngramArchitectures, names)
 	m := regexp.MustCompile(`cpu_offload: bool = (True|False)`).FindStringSubmatch(src)
 	if m == nil {
 		t.Fatal("EngramConfig.cpu_offload's default was not found")

@@ -328,6 +328,12 @@ func contains(l []any, v any) bool {
 		if x == v {
 			return true
 		}
+		// ServerArgs.value returns JSON numbers as float64, even for integer choices.
+		if want, ok := x.(int); ok {
+			if n, ok := asInt(v); ok && n == want {
+				return true
+			}
+		}
 	}
 	return false
 }

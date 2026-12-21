@@ -24,12 +24,13 @@ import (
 // EndpointPickerConfig they name, and the InferencePool / InferenceObjective /
 // InferenceModelRewrite manifests, plus the labels on the model-server pods. They are a
 // deployment property, so the --scenario states them: the deployment's `router:` block and each
-// pool's `labels` (#1950), as `parallel:` states the tensor-parallel width. The flags below model
-// the environment around the router, not the deployment.
+// pool's `labels` (#1950), as `parallel:` states the tensor-parallel width. The options below
+// also receive the scenario's router.environment settings (SIM-19).
 var (
-	gatewayLatencyUs int64 // --gateway-latency
-	scrapeJitterUs   int64 // --epp-scrape-jitter
-	kvEventDelayUs   int64 // --kv-event-delay
+	gatewayLatencyUs            int64 // --gateway-latency
+	gatewayLatencyPer1KTokensUs int64 // --gateway-latency-per-1k-tokens
+	scrapeJitterUs              int64 // --epp-scrape-jitter
+	kvEventDelayUs              int64 // --kv-event-delay
 
 	// scenarioRouter is the deployment half of the router inputs, read from the --scenario by
 	// adoptKernelDeployment; scenarioStatesRouter reports whether the scenario states any of it
@@ -40,41 +41,35 @@ var (
 
 // registerRouterFlags registers the router's environment flags on run and replay (INV-13).
 func registerRouterFlags(cmd *cobra.Command) {
-	cmd.Flags().Int64Var(&gatewayLatencyUs, "gateway-latency", 0, "Microseconds from a request's arrival to the router's first look at it (network and proxy hops before the Endpoint Picker)")
+	cmd.Flags().Int64Var(&gatewayLatencyUs, "gateway-latency", 0, "Fixed delay in microseconds before the Endpoint Picker sees a request")
+	cmd.Flags().Int64Var(&gatewayLatencyPer1KTokensUs, "gateway-latency-per-1k-tokens", 0, "Additional gateway delay in microseconds per 1,000 prompt tokens, proportional to the full prompt length")
 	cmd.Flags().Int64Var(&kvEventDelayUs, "kv-event-delay", 0, "Microseconds from an engine publishing its KV-cache events (at the end of a step, as vLLM does) to the router's precise-prefix-cache-producer ingesting them; 0 = before any later routing decision")
 	cmd.Flags().Int64Var(&scrapeJitterUs, "epp-scrape-jitter", 0, "Upper bound (µs) of the seeded phase offset of each endpoint's metrics collection; 0 = every endpoint is scraped in phase")
 }
 
-// routerInputs is everything that configures the embedded router. It is recorded in the
-// TraceV2 header so a replay rebuilds the same router (INV-13).
-type routerInputs struct {
-	EPPFlags         []string
-	Manifests        string
-	PodLabels        map[string]string
-	GatewayLatencyUs int64
-	ScrapeJitterUs   int64
-	KVEventDelayUs   int64
-	// Seed is the router seed a replay takes from its trace; nil derives it from the run seed.
-	Seed *int64
-}
+// routerInputs shares the trace header's fields so every router setting round-trips
+// through replay (INV-13). A nil Seed derives the router seed from the run seed.
+type routerInputs workload.TraceRouterConfig
 
 // validateRouterFlags refuses invalid router timing flags. run and replay call it with their other
 // flag checks, before any simulation state is built (R3).
 func validateRouterFlags() {
-	if err := routerTimingsError("--gateway-latency", "--epp-scrape-jitter", "--kv-event-delay",
-		gatewayLatencyUs, scrapeJitterUs, kvEventDelayUs); err != nil {
+	if err := routerTimingsError(); err != nil {
 		logrus.Fatalf("%v", err)
 	}
 }
 
-// routerTimingsError checks the router's three environment timings with the one validator for a
-// span of simulated time (check.DurationUs), naming each by the given field names. The command
-// line and the trace header (workload.TraceRouterConfig.Validate) refuse the same values (SIM-11).
-func routerTimingsError(gatewayField, jitterField, delayField string, gatewayUs, jitterUs, delayUs int64) error {
+// routerTimingsError uses the same validator as the trace header (SIM-11).
+func routerTimingsError() error {
 	for _, f := range []struct {
 		name string
 		v    int64
-	}{{gatewayField, gatewayUs}, {jitterField, jitterUs}, {delayField, delayUs}} {
+	}{
+		{"--gateway-latency", gatewayLatencyUs},
+		{"--gateway-latency-per-1k-tokens", gatewayLatencyPer1KTokensUs},
+		{"--epp-scrape-jitter", scrapeJitterUs},
+		{"--kv-event-delay", kvEventDelayUs},
+	} {
 		if err := check.DurationUs(f.name, f.v); err != nil {
 			return err
 		}
@@ -93,8 +88,8 @@ func adoptScenarioRouter(shape scenarioShapeT) {
 	scenarioRouter, scenarioStatesRouter = in, statesRouter(shape)
 }
 
-// resolveRouterInputs is the router inputs of a run: the deployment half the scenario states
-// (scenarioRouter), and the environment half the command line gives.
+// resolveRouterInputs combines the scenario's router with the environment settings
+// from the scenario or the command line.
 func resolveRouterInputs() routerInputs {
 	validateRouterFlags()
 	in := scenarioRouter
@@ -102,7 +97,8 @@ func resolveRouterInputs() routerInputs {
 	if len(in.EPPFlags) == 0 {
 		in.EPPFlags = append([]string(nil), llmd.DefaultEPPFlags()...)
 	}
-	in.GatewayLatencyUs, in.ScrapeJitterUs, in.KVEventDelayUs = gatewayLatencyUs, scrapeJitterUs, kvEventDelayUs
+	in.GatewayLatencyUs, in.GatewayLatencyPer1KTokensUs = gatewayLatencyUs, gatewayLatencyPer1KTokensUs
+	in.ScrapeJitterUs, in.KVEventDelayUs = scrapeJitterUs, kvEventDelayUs
 	return in
 }
 
@@ -245,7 +241,7 @@ func inlineConfigFile(flags []string, resolve func(string) string) ([]string, er
 
 // environmentFlagsChanged reports whether the command line names a router environment flag.
 func environmentFlagsChanged(cmd *cobra.Command) bool {
-	for _, name := range []string{"gateway-latency", "epp-scrape-jitter", "kv-event-delay"} {
+	for _, name := range []string{"gateway-latency", "gateway-latency-per-1k-tokens", "epp-scrape-jitter", "kv-event-delay"} {
 		if cmd.Flags().Changed(name) {
 			return true
 		}
@@ -255,15 +251,9 @@ func environmentFlagsChanged(cmd *cobra.Command) bool {
 
 // header is the TraceV2 header record of the router inputs and the seed the router ran with.
 func (in routerInputs) header(seed int64) *workload.TraceRouterConfig {
-	return &workload.TraceRouterConfig{
-		EPPFlags:         in.EPPFlags,
-		Manifests:        in.Manifests,
-		PodLabels:        in.PodLabels,
-		GatewayLatencyUs: in.GatewayLatencyUs,
-		ScrapeJitterUs:   in.ScrapeJitterUs,
-		KVEventDelayUs:   in.KVEventDelayUs,
-		Seed:             &seed,
-	}
+	h := workload.TraceRouterConfig(in)
+	h.Seed = &seed
+	return &h
 }
 
 // reconcileReplayRouter picks the router inputs of a replay: the trace header's, which reproduce
@@ -278,10 +268,7 @@ func reconcileReplayRouter(cmd *cobra.Command, h *workload.TraceRouterConfig) ro
 	if h == nil {
 		return resolved
 	}
-	fromHeader := routerInputs{
-		EPPFlags: h.EPPFlags, Manifests: h.Manifests, PodLabels: h.PodLabels,
-		GatewayLatencyUs: h.GatewayLatencyUs, ScrapeJitterUs: h.ScrapeJitterUs, KVEventDelayUs: h.KVEventDelayUs, Seed: h.Seed,
-	}
+	fromHeader := routerInputs(*h)
 	if scenarioStatesRouter {
 		got, want := normalizeRouter(resolved), normalizeRouter(fromHeader)
 		if !reflect.DeepEqual(got.EPPFlags, want.EPPFlags) || got.Manifests != want.Manifests ||
@@ -292,6 +279,7 @@ func reconcileReplayRouter(cmd *cobra.Command, h *workload.TraceRouterConfig) ro
 		}
 	}
 	if environmentFlagsChanged(cmd) && (resolved.GatewayLatencyUs != h.GatewayLatencyUs ||
+		resolved.GatewayLatencyPer1KTokensUs != h.GatewayLatencyPer1KTokensUs ||
 		resolved.ScrapeJitterUs != h.ScrapeJitterUs || resolved.KVEventDelayUs != h.KVEventDelayUs) {
 		logrus.Fatalf("the router flags differ from the router the trace was recorded with; omit them to replay the recorded router (INV-13)")
 	}
@@ -314,16 +302,17 @@ func normalizeRouter(in routerInputs) routerInputs {
 // newGateway builds the embedded llm-d router for a cluster run.
 func newGateway(in routerInputs, model string, adapters ...string) *llmd.Gateway {
 	return llmd.New(llmd.Options{
-		EPPFlags:         in.EPPFlags,
-		Manifests:        []byte(in.Manifests),
-		Model:            model,
-		Adapters:         adapters,
-		PodLabels:        podLabelFunc(in.PodLabels),
-		GatewayLatencyUs: in.GatewayLatencyUs,
-		ScrapeJitter:     time.Duration(in.ScrapeJitterUs) * time.Microsecond,
-		KVEventDelayUs:   in.KVEventDelayUs,
-		Seed:             in.Seed,
-		Logger:           routerLogger(),
+		EPPFlags:                    in.EPPFlags,
+		Manifests:                   []byte(in.Manifests),
+		Model:                       model,
+		Adapters:                    adapters,
+		PodLabels:                   podLabelFunc(in.PodLabels),
+		GatewayLatencyUs:            in.GatewayLatencyUs,
+		GatewayLatencyPer1KTokensUs: in.GatewayLatencyPer1KTokensUs,
+		ScrapeJitter:                time.Duration(in.ScrapeJitterUs) * time.Microsecond,
+		KVEventDelayUs:              in.KVEventDelayUs,
+		Seed:                        in.Seed,
+		Logger:                      routerLogger(),
 		// nothing downstream of the router's decision is recorded unless the run traces decisions
 		SkipRouterForOneEndpoint: !routerDecisionsRecorded(),
 	})

@@ -108,6 +108,13 @@ func (v *view) OffloadMetrics() ([]string, []map[string]string, int64, int64) {
 	return v.g.RankOffloadMetrics(v.rank)
 }
 
+// OffloadTieringMetrics is this view's rank's tiering-manager series, which its endpoint serves: each
+// rank runs its own tiering manager, so EngineMetricsAt reads the rank's own series (with the rank's
+// engine label) rather than none under data parallelism.
+func (v *view) OffloadTieringMetrics() []engine.Family {
+	return v.g.RankOffloadTieringMetrics(v.rank)
+}
+
 // Assumptions, EnableKVEvents, KVEventsRefusal and CachedTokensBySource forward to the group. Each
 // view enabling events enables every rank's (idempotent); the leader then routes each rank's events
 // to its endpoint (LastKVEventsByRank). CachedTokensBySource acts by request id, so it reaches the

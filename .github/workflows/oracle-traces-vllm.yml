@@ -86,6 +86,12 @@ jobs:
           python -I oracle/run_offloading.py vllm-source oracle/scenarios/offloading oracle/out/scenarios-offloading
           mkdir -p oracle/out/scenarios-offloading-tiering
           python -I oracle/run_offloading.py vllm-source oracle/scenarios/offloading-tiering oracle/out/scenarios-offloading-tiering
+          # The tiering manager's OWN accumulated get_stats series (#2621) for the same
+          # offloading-with-tiers scenarios, for core/vllm/testdata/golden-tiering-metrics (the derived
+          # diff-test TestTieringMetricsAgainstVLLM). While the goldens are pending the --check step in
+          # oracle-vllm.yml writes these and compares nothing; the goldens bootstrap from this dispatch.
+          mkdir -p oracle/out/tiering-metrics
+          python -I oracle/run_tiering_metrics.py vllm-source oracle/scenarios/offloading-tiering oracle/out/tiering-metrics
           mkdir -p oracle/out/fid5-connector
           # FID-5 recorded connector traces are shape-checked only (the scheduler-decision oracle is
           # TestOffloadingAgainstVLLM at the step level), so a representative subset satisfies the
@@ -112,6 +118,14 @@ jobs:
           python -I oracle/run_multiconnector.py vllm-source oracle/scenarios/multiconnector oracle/out/scenarios-multi
           mkdir -p oracle/out/scenarios-tiering
           python -I oracle/run_tiering.py vllm-source oracle/scenarios/tiering oracle/out/scenarios-tiering
+          mkdir -p oracle/out/fid5-tiering
+          # FID-5 tiering interface traces for core/connector/tiering/testdata/golden-fid5-tiering.
+          # Recorded: the ParentManager/SecondaryTierManager calls the real engine makes over the
+          # offloading-with-tiers scenarios (shape-checked only; the tier decisions are
+          # TestTieringTracesReplayEqual at the step level). Direct: this repository's driver drives
+          # the parent and tier interfaces in orderings the engine never makes (oracle/scenarios-fid5-tiering).
+          python -I oracle/run_tiering_interface.py vllm-source oracle/out/fid5-tiering oracle/scenarios/offloading-tiering
+          python -I oracle/drive_tiering_interface.py vllm-source oracle/scenarios-fid5-tiering oracle/out/fid5-tiering
           # core/kv's block hashes: the generator refuses to write if any hash differs.
           python -I oracle/gen_block_hashes.py vllm-source core/kv/testdata/block_hashes.json > oracle/out/block_hashes.json
           mkdir -p oracle/out/scenarios-dcp

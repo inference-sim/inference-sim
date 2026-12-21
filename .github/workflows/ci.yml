@@ -123,10 +123,21 @@ jobs:
       large-workers: ${{ steps.runners.outputs.large-workers }}
     steps:
       - name: Checkout code
+        id: checkout_1
+        timeout-minutes: 2
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           # A pull request's checkout is a merge commit; its first parent is the base.
+          fetch-depth: 2
+
+      - name: Checkout code (retry)
+        if: steps.checkout_1.outcome == 'failure'
+        timeout-minutes: 2
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
           fetch-depth: 2
 
       # The base, head and tree this run tests, so a later run on this pull request reuses this
@@ -447,7 +458,17 @@ jobs:
         run: test "${{ needs.changes.result }}" = success
 
       - name: Checkout code
+        id: checkout_2
         if: needs.changes.outputs.build == 'true'
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: (needs.changes.outputs.build == 'true') && steps.checkout_2.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -626,7 +647,17 @@ jobs:
           echo "run=$ON" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
+        id: checkout_3
         if: steps.gate.outputs.run == 'true'
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: (steps.gate.outputs.run == 'true') && steps.checkout_3.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -634,7 +665,23 @@ jobs:
       # The upstream sources the merged trees' tests read. An absent source is a failure, not a
       # skip (X16): the tests run with *_SOURCE_REQUIRED=1 below. The commits are pinned.
       - name: Check out vLLM v0.31.0 (the files substrate's tests read)
+        id: checkout_4
         if: steps.gate.outputs.run == 'true' && matrix.flag == 'substrate'
+        timeout-minutes: 5
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          repository: vllm-project/vllm
+          ref: db9527a46873454610df6dbedf79a36d6bf1a7f6 # v0.31.0
+          path: upstream/vllm
+          sparse-checkout: |
+            vllm/v1/worker
+            vllm/config
+
+      - name: Check out vLLM v0.31.0 (the files substrate's tests read) (retry)
+        if: (steps.gate.outputs.run == 'true' && matrix.flag == 'substrate') && steps.checkout_4.outcome == 'failure'
+        timeout-minutes: 6
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -646,7 +693,22 @@ jobs:
             vllm/config
 
       - name: Check out aiperf v0.12.0 (the files the workload tests read)
+        id: checkout_5
         if: steps.gate.outputs.run == 'true' && matrix.flag == 'substrate'
+        timeout-minutes: 5
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          repository: ai-dynamo/aiperf
+          ref: be53bf2953d30e46c500e6a80fc1f8b6f84bc718 # v0.12.0
+          path: upstream/aiperf
+          sparse-checkout: |
+            src/aiperf
+
+      - name: Check out aiperf v0.12.0 (the files the workload tests read) (retry)
+        if: (steps.gate.outputs.run == 'true' && matrix.flag == 'substrate') && steps.checkout_5.outcome == 'failure'
+        timeout-minutes: 6
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -657,7 +719,21 @@ jobs:
             src/aiperf
 
       - name: Check out vLLM at the commit the vLLM engine models (internal/upstream Commit)
+        id: checkout_6
         if: steps.gate.outputs.run == 'true' && matrix.flag == 'vllm'
+        timeout-minutes: 23
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          repository: vllm-project/vllm
+          ref: 3b3ffc977c2acdaebfd3b02ac61ad88584266408
+          path: upstream/vllm
+          fetch-depth: 1
+
+      - name: Check out vLLM at the commit the vLLM engine models (internal/upstream Commit) (retry)
+        if: (steps.gate.outputs.run == 'true' && matrix.flag == 'vllm') && steps.checkout_6.outcome == 'failure'
+        timeout-minutes: 15
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -765,7 +841,17 @@ jobs:
           echo "run=$ON" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
+        id: checkout_7
         if: steps.gate.outputs.run == 'true'
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: (steps.gate.outputs.run == 'true') && steps.checkout_7.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -774,7 +860,21 @@ jobs:
       # the engine models. An absent source is a failure, not a skip (X16): VLLM_SOURCE_REQUIRED is
       # set below for the cmd shards. The commit is the vLLM commit stack.json names.
       - name: Check out the vLLM recipes at the modelled commit (the cmd recipe-preset test reads them)
+        id: checkout_8
         if: steps.gate.outputs.run == 'true' && matrix.group == 'cmd'
+        timeout-minutes: 5
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          repository: vllm-project/vllm
+          ref: 3b3ffc977c2acdaebfd3b02ac61ad88584266408
+          path: upstream/vllm
+          sparse-checkout: recipes/models
+
+      - name: Check out the vLLM recipes at the modelled commit (the cmd recipe-preset test reads them) (retry)
+        if: (steps.gate.outputs.run == 'true' && matrix.group == 'cmd') && steps.checkout_8.outcome == 'failure'
+        timeout-minutes: 6
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -866,7 +966,17 @@ jobs:
           echo "run=$ON" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
+        id: checkout_9
         if: steps.gate.outputs.run == 'true'
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: (steps.gate.outputs.run == 'true') && steps.checkout_9.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -920,7 +1030,7 @@ jobs:
     # Verifies two groups; it does real work when either is on, so route to a hosted runner only
     # when both are off (it then skips), not a scarce self-hosted one (#2847).
     runs-on: ${{ (needs.changes.outputs.workload != 'true' && needs.changes.outputs.cmd != 'true') && 'ubuntu-latest' || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Shards passed
         id: shards-check
@@ -935,7 +1045,17 @@ jobs:
           echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
+        id: checkout_10
         if: steps.shards-check.outputs.run == 'true' && (needs.changes.outputs.workload == 'true' || needs.changes.outputs.cmd == 'true')
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: (steps.shards-check.outputs.run == 'true' && (needs.changes.outputs.workload == 'true' || needs.changes.outputs.cmd == 'true')) && steps.checkout_10.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -969,7 +1089,7 @@ jobs:
     if: ${{ !cancelled() }}
     # When vllm is off this job skips; route it to a hosted runner, not a self-hosted one (#2847).
     runs-on: ${{ needs.changes.outputs.vllm != 'true' && 'ubuntu-latest' || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Shards passed
         id: shards-check
@@ -984,7 +1104,17 @@ jobs:
           echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
+        id: checkout_11
         if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.vllm == 'true'
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: (steps.shards-check.outputs.run == 'true' && needs.changes.outputs.vllm == 'true') && steps.checkout_11.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1008,7 +1138,7 @@ jobs:
     if: ${{ !cancelled() }}
     # When llmd is off this job skips; route it to a hosted runner, not a self-hosted one (#2847).
     runs-on: ${{ needs.changes.outputs.llmd != 'true' && 'ubuntu-latest' || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Shards passed
         id: shards-check
@@ -1023,7 +1153,17 @@ jobs:
           echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
+        id: checkout_12
         if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.llmd == 'true'
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: (steps.shards-check.outputs.run == 'true' && needs.changes.outputs.llmd == 'true') && steps.checkout_12.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1052,7 +1192,18 @@ jobs:
         run: test "${{ needs.changes.result }}" = success
 
       - name: Checkout code
+        id: checkout_13
         if: needs.changes.outputs.lint == 'true'
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Checkout code (retry)
+        if: (needs.changes.outputs.lint == 'true') && steps.checkout_13.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1135,6 +1286,16 @@ jobs:
       GOTOOLCHAIN: local
     steps:
       - name: Checkout code
+        id: checkout_14
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: steps.checkout_14.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1202,20 +1363,44 @@ jobs:
     needs: [changes, gate]
     if: ${{ !cancelled() && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 30
     env:
       GOTOOLCHAIN: local
     steps:
       - name: Checkout code
+        id: checkout_15
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: steps.checkout_15.outcome == 'failure'
+        timeout-minutes: 10
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
       - name: Checkout the design
+        id: checkout_16
+        timeout-minutes: 4
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: inference-sim/blis-design
           path: .blis-design
           persist-credentials: false
+
+      - name: Checkout the design (retry)
+        if: steps.checkout_16.outcome == 'failure'
+        timeout-minutes: 5
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: inference-sim/blis-design
+          path: .blis-design
+          persist-credentials: false
+
       - name: Setup Go
         uses: ./.github/actions/go-toolchain
       - name: Generated design links match the registry and the design
@@ -1253,11 +1438,14 @@ jobs:
     needs: [changes, gate]
     if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       GOTOOLCHAIN: local
     steps:
       - name: Checkout code
+        id: checkout_17
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1265,6 +1453,15 @@ jobs:
           # newest release tag reachable from HEAD and checks that tag out as a worktree.
           # Treeless (tree:0): the commits and tags come at once, and the trees and files only of
           # the commits checked out (HEAD and the tag's worktree); a full clone took minutes.
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Checkout code (retry)
+        if: steps.checkout_17.outcome == 'failure'
+        timeout-minutes: 10
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
           fetch-depth: 0
           filter: tree:0
 
@@ -1324,6 +1521,16 @@ jobs:
       GOTOOLCHAIN: local
     steps:
       - name: Checkout code
+        id: checkout_18
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: steps.checkout_18.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1344,6 +1551,16 @@ jobs:
       GOTOOLCHAIN: local
     steps:
       - name: Checkout code
+        id: checkout_19
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: steps.checkout_19.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1387,9 +1604,19 @@ jobs:
     needs: [changes, gate]
     if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout code
+        id: checkout_20
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: steps.checkout_20.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1418,6 +1645,16 @@ jobs:
       GOTOOLCHAIN: local
     steps:
       - name: Checkout code
+        id: checkout_21
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: steps.checkout_21.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1496,6 +1733,16 @@ jobs:
           - { kind: rest, shard: 2, shards: 2 }
     steps:
       - name: Checkout code
+        id: checkout_22
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: steps.checkout_22.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1537,7 +1784,7 @@ jobs:
     needs: [changes, gate, selected-deps-shards]
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Shards passed
         id: shards-check
@@ -1552,7 +1799,17 @@ jobs:
           echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
+        id: checkout_23
         if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.selected == 'true'
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: (steps.shards-check.outputs.run == 'true' && needs.changes.outputs.selected == 'true') && steps.checkout_23.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1582,9 +1839,19 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.actionlint == 'true' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Checkout code
+        id: checkout_24
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: steps.checkout_24.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1606,13 +1873,28 @@ jobs:
   # The ratchets (each engine's oracle/agreement/known_causes.json and the two substrate lists
   # named in internal/ratchetcheck) may only fall. The tests that read them compare the code with
   # a file the pull request can edit, so this compares the files with the pull request's base.
+  # An agreement space re-drawn at the pin also recounts the base's code over every case of the
+  # base's space and holds the head's code to it (internal/ratchetcheck HoldToBase), and any new
+  # baseline checks the head's counts against the head's code (HeadCounts): up to three full
+  # agreement runs per engine.
   # Pull requests only: a push or a dispatch has no base.
   ratchets:
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
     steps:
       - name: Checkout code
+        id: checkout_25
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: steps.checkout_25.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -1638,6 +1920,17 @@ jobs:
       # claude-md-size.sh) kept its git fetch from stalling past the job's cap on a busy self-hosted
       # pod, which failed the gate and dropped queue entries (#3054).
       - name: Checkout code
+        id: checkout_26
+        timeout-minutes: 4
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      - name: Checkout code (retry)
+        if: steps.checkout_26.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1665,6 +1958,16 @@ jobs:
           - { runner: ubuntu-24.04-arm, scope: bytegate }
     steps:
       - name: Checkout code
+        id: checkout_27
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: steps.checkout_27.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1762,9 +2065,20 @@ jobs:
         engine: [sglang, vllm]
     steps:
       - name: Checkout code
+        id: checkout_28
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: steps.checkout_28.outcome == 'failure'
+        timeout-minutes: 10
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
       - name: The SGLang oracle environment
         if: matrix.engine == 'sglang'
         uses: ./.github/actions/oracle-env-sglang
@@ -1787,6 +2101,16 @@ jobs:
       GOTOOLCHAIN: local
     steps:
       - name: Checkout code
+        id: checkout_29
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: steps.checkout_29.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1804,6 +2128,20 @@ jobs:
       # derived from it. It is pinned, so a moved ref fails the check below instead of changing
       # what they are compared against.
       - name: Check out vLLM at the engine's pinned commit
+        id: checkout_30
+        timeout-minutes: 23
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          repository: vllm-project/vllm
+          ref: 3b3ffc977c2acdaebfd3b02ac61ad88584266408
+          path: engines/vllm/vllm-source
+          fetch-depth: 1
+
+      - name: Check out vLLM at the engine's pinned commit (retry)
+        if: steps.checkout_30.outcome == 'failure'
+        timeout-minutes: 15
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -1927,6 +2265,16 @@ jobs:
       EXCLUDED: ""
     steps:
       - name: Checkout code
+        id: checkout_31
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: steps.checkout_31.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -2012,7 +2360,7 @@ jobs:
     needs: [changes, gate, vllm-race]
     if: ${{ !cancelled() && needs.changes.outputs.vllm == 'true' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: The race shards passed
         id: shards-check
@@ -2027,7 +2375,17 @@ jobs:
           echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
+        id: checkout_32
         if: steps.shards-check.outputs.run == 'true'
+        timeout-minutes: 20
+        continue-on-error: true # lint-ok: X22 first checkout attempt; a stall is abandoned and the retry below (or its failure) is authoritative
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout code (retry)
+        if: (steps.shards-check.outputs.run == 'true') && steps.checkout_32.outcome == 'failure'
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false

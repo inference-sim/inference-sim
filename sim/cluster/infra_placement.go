@@ -66,13 +66,18 @@ var ErrNoCapacity = errors.New("no capacity")
 
 // PendingPlacement is an instance placement that could not be satisfied because no Ready node had
 // room: it waits in the placement manager's queue and is retried, in arrival order, when a node
-// becomes Ready (#741). The cluster autoscaler reads the queue to decide how many nodes to add.
+// becomes Ready (#741) or a terminated pod's release frees room (#3100). The cluster autoscaler
+// reads the queue to decide how many nodes to add.
 type PendingPlacement struct {
 	ModelID string
+	// A startup pod still waiting for a pool has an empty GPU type and retains its requested TP.
 	Variant VariantSpec
+	// GPUs is the pod's full GPU footprint, which can exceed its TP degree.
+	GPUs int
 	// RequestedAt is the simulation time (microseconds) the placement was first requested.
 	RequestedAt int64
-	// Role is the P/D pool the pod joins once placed; 0 for a pod of no P/D pool.
+	// Role is the P/D pool a runtime pod waits to join. It is zero outside P/D
+	// and for startup pods, whose ranks are already assigned.
 	Role PoolRole
 }
 
@@ -80,7 +85,10 @@ type PendingPlacement struct {
 func (pm *PlacementManager) Pending() []PendingPlacement {
 	out := make([]PendingPlacement, len(pm.pendingInsts))
 	for i, p := range pm.pendingInsts {
-		out[i] = PendingPlacement{ModelID: p.model, Variant: NewVariantSpec(p.gpuType, p.tpDegree), RequestedAt: p.requestedAt, Role: p.role}
+		out[i] = PendingPlacement{
+			ModelID: p.model, Variant: placementVariant(p.gpuType, p.tpDegree),
+			GPUs: p.gpus, RequestedAt: p.requestedAt, Role: p.role,
+		}
 	}
 	return out
 }
@@ -658,11 +666,11 @@ func (pm *PlacementManager) MarkNodeReady(nodeID string) error {
 	return nil
 }
 
-// RetryPendingInstances attempts placement for all pending instances now that a
-// new node is Ready. Uses index-based iteration (R21: slice can shrink when instances placed).
+// RetryPendingInstances attempts placement for all pending instances now that room may exist: a
+// new node is Ready, or a terminated pod released its GPUs (#3100). Uses index-based iteration (R21: slice can shrink when instances placed).
 // Bounded by initial pending count (R19: circuit breaker preventing livelock). Each instance
 // is tried at most once per call; unplaced instances remain in pendingInsts for the next
-// NodeReadyEvent. This ensures O(pending) per call with no unbounded retry.
+// retry. This ensures O(pending) per call with no unbounded retry.
 // Returns the list of instances that were successfully placed, with their node and GPU assignments.
 func (pm *PlacementManager) RetryPendingInstances() []placedInstance {
 	return pm.retryPending(nil, nil)

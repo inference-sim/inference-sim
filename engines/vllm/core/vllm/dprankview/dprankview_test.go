@@ -142,3 +142,23 @@ func TestEachViewAnswersAtItsRanksPeerAddress(t *testing.T) {
 		t.Error("view 1 took a message addressed to rank 0")
 	}
 }
+
+// TestEndpointViewsExposeTieringMetricsPerRank (#2621, review C): each per-rank endpoint view exposes
+// its rank's tiering-manager series through OffloadTieringMetrics, forwarding to the group's
+// RankOffloadTieringMetrics, so EngineMetricsAt serves each rank's kv_offload_tiering_* under data
+// parallelism (with the rank's engine label) rather than none.
+func TestEndpointViewsExposeTieringMetricsPerRank(t *testing.T) {
+	g := p2pGroup(t)
+	views := dprankview.NewEndpointViews(g)
+	for r, v := range views {
+		q, ok := v.(interface {
+			OffloadTieringMetrics() []engine.Family
+		})
+		if !ok {
+			t.Fatalf("endpoint view %d exposes no OffloadTieringMetrics; a DP endpoint must serve its rank's tiering series", r)
+		}
+		if got, want := len(q.OffloadTieringMetrics()), len(g.RankOffloadTieringMetrics(r)); got != want {
+			t.Errorf("endpoint view %d OffloadTieringMetrics has %d families, its rank has %d: the view must forward its own rank's series", r, got, want)
+		}
+	}
+}
