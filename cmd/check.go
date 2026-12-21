@@ -3,8 +3,10 @@ package cmd
 // blis run --check and blis replay --check (#3012): the command's whole start-up -- the scenario
 // load, the catalog resolve, the deployment adoption and lowering (the MegaMoE refusals among
 // them), the pool, topology and capacity gates, the engine build and the router -- and then a
-// third evaluator, check, in place of runExact. It stops before the first simulated step
-// (clusterEventLoop) and prints one check document on standard output instead of a Result:
+// third evaluator, check, in place of runExact. Both commands check the Result and trace
+// paths without writing either output. Run also checks the first workload draw, the
+// warm-up against the request cap and the fitness weights. The check stops before the
+// first simulated step and prints one check document on standard output instead of a Result:
 //
 //	{"valid": false, "refusals": ["<the message a full run refuses with>"], "warnings": ["..."]}
 //
@@ -198,8 +200,8 @@ const checkGeneratorRequests = 1000
 // under --check at most checkGeneratorRequests. The lazy generator dry-runs its streaming loop over
 // every request up to the cap when it is built (enumerateSurvivingSessionsPerClient,
 // sim/workload/stream.go:1306), which is time linear in the cap and no rule: the loop has no exit
-// but the cap and the empty heap, and returns no error. The warm-up has already been checked
-// against the run's actual cap before this limit applies.
+// but the cap and the empty heap, and returns no error. Only the generator sees this limit.
+// The warm-up check uses the run's actual cap.
 func checkGeneratorCap(maxRequests int64) int64 {
 	if checkOnly && (maxRequests == 0 || maxRequests > checkGeneratorRequests) {
 		return checkGeneratorRequests
@@ -219,28 +221,35 @@ func checkStartup(ensureGateway func(), cs *cluster.ClusterSimulator, failed str
 	}
 }
 
-// checkOutputs follows the order in which run and replay resolve goodput and export
-// their traces. An unwritable output is a refusal even when its error ends like a
-// missing input file.
-func checkOutputs(prefix string) {
+func checkGoodput() {
 	if _, _, _, err := resolveGoodputCLIFlags(goodputSLOTTFT, goodputSLOITL, goodputSLOE2E); err != nil {
 		logrus.Fatalf("%v", err)
 	}
+}
+
+func checkTraceOutput(prefix string) {
 	if prefix != "" {
-		checkTracePath(prefix+".yaml", "writing trace header")
-		checkTracePath(prefix+".csv", "creating trace data file")
+		checkOutputPath(prefix+".yaml", "Trace export failed: writing trace header")
+		checkOutputPath(prefix+".csv", "Trace export failed: creating trace data file")
 	}
 }
 
-// Report the open error against the original path, as ExportTraceV2 does.
-func checkTracePath(path, action string) {
-	if err := traceWriteAccess(path); err != nil {
-		checkFatalf(checkExitRefused, "Trace export failed: %s: %v", action, &os.PathError{Op: "open", Path: path, Err: err})
+func checkResultOutput() {
+	if resultOutput != "" {
+		checkOutputPath(resultOutput, "--output "+resultOutput)
 	}
 }
 
-// traceWriteAccess checks permissions without creating or truncating trace files.
-func traceWriteAccess(path string) error {
+// Report the open error against the original path, as writeResult and ExportTraceV2 do.
+// An unwritable output is a refusal even when its error ends like a missing input file.
+func checkOutputPath(path, action string) {
+	if err := outputWriteAccess(path); err != nil {
+		checkFatalf(checkExitRefused, "%s: %v", action, &os.PathError{Op: "open", Path: path, Err: err})
+	}
+}
+
+// outputWriteAccess checks permissions without creating or truncating the output file.
+func outputWriteAccess(path string) error {
 	// Bound the walk as filepath.EvalSymlinks does, even if links change under us.
 	for range 255 {
 		// Stat follows links, so a link cycle fails here. If the target exists,
@@ -250,7 +259,7 @@ func traceWriteAccess(path string) error {
 			if info.IsDir() {
 				return syscall.EISDIR
 			}
-			return traceFileAccess(path)
+			return outputFileAccess(path)
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return errors.Unwrap(err)
@@ -264,7 +273,7 @@ func traceWriteAccess(path string) error {
 			if dir == "" {
 				dir = "."
 			}
-			return traceDirAccess(dir)
+			return outputDirAccess(dir)
 		}
 		if err != nil {
 			return errors.Unwrap(err)
@@ -284,16 +293,22 @@ func (s *inferenceSession) check() {
 	if err := s.requestSource.Err(); err != nil {
 		logrus.Fatalf("Workload sampler failure: %v", err)
 	}
-	checkOutputs(traceOutput)
+	checkGoodput()
+	// Run exports the trace before computing fitness and writing the Result.
+	checkTraceOutput(traceOutput)
 	if fitnessWeights != "" {
 		runFitness(&cluster.RawMetrics{}, fitnessWeights)
 	}
+	checkResultOutput()
 }
 
 // check is the evaluator of blis replay --check.
 func (s *replaySession) check() {
 	checkStartup(s.ensureGateway, s.cs, "Replay simulation failed")
-	checkOutputs(replayTraceOutput)
+	checkGoodput()
+	// Replay writes the Result before re-exporting its trace.
+	checkResultOutput()
+	checkTraceOutput(replayTraceOutput)
 }
 
 // codedError is an error that exits with its code (Execute) and prints its own message.
@@ -349,7 +364,9 @@ func warnSkippedRules() {
 var errCheckReplications = errors.New("--check runs the start-up of one run; it does not take replications (--replications or the frame's replications)")
 
 const checkFlagUsage = "Apply every start-up rule (scenario load, catalog resolve, deployment adoption and " +
-	"lowering, the capacity gates, the engine build) and stop before the first simulated step. Standard " +
+	"lowering, the capacity gates, the engine build) and stop before the first simulated step. " +
+	"Check --output and --trace-output without creating or truncating the requested files. " +
+	"Run also checks the first workload draw, the warm-up against the request cap and --fitness-weights. Standard " +
 	"output is one JSON document instead of a Result: {\"valid\", \"refusals\": [the message a full run " +
 	"refuses with], \"warnings\": [each start-up warning, the skipped-rule findings among them]}. Exit 0 " +
 	"valid, 1 refused, 2 could not run (a usage error or a file that cannot be read)."

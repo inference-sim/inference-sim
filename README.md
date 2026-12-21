@@ -139,9 +139,13 @@ a 1,500-token prompt adds 1,700 + 1.5 × 1,850 = 4,475 µs. BLIS rounds the tota
 nearest microsecond, with a minimum of 1 µs for a positive delay. Each turn includes
 the prompt tokens shared with earlier turns. A trace records both settings for replay.
 
-### `blis run --check`: the start-up's verdict, without simulating
+### Check inputs without simulating with `blis run --check` and `blis replay --check`
 
-`blis run --check` and `blis replay --check` take the same flags as the full command. They apply every start-up rule (the scenario load, the catalog resolve, the deployment adoption and lowering, the capacity gates, the engine build and the router) and stop before the first simulated step. Standard output is one JSON document instead of a Result:
+`blis run --check` and `blis replay --check` take the same flags as the full command. They apply every start-up rule (the scenario load, the catalog resolve, the deployment adoption and lowering, the capacity gates, the engine build and the router) and stop before the first simulated step.
+
+Both commands check that `--output` and `--trace-output` are writable without creating or truncating the requested files. `blis run --check` also reports sampler errors on the first request, a warm-up that covers the request cap and invalid `--fitness-weights`. With only a time limit, the full run must count the requests to tell whether any remain after warm-up.
+
+Each check prints one JSON document to standard output.
 
 ```bash
 ./blis run --check --scenarios examplescenarios \
@@ -149,7 +153,7 @@ the prompt tokens shared with earlier turns. A trace records both settings for r
 # {"valid":true,"refusals":[],"warnings":["...","skipped rule quantization-known: ..."]}
 ```
 
-- **refusals** holds the message a full run refuses with, word for word. A start-up stops at its first refusal, so it holds at most one.
+- **refusals** holds the message a full run refuses with, word for word. The check stops at the first refusal.
 - **warnings** holds each warning the start-up logs, the skipped-rule findings among them, whatever `--log` says.
 - **Exit status** follows `blis schema validate`: 0 valid, 1 refused, 2 could not run: a usage error (an unknown flag, `--replications`, an invalid `--log`, no `--scenario`, no workload source or two) or a file that cannot be read.
 - **Not seen**: rules that act only while the run runs, such as an SGLang prefill/decode request the engine drops as unservable, or an instance the autoscaler adds later.
