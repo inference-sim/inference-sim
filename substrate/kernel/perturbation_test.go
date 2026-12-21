@@ -68,14 +68,14 @@ type perturbationCase struct {
 	in    Inputs
 }
 
-// perturbationScenarios opens every catalog model on every catalog chip at tensor-parallel
+// perturbationScenarios opens every catalog model on every CUDA chip at tensor-parallel
 // widths 2, 4 and 8, and at the block sizes and cache dtypes the engine accepts, keeping each
 // combination the cost model builds.
 func perturbationScenarios(t *testing.T, d *load.Data, only ...string) []perturbationCase {
 	t.Helper()
 	// Each (model, chip) pair is built on its own, so the pairs are built on every CPU; the
 	// results are joined in the order of the pairs, the order the sequential loop produced.
-	pairs := perturbationPairs(d, only)
+	pairs := perturbationPairs(t, d, only)
 	built := make([][]perturbationCase, len(pairs))
 	forEachPerturbationPair(t, d, pairs, runtime.GOMAXPROCS(0), func(i int, cases []perturbationCase) { built[i] = cases })
 	var out []perturbationCase
@@ -100,14 +100,31 @@ func perturbationTexts(d *load.Data) (offload, sets string) {
 // perturbationPair is a catalog model and a catalog chip.
 type perturbationPair struct{ model, chip string }
 
-// perturbationPairs lists the (model, chip) pairs the perturbation scenarios are built from.
-func perturbationPairs(d *load.Data, only []string) []perturbationPair {
+func offloadFixtureChips(t *testing.T, d *load.Data) []string {
+	t.Helper()
+	var chips []string
+	for _, name := range d.Chips() {
+		chip, err := d.Chip(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if chip.EffectivePlatform() == "cuda" {
+			chips = append(chips, name)
+		}
+	}
+	return chips
+}
+
+// perturbationPairs lists the (model, chip) pairs for the fixtures that exercise offload.
+func perturbationPairs(t *testing.T, d *load.Data, only []string) []perturbationPair {
+	t.Helper()
+	chips := offloadFixtureChips(t, d)
 	var pairs []perturbationPair
 	for _, m := range d.Models() {
 		if len(only) > 0 && !slices.Contains(only, m) {
 			continue
 		}
-		for _, c := range d.Chips() {
+		for _, c := range chips {
 			pairs = append(pairs, perturbationPair{m, c})
 		}
 	}
@@ -448,7 +465,7 @@ func TestEveryCoefficientFamilyChangesSomePriceOrIsListed(t *testing.T) {
 	// working).
 	var pricedSet, readSet sync.Map
 	var built atomic.Int64
-	pairs := perturbationPairs(d, nil)
+	pairs := perturbationPairs(t, d, nil)
 	errAt := make([]error, len(pairs))
 	forEachPerturbationPair(t, d, pairs, perturbationWorkers(t), func(pi int, cases []perturbationCase) {
 		built.Add(int64(len(cases)))
@@ -563,9 +580,10 @@ func TestChangingALabelChangesNoPriceOrIsListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// One scenario per model: the first the catalog's chips give it, in the order of d.Chips(). Only that
+	// One scenario per model: the first the catalog's CUDA chips give it. Only that
 	// scenario is kept; building every scenario of the catalog to pick these held about 9 GB.
 	offload, sets := perturbationTexts(d)
+	chips := offloadFixtureChips(t, d)
 	models := d.Models()
 	first := make([]perturbationCase, len(models))
 	has := make([]bool, len(models))
@@ -578,7 +596,7 @@ func TestChangingALabelChangesNoPriceOrIsListed(t *testing.T) {
 			go func() {
 				defer bw.Done()
 				for i := range nb {
-					for _, c := range d.Chips() {
+					for _, c := range chips {
 						cases, err := perturbationScenariosFor(t, d, models[i], c, offload, sets)
 						if err != nil {
 							buildErr[i] = err

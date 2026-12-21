@@ -1,4 +1,4 @@
-"""The offload-tier coefficients: every catalog tier, on every catalog chip, with a method that
+"""The offload-tier coefficients: every catalog tier, on every CUDA chip, with a method that
 says what the figure is.
 
 A storage tier is a name in the catalog (devices/storage.yaml) and states no number there. What a
@@ -12,7 +12,6 @@ figures the catalog held. This file checks the file itself, without Go.
 
 from __future__ import annotations
 
-import glob
 import os
 import subprocess
 import sys
@@ -42,7 +41,8 @@ def tiers():
 
 
 def chips():
-    return sorted(Path(p).stem for p in glob.glob(str(CATALOG / "hardware" / "*.yaml")))
+    return sorted(p.stem for p in (CATALOG / "hardware").glob("*.yaml")
+                  if (yaml.safe_load(p.read_text()).get("Platform") or "cuda") == "cuda")
 
 
 def test_the_writer_reproduces_the_committed_entries():
@@ -52,14 +52,16 @@ def test_the_writer_reproduces_the_committed_entries():
     assert r.returncode == 0, f"the committed offload-tier entries are not what the writer writes:\n{r.stdout}\n{r.stderr}"
 
 
-def test_every_tier_has_all_three_terms_on_every_chip_exactly_once():
+def test_every_tier_has_all_three_terms_on_every_cuda_chip_exactly_once():
     found = {}
+    supported = set(chips())
     for name, body in entries():
         for chip in body["scope"]["hardware"]:
+            assert chip in supported, f"{name} covers unsupported offload chip {chip}"
             found.setdefault((name, chip), []).append(body)
     missing, twice = [], []
     for tier in tiers():
-        for chip in chips():
+        for chip in sorted(supported):
             for term in TERMS:
                 name = f"offload_tier_{tier}_{term}"
                 n = len(found.get((name, chip), []))

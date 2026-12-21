@@ -45,6 +45,9 @@ func loweredOperations(g *model.Graph, ops []plan.Operation, chip hardware.Chip,
 	if family > 0 {
 		hopper = family == 9
 	}
+	if chip.EffectivePlatform() == "xpu" {
+		hopper = false
+	}
 	out := make([]resolve.Operation, 0, len(ops))
 	for i, op := range ops {
 		stack, whose := target, "the target graph"

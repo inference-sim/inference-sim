@@ -564,6 +564,7 @@ func (e exception) wire() string {
 var committedExceptions = []exception{
 	{"a100-80", "SMCount", vocab.FieldPublished, ""},
 	{"a100-sxm", "SMCount", vocab.FieldPublished, ""},
+	{"b60", "TFlopsPeak", vocab.FieldPublished, ""},
 	{"b200", "MemoryGiB", vocab.FieldMeasured, "NVIDIA B200"},
 	{"b200", "SMCount", vocab.FieldPublished, ""},
 	{"b300", "MemoryGiB", vocab.FieldMeasured, "NVIDIA B300 SXM6 AC"},
@@ -658,8 +659,8 @@ func TestCommittedChipsRecordTheirExceptions(t *testing.T) {
 	for _, p := range exceptionProblems(files, committedExceptions) {
 		t.Error(p)
 	}
-	if len(committedExceptions) != 13 {
-		t.Errorf("%d exceptions listed; the committed chips record seven measured memory totals (six driver totals and one nvidia-smi total) and six SM counts", len(committedExceptions))
+	if len(committedExceptions) != 14 {
+		t.Errorf("%d exceptions listed; want seven memory totals, six SM counts, and the B60 BF16 peak", len(committedExceptions))
 	}
 }
 
@@ -744,17 +745,25 @@ var committedSMCounts = map[string]int{
 
 func TestCommittedSMCountsAreTheDeviceReports(t *testing.T) {
 	files := readCatalogFiles(t, "hardware")
-	if len(files) != len(committedSMCounts) {
-		t.Errorf("%d chips committed, %d SM counts pinned", len(files), len(committedSMCounts))
-	}
+	cudaCount := 0
 	for stem, raw := range files {
 		var c Chip
 		if err := yaml.Unmarshal(raw, &c); err != nil {
 			t.Fatalf("%s: %v", stem, err)
 		}
+		if c.EffectivePlatform() == "xpu" {
+			if c.SMCount != 0 {
+				t.Errorf("%s: XPU chip states SMCount %d; must be 0", stem, c.SMCount)
+			}
+			continue
+		}
+		cudaCount++
 		if want, ok := committedSMCounts[stem]; !ok || c.SMCount != want {
 			t.Errorf("%s: SMCount %d; the report cited in its _comment_sm shows %d", stem, c.SMCount, want)
 		}
+	}
+	if cudaCount != len(committedSMCounts) {
+		t.Errorf("%d CUDA chips committed, %d SM counts pinned", cudaCount, len(committedSMCounts))
 	}
 	// GB200 is not B200: the shared-die assumption that once supplied its count was wrong.
 	if committedSMCounts["gb200-nvl72"] == committedSMCounts["b200"] {

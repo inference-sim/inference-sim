@@ -294,6 +294,7 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 
 func (k *Kernel) stepTime(b kernel.Batch,
 	into map[kernel.Resource]time.Duration) kernel.StepEstimate {
+	k.checkXPUStep(b)
 	if k.adaptive != nil {
 		// The target's forward runs the verify budget the engine chose; the drafter, as
 		// scheduled (adaptive.go).

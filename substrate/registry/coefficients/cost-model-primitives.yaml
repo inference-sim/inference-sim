@@ -2156,3 +2156,55 @@ coefficients:
         - {kind: model, cite: "NVIDIA AISimulate systems/data/h100_sxm/mhc/vllm/0.25.0/mhc_module_perf.parquet (NVIDIA H100), 69 post rows", role: primary}
       rationale: >
         1.31 TB/s over the residual-stream bytes W for the mHC post, 0.39 of this part's 3.35 TB/s datasheet bandwidth. Fitted on each hidden size alone it is 4096: 1.31 TB/s (floor 2.9 us), 7168: 1.31 TB/s (floor 3.9 us) -- the bytes form carries the hidden size. See mhc_floor_post for the errors and the form.
+
+  # --- b60: Intel Arc Pro B60 (XPU, dense BF16, Step 4 calibrated) ---
+  - gemm_eps_max_bf16:
+      value: 0.95
+      units: dimensionless
+      method: assumed
+      fitted: false
+      scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
+      sources:
+        - {kind: model, cite: "Intel Arc Pro B60 dense BF16 GEMM local-overlap calibration (Llama-3.1-8B TP1, Qwen2.5-7B TP1, Qwen3-32B TP4, 90 OSL=1024 serving windows)", role: primary}
+      rationale: >
+        Step 4 joint calibration of BF16 peak compute utilization on Intel Arc Pro B60 under native GEMM local-overlap pricing (Max Mean APE 3.45% across 90 OSL=1024 serving windows).
+  - gemm_m_half_bf16:
+      value: 30.418798179251468
+      units: tokens
+      method: assumed
+      fitted: false
+      scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
+      sources:
+        - {kind: model, cite: "Intel Arc Pro B60 dense BF16 GEMM calibration", role: primary}
+      rationale: >
+        Half-saturation M token count for dense BF16 GEMM on Intel Arc Pro B60.
+  - gemm_k_half_bf16:
+      value: 94.63081653349896
+      units: tokens
+      method: assumed
+      fitted: false
+      scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
+      sources:
+        - {kind: model, cite: "Intel Arc Pro B60 dense BF16 GEMM calibration", role: primary}
+      rationale: >
+        Half-saturation K dimension for dense BF16 GEMM on Intel Arc Pro B60.
+  - gemm_n_half_bf16:
+      value: 88.85557802442577
+      units: tokens
+      method: assumed
+      fitted: false
+      scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
+      sources:
+        - {kind: model, cite: "Intel Arc Pro B60 dense BF16 GEMM calibration", role: primary}
+      rationale: >
+        Half-saturation N dimension for dense BF16 GEMM on Intel Arc Pro B60.
+  - hbm_derate:
+      value: 0.9947828953169461
+      units: dimensionless
+      method: assumed
+      fitted: false
+      scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
+      sources:
+        - {kind: model, cite: "Intel Arc Pro B60 GDDR6 bandwidth derate calibration", role: primary}
+      rationale: >
+        Effective memory-bandwidth derate against the 456 GB/s nominal GDDR6 peak on Intel Arc Pro B60.

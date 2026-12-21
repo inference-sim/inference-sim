@@ -26,6 +26,9 @@ func dsaFamily(g *model.Graph) bool {
 // chip that does not, it is inferred -- data-center Blackwell by native NVFP4, everything
 // else as Hopper -- and that inference is recorded the first time it decides anything.
 func (k *Kernel) hopper() bool {
+	if k.chip.EffectivePlatform() == "xpu" {
+		return false
+	}
 	if k.family > 0 {
 		return k.family == 9
 	}

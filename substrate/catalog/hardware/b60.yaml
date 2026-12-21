@@ -1,0 +1,14 @@
+Provenance: vendor_spec
+Platform: xpu
+FieldProvenance:
+  TFlopsPeak: "published"
+_comment_peak: "Dense BF16 nominal reference: 160 XMX engines * (2048 / 8) * 2.4 GHz = 98.304 TFLOP/s (Intel Arc Pro B60 specs & Xe2 slides)."
+TFlopsPeak: 98.304
+_comment_fp8: "No native FP8 matrix-compute peak."
+TFlopsFP8: 0
+_comment_memory: "Intel Arc Pro B60: 456 GB/s GDDR6 bandwidth (0.456 TB/s) and 24 GiB nominal memory."
+BwPeakTBs: 0.456
+MemoryGiB: 24
+_comment_interconnect: "PCI Express 5.0 x8 (32 GB/s per direction nominal unidirectional bandwidth)."
+IntraNodeBwGBps: 32
+HostCPU: x86

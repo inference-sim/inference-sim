@@ -156,8 +156,8 @@ func TestPreHopperComesFromTheComputeCapability(t *testing.T) {
 	}
 }
 
-// Every part of the catalog keeps the answers the name lists gave: A100 and L40S are
-// pre-Hopper, the rest (whatever parts the catalog gains) are not, and the A100 defaults hold for the two A100 parts alone.
+// Every CUDA part in the catalog keeps the answers the name lists gave: A100 and L40S are
+// pre-Hopper, the others are not, and the A100 defaults hold for the two A100 parts alone.
 func TestCatalogPartsKeepTheirGenerationAndBatchDefaults(t *testing.T) {
 	d := data
 	names := d.Chips()
@@ -169,7 +169,14 @@ func TestCatalogPartsKeepTheirGenerationAndBatchDefaults(t *testing.T) {
 	for _, n := range names {
 		chip, _ := d.Chip(n)
 		family, _ := chip.CapabilityMajor()
-		pre, err := (&lowerContext{chip: *chip, family: family}).preHopper()
+		ctx := &lowerContext{chip: *chip, family: family}
+		pre, err := ctx.preHopper()
+		if chip.EffectivePlatform() != "cuda" {
+			if err == nil || ctx.hopper() || isA100(*chip) {
+				t.Errorf("%s: non-CUDA chip must not select a CUDA generation", n)
+			}
+			continue
+		}
 		if err != nil {
 			t.Fatalf("%s: %v", n, err)
 		}

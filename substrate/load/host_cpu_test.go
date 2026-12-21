@@ -11,7 +11,7 @@ func TestEveryCatalogChipStatesItsHostCPU(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"a100-80": "x86", "a100-sxm": "x86", "h100": "x86", "h200": "x86", "l40s": "x86",
+		"a100-80": "x86", "a100-sxm": "x86", "b60": "x86", "h100": "x86", "h200": "x86", "l40s": "x86",
 		"rtx6000pro-server": "x86", "b200": "x86", "b300": "x86",
 		"gb200-nvl72": "grace", "gb300": "grace",
 	}

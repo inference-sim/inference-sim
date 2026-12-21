@@ -237,6 +237,18 @@ pools:
 	variant("collector-window", strings.Replace(string(base), "kind: Deployment\n",
 		"kind: Deployment\ncontrol_loops:\n  autoscaler:\n    interval_us: 1000000\n    collector_window_size: -1\n", 1))
 	variant("unknown-router-plugin", string(base)+"\nrouter:\n  endpoint_picker_config: router/bad.yaml\n")
+	b60Doc, err := os.ReadFile("../examplescenarios/qwen2.5-7b-b60-vllm-tp1.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, pool, found := strings.Cut(string(b60Doc), "\npools:\n")
+	if !found {
+		t.Fatal("B60 example is missing pools")
+	}
+	variant("b60-pd", strings.Replace(header, "gpus_per_node: 1", "gpus_per_node: 2\n  fabric: ib-800g", 1)+
+		"\npd_transfer: {connector: NixlConnector}\npools:\n"+
+		strings.Replace(pool, "role: colocated", "role: prefill\n    gpu_placements: [{node: 0, gpu: 0}]", 1)+
+		strings.Replace(pool, "role: colocated", "role: decode\n    gpu_placements: [{node: 0, gpu: 1}]", 1))
 	if err := os.MkdirAll(filepath.Join(dir, "router"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -262,6 +274,7 @@ schedulingProfiles:
 		fullRuns bool   // the full run refuses with the same message
 	}{
 		{"valid", with(example, "--num-requests", "2"), 0, "", true},
+		{"B60 refuses P/D", with(in("b60-pd"), "--num-instances", "2", "--prefill-instances", "1", "--decode-instances", "1"), 1, "P/D disaggregation is not supported", true},
 		{"adopt: the scenario's model", with(in("unknown-model")), 1, `model "no-such-model" is not in the data in use`, true},
 		{"kernel: the memory fit", with(in("does-not-fit")), 1, "does not fit", true},
 		{"lowering: MegaMoE", with(in("megamoe-no-ep")), 1, "Kimi K3 MegaMoE requires expert parallel", true},

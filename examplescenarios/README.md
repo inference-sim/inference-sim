@@ -24,8 +24,14 @@ the file, so `blis run` needs no `--speculative-*` flag.
 | `gpt-oss-120b-h100-fp4-vllm-tp2-2node.yaml` | gpt-oss-120b (MoE), 2×H100, TP2 — cluster fixture (up to 8 instances) |
 | `glm-5-h200-3p1d-ib.yaml` | GLM-5, 4×H200, 3 prefill + 1 decode (P/D disaggregation) |
 | `deepseek-v4-pro-b300-fp4-vllm-tp4-mtp2.yaml` | DeepSeek-V4-Pro (MoE), 1×B300, TP4, nvfp4, MTP K=2 |
+| `qwen2.5-7b-b60-vllm-tp1.yaml` | Qwen2.5-7B-Instruct, 1×Intel Arc Pro B60, TP1, BF16 eager |
 
 Each file's header records where its deployment came from.
+
+B60 supports aggregated vLLM Dense BF16 GQA deployments with TP1/2/4 and 64-token KV blocks.
+Set `kv_cache_memory_bytes` to the observed per-device budget; BLIS does not infer it from
+unmodeled XPU runtime residency. TP2 uses the four-rank XCCL calibration as an approximation.
+P/D disaggregation and KV offload are not supported on B60.
 
 ### Workload shapes
 

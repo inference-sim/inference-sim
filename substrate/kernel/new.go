@@ -211,6 +211,9 @@ func construct(in Inputs) (*Kernel, error) {
 	if err := validateDocuments(in); err != nil {
 		return nil, err
 	}
+	if err := xpuPreflight(in); err != nil {
+		return nil, err
+	}
 	running := runningImpls(in.Implementations)
 	// The experts kernel the plan states is the implementation the routed term's coefficients
 	// are bound to (VAL-8), where the caller reports none of its own for the primitive.
@@ -312,7 +315,7 @@ func construct(in Inputs) (*Kernel, error) {
 	if err != nil {
 		return nil, err
 	}
-	coeffs, err := resolve.Load(in.Coefficients, resolve.Scope{
+	coeffs, err := resolve.Load(platformCoefficients(in.Coefficients, *in.Chip), resolve.Scope{
 		Hardware: in.Chip.Name, Model: in.Model.Name,
 		TP: layout.TP, EP: layout.ExpertWidth, NodesSpanned: layout.NodesSpanned,
 		Fabric:          fabricName,
@@ -1443,6 +1446,11 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 // (#3032). The small CUDA-context residency vLLM does hold before its snapshot is stated as
 // an assumption below rather than priced.
 func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
+	if k.chip.EffectivePlatform() == "xpu" {
+		k.assume("non_kv_runtime_memory", "UNPRICED",
+			"runtime, activation and workspace occupancy need native startup qualification, not CUDA memory coefficients")
+		return nil
+	}
 	need := func(name string) (float64, error) {
 		v, err := c.Value(name)
 		if err != nil {
@@ -1740,13 +1748,19 @@ func (k *Kernel) liftCollectiveFloors(c *resolve.Coefficients) error {
 		keys = append(keys, collKey{Op: model.OpAllGather, Group: price.GroupPCP})
 	}
 	for _, key := range keys {
+		if k.chip.EffectivePlatform() == "xpu" {
+			width, _ := k.groupSize(key.Group)
+			if key.Op == model.OpReduceScatter || key.Op == model.OpAll2All || width <= 1 {
+				continue
+			}
+		}
 		measured := names[key.Op]
 		lane := measured
 		if key.Op == model.OpAllReduce && key.Group == price.GroupTP {
 			lane = k.allReduceLane()
 		}
 		t, err := k.collectiveTriple(c, key, lane, dtype, chip)
-		if err != nil && lane != measured {
+		if err != nil && lane != measured && k.allReduce != plan.AllReduceXCCL {
 			// The engine states a kernel no sweep measures at this width on this part. The
 			// default lane is a different kernel's figure, so it is recorded, not silent.
 			def, derr := k.collectiveTriple(c, key, measured, dtype, chip)
@@ -1955,6 +1969,11 @@ func (k *Kernel) groupWidth(
 	// Narrower than anything measured: the narrowest is the only defensible figure,
 	// and a 1-rank group does no collective the caller reaches this path for.
 	if width <= widths[0] {
+		if k.allReduce == plan.AllReduceXCCL && width < widths[0] {
+			k.assume("xccl_collective_width", fmt.Sprintf("%d ranks", widths[0]),
+				fmt.Sprintf("the %d-rank B60 pool uses the %d-rank calibration for %s",
+					width, widths[0], measured))
+		}
 		return widths[0], nil
 	}
 	// Exact hit on a width this part was swept at.

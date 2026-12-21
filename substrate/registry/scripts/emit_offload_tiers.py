@@ -32,9 +32,8 @@ every other chip cpu_dram has no measurement at all: the same figures are `trans
 (rates) or `assumed` (floor) from the H100 host, as the catalog applied them before without
 saying so, and TierTime holds a slower host link to its own measured host_link_bandwidth.
 
-SCOPE. `hardware` lists every catalog chip, because the registry refuses an empty scope and a
-chip left out would price its tier at nothing (test_offload_tiers.py checks every tier on every
-chip). The tier rides in the entry name, as a dtype or a backend does elsewhere.
+SCOPE. `hardware` lists the CUDA catalog chips. The rates do not describe XPU offload, which the
+kernel refuses. The tier rides in the entry name, as a dtype or a backend does elsewhere.
 
 Usage:
     python scripts/emit_offload_tiers.py [--check]
@@ -46,13 +45,14 @@ import argparse
 import sys
 from pathlib import Path
 
+import yaml
+
 HERE = Path(__file__).resolve().parent
 SET_PATH = HERE.parent / "coefficients" / "cost-model-offload-tiers.yaml"
 CATALOG = HERE.parent.parent / "catalog"
 
-# Every chip the catalog holds, by file stem. The writer reads them from the catalog so a chip
-# added there fails --check here until its tiers are written.
-CHIPS = sorted(p.stem for p in (CATALOG / "hardware").glob("*.yaml"))
+CHIPS = sorted(p.stem for p in (CATALOG / "hardware").glob("*.yaml")
+               if (yaml.safe_load(p.read_text()).get("Platform") or "cuda") == "cuda")
 H100 = ["h100"]
 OTHERS = [c for c in CHIPS if c not in H100]
 

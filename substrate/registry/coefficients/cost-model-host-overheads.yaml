@@ -709,3 +709,85 @@ coefficients:
         derives at 70 to 93 us per launch for DeepSeek's eager runs and states for no Kimi-K3 run; the
         interconnect's socket transport, which NCCL_SOCKET_IFNAME=eth0 in the recipe suggests). With one deployment the
         two cannot be told apart. Applied only where the run states CUDA_LAUNCH_BLOCKING=1, scoped to the deployment it was fitted on, and named in the Result's assumptions.
+
+  # --- b60: Intel Arc Pro B60 on x86 host (Step 4 calibrated) ---
+  - host_launch_per_kernel:
+      value: 4.5
+      units: us_per_transfer
+      method: assumed
+      fitted: false
+      scope: {hardware: [b60], host_cpu: [x86]}
+      sources:
+        - {kind: model, cite: "Intel Arc Pro B60 x86 host kernel launch/dispatch gap calibration (Step 4)", role: primary}
+      rationale: >
+        Step 4 calibrated per-kernel host launch and dispatch gap exposed on the critical path for Intel Arc Pro B60 on x86.
+  - host_admission_per_token:
+      value: 0
+      units: us_per_token
+      method: not_charged
+      fitted: false
+      scope: {hardware: [b60], host_cpu: [x86]}
+      sources:
+        - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
+      rationale: >
+        Not charged separately in the Step 4 Intel Arc Pro B60 calibration.
+  - host_admission_per_request:
+      value: 0
+      units: us_per_request
+      method: not_charged
+      fitted: false
+      scope: {hardware: [b60], host_cpu: [x86]}
+      sources:
+        - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
+      rationale: >
+        Not charged separately in the Step 4 Intel Arc Pro B60 calibration.
+  - host_output_token:
+      value: 0
+      units: us_per_token
+      method: not_charged
+      fitted: false
+      scope: {hardware: [b60], host_cpu: [x86]}
+      sources:
+        - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
+      rationale: >
+        Not charged separately in the Step 4 Intel Arc Pro B60 calibration.
+  - host_completion:
+      value: 0
+      units: us_per_request
+      method: not_charged
+      fitted: false
+      scope: {hardware: [b60], host_cpu: [x86]}
+      sources:
+        - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
+      rationale: >
+        Not charged separately in the Step 4 Intel Arc Pro B60 calibration.
+  - host_launch_eager_per_kernel:
+      value: 0
+      units: us_per_transfer
+      method: not_charged
+      fitted: false
+      scope: {hardware: [b60], host_cpu: [x86]}
+      sources:
+        - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
+      rationale: >
+        Absorbed into host_launch_per_kernel in the Step 4 Intel Arc Pro B60 calibration.
+  - host_step_per_request:
+      value: 0
+      units: us_per_request
+      method: not_charged
+      fitted: false
+      scope: {hardware: [b60], host_cpu: [x86]}
+      sources:
+        - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
+      rationale: >
+        Not charged separately in the Step 4 Intel Arc Pro B60 calibration.
+  - host_replay_graph_per_step:
+      value: 0
+      units: us_per_step
+      method: not_charged
+      fitted: false
+      scope: {hardware: [b60], host_cpu: [x86]}
+      sources:
+        - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
+      rationale: >
+        Not charged separately (XPU runs eager mode) in the Step 4 Intel Arc Pro B60 calibration.
