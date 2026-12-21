@@ -348,8 +348,8 @@ func TestCapabilityExample_SessionAffinityPinsASessionToItsEndpoint(t *testing.T
 	}
 }
 
-// Drain-gated phases: the measured phase starts when every warm-up request has its fate, not at a
-// clock time, and the measured window holds the measured requests alone.
+// The measured phase starts as soon as the last warm-up stream ends. The measured
+// window holds the measured requests alone.
 func TestCapabilityExample_PhasesStartWhenThePreviousPhaseHasDrained(t *testing.T) {
 	t.Parallel()
 	d := capExampleRun(t, capExamplesDir, "run", "--scenario", "cpu-tier.yaml", "--num-instances", "1",
@@ -371,8 +371,8 @@ func TestCapabilityExample_PhasesStartWhenThePreviousPhaseHasDrained(t *testing.
 	if counts["warmup"] != 12 || counts["measured"] != 24 {
 		t.Fatalf("rows per phase %v, want 12 warmup and 24 measured", counts)
 	}
-	if measuredStart < warmDone {
-		t.Errorf("the first measured request arrived at %.0f us, before the last warm-up request ended at %.0f us", measuredStart, warmDone)
+	if measuredStart != warmDone {
+		t.Errorf("the first measured request arrived at %.0f us, want the last warm-up chunk at %.0f us", measuredStart, warmDone)
 	}
 	if got := d.num("window.requests"); got != 24 {
 		t.Errorf("the measured window holds %v requests, want the 24 measured ones", got)
