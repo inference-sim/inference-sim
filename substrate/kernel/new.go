@@ -1447,8 +1447,7 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 // an assumption below rather than priced.
 func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 	if k.chip.EffectivePlatform() == "xpu" {
-		k.assume("non_kv_runtime_memory", "UNPRICED",
-			"runtime, activation and workspace occupancy need native startup qualification, not CUDA memory coefficients")
+		// The vLLM XPU capacity model accounts for its own startup profile, not CUDA terms.
 		return nil
 	}
 	need := func(name string) (float64, error) {

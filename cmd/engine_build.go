@@ -1182,7 +1182,7 @@ func poolMemoryOf(m *engineModel, loraReserved, kvBlocks int64) (poolMemory, err
 	if err != nil {
 		return poolMemory{}, err
 	}
-	fixed := m.Kernel().FixedBytes()
+	fixed := m.FixedMemory()
 	e, engErr := m.Engine()
 	var loraPerGPU int64
 	// When kv_cache_memory_bytes is stated, the engine skips profiling and does not take the

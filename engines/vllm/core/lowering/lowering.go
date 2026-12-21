@@ -119,13 +119,6 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 			(in.Settings.AttentionConfigBackend != "" && !strings.EqualFold(in.Settings.AttentionConfigBackend, "auto")) {
 			return nil, fmt.Errorf("B60 XPU requires automatic attention backend selection")
 		}
-		e, err := engineconfig.Decode(pool.Engine)
-		if err != nil {
-			return nil, fmt.Errorf("decoding B60 XPU engine settings: %w", err)
-		}
-		if e.KVCacheMemoryBytes == nil || *e.KVCacheMemoryBytes <= 0 {
-			return nil, fmt.Errorf("B60 XPU requires a positive kv_cache_memory_bytes; XPU runtime residency is not modeled")
-		}
 	}
 	if isNil(in.Rules) {
 		return nil, fmt.Errorf("lowering a pool needs engine rules for version %q",
