@@ -717,6 +717,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [b60], host_cpu: [x86]}
+      code_ids: [898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e]
       sources:
         - {kind: model, cite: "Intel Arc Pro B60 x86 host kernel launch/dispatch gap calibration (Step 4)", role: primary}
       rationale: >
@@ -727,6 +728,7 @@ coefficients:
       method: not_charged
       fitted: false
       scope: {hardware: [b60], host_cpu: [x86]}
+      code_ids: [c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       sources:
         - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
       rationale: >
@@ -737,6 +739,7 @@ coefficients:
       method: not_charged
       fitted: false
       scope: {hardware: [b60], host_cpu: [x86]}
+      code_ids: [c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       sources:
         - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
       rationale: >
@@ -747,6 +750,7 @@ coefficients:
       method: not_charged
       fitted: false
       scope: {hardware: [b60], host_cpu: [x86]}
+      code_ids: [c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       sources:
         - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
       rationale: >
@@ -757,6 +761,7 @@ coefficients:
       method: not_charged
       fitted: false
       scope: {hardware: [b60], host_cpu: [x86]}
+      code_ids: [c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       sources:
         - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
       rationale: >
@@ -767,6 +772,7 @@ coefficients:
       method: not_charged
       fitted: false
       scope: {hardware: [b60], host_cpu: [x86]}
+      code_ids: [898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e]
       sources:
         - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
       rationale: >
@@ -777,6 +783,7 @@ coefficients:
       method: not_charged
       fitted: false
       scope: {hardware: [b60], host_cpu: [x86]}
+      code_ids: [c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       sources:
         - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
       rationale: >
@@ -787,6 +794,7 @@ coefficients:
       method: not_charged
       fitted: false
       scope: {hardware: [b60], host_cpu: [x86]}
+      code_ids: [898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e]
       sources:
         - {kind: model, cite: "Intel Arc Pro B60 x86 host overhead calibration (Step 4)", role: primary}
       rationale: >

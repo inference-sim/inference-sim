@@ -253,6 +253,18 @@ pools:
 	).Replace(string(b60Doc))
 	variant("b60-extended", extendedB60)
 	variant("b60-insufficient-kv", strings.Replace(extendedB60, "kv_cache_memory_bytes: 2146959360", "kv_cache_memory_bytes: 67108864", 1))
+	autoB60 := strings.Replace(string(b60Doc), "      kv_cache_memory_bytes: 2146959360\n", "", 1)
+	for _, tp := range []int{1, 2, 4} {
+		config := strings.NewReplacer("gpus_per_node: 1", fmt.Sprintf("gpus_per_node: %d", tp),
+			"tp: 1,", fmt.Sprintf("tp: %d,", tp)).Replace(autoB60)
+		variant(fmt.Sprintf("b60-auto-tp%d", tp), config)
+	}
+	variant("b60-auto-off-track", strings.Replace(autoB60, "max_num_batched_tokens: 2048", "max_num_batched_tokens: 8192", 1))
+	variant("b60-auto-insufficient", autoB60+"      gpu_memory_utilization: 0.15\n")
+	variant("b60-auto-extensible", autoB60+"      enable_extensible_kv_cache: true\n")
+	variant("b60-explicit-low-util", strings.Replace(string(b60Doc), "max_num_batched_tokens: 2048",
+		"max_num_batched_tokens: 8192", 1)+"      gpu_memory_utilization: 0.15\n")
+	variant("b60-explicit-zero", autoB60+"      kv_cache_memory_bytes: 0\n")
 	variant("b60-pd", strings.Replace(header, "gpus_per_node: 1", "gpus_per_node: 2\n  fabric: ib-800g", 1)+
 		"\npd_transfer: {connector: NixlConnector}\npools:\n"+
 		strings.Replace(pool, "role: colocated", "role: prefill\n    gpu_placements: [{node: 0, gpu: 0}]", 1)+
@@ -284,6 +296,14 @@ schedulingProfiles:
 		{"valid", with(example, "--num-requests", "2"), 0, "", true},
 		{"B60 extended KV block, batch and context", with(in("b60-extended"), "--num-requests", "2"), 0, "", true},
 		{"B60 extended context needs enough KV capacity", with(in("b60-insufficient-kv")), 1, "max seq len (12288)", true},
+		{"B60 estimated TP1", with(in("b60-auto-tp1"), "--num-requests", "2"), 0, "", true},
+		{"B60 estimated TP2", with(in("b60-auto-tp2")), 0, "", false},
+		{"B60 estimated TP4", with(in("b60-auto-tp4")), 0, "", false},
+		{"B60 estimated off-track batch", with(in("b60-auto-off-track")), 0, "", false},
+		{"B60 estimated budget cannot fit", with(in("b60-auto-insufficient")), 1, "B60 estimate:", true},
+		{"B60 refuses extensible KV", with(in("b60-auto-extensible")), 1, "only supported on CUDA and ROCm", true},
+		{"B60 explicit overrides low utilization", with(in("b60-explicit-low-util"), "--num-requests", "2"), 0, "", true},
+		{"B60 refuses zero explicit budget", with(in("b60-explicit-zero")), 1, "kv_cache_memory_bytes", true},
 		{"B60 refuses P/D", with(in("b60-pd"), "--num-instances", "2", "--prefill-instances", "1", "--decode-instances", "1"), 1, "P/D disaggregation is not supported", true},
 		{"adopt: the scenario's model", with(in("unknown-model")), 1, `model "no-such-model" is not in the data in use`, true},
 		{"kernel: the memory fit", with(in("does-not-fit")), 1, "does not fit", true},
@@ -316,6 +336,10 @@ schedulingProfiles:
 				if len(r.doc.Refusals) != 0 {
 					t.Fatalf("a valid check has refusals %v", r.doc.Refusals)
 				}
+				if strings.HasPrefix(tc.name, "B60 estimated") &&
+					!strings.Contains(strings.Join(r.doc.Warnings, "\n"), "kv_cache_memory_bytes = estimated") {
+					t.Fatalf("estimated KV provenance missing from warnings: %q", r.doc.Warnings)
+				}
 			} else if len(r.doc.Refusals) != 1 || !strings.Contains(r.doc.Refusals[0], tc.refusal) {
 				t.Fatalf("refusals %q, want one containing %q", r.doc.Refusals, tc.refusal)
 			}
@@ -334,6 +358,19 @@ schedulingProfiles:
 					t.Fatalf("refusal\n  run:     %q\n  --check: %q", want, r.doc.Refusals[0])
 				}
 				return
+			}
+			switch tc.name {
+			case "B60 explicit overrides low utilization":
+				pm := memoryOf(t, out.String())["colocated"]
+				if pm.PerGPU.KVPool != 2146959360 {
+					t.Fatalf("explicit KV pool = %d, want exactly 2146959360 bytes", pm.PerGPU.KVPool)
+				}
+			case "B60 estimated TP1":
+				pm := memoryOf(t, out.String())["colocated"]
+				if pm.PerGPU.KVPool <= 0 || pm.PerGPU.ActivationPeak <= 0 || pm.PerGPU.EngineBuffers <= 0 ||
+					pm.PerGPU.SlackBytes != 0 || pm.PerGPU.partsSum(pm.CUDAGraphInBudget) != pm.PerGPU.Budget {
+					t.Fatalf("estimated memory breakdown does not account for the budget: %+v", pm.PerGPU)
+				}
 			}
 			// The warnings are the ones the full run logs before its first step, in order: the
 			// start-up's, then the skipped-rule findings.

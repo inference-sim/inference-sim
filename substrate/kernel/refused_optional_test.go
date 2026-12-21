@@ -29,12 +29,21 @@ func TestARefusedOptionalCoefficientIsRecordedAsRefusedNotAbsent(t *testing.T) {
 		if err != nil {
 			continue
 		}
+		var candidate Inputs
+		candidateSet := ""
+		unkeyable := false
 		for _, sel := range k.selected {
-			if sel.Entry.Name == name {
-				in, set = c.in, sel.Set
+			if sel.Entry.Name != name {
+				continue
 			}
+			if !coefficient.MayStateKernelImpls(sel.Entry.Method) {
+				unkeyable = true
+				break
+			}
+			candidate, candidateSet = c.in, sel.Set
 		}
-		if set != "" {
+		if candidateSet != "" && !unkeyable {
+			in, set = candidate, candidateSet
 			break
 		}
 	}
@@ -54,6 +63,9 @@ func TestARefusedOptionalCoefficientIsRecordedAsRefusedNotAbsent(t *testing.T) {
 	implX := coefficient.KernelImpl{Library: buildX.Library, Variant: buildX.Variant, CodeHash: buildX.CodeHash}
 	keyed := in
 	keyed.Coefficients = withEntries(in.Coefficients, name, func(e coefficient.Entry) []coefficient.Entry {
+		if !coefficient.MayStateKernelImpls(e.Method) {
+			return []coefficient.Entry{e}
+		}
 		e.KernelImpls = []coefficient.KernelImpl{implX}
 		return []coefficient.Entry{e}
 	})

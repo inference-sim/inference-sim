@@ -63,12 +63,23 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 		// enable_extensible_kv_cache first: an unstated gpu_memory_utilization is resolved by it
 		// (resolved_gpu_memory_utilization, vllm/config/cache.py:494-500@3b3ffc97), and with it on
 		// the KV budget is sized from measured memory (KVMemory).
-		ext, err := vllm.ResolveExtensibleKVCache(vllm.ExtensibleKVCacheInput{
-			Stated:             e.EnableExtensibleKVCache,
-			KVCacheMemoryBytes: e.KVCacheMemoryBytes != nil,
-			Connectors:         poolConnectors(in.Deployment, in.PoolIndex),
-		})
-		r.extensibleErr = err
+		var ext vllm.ExtensibleKVCache
+		if in.Chip != nil && in.Chip.EffectivePlatform() == "xpu" {
+			ext.Source = "off: vLLM's extensible KV cache is only supported on CUDA and ROCm"
+			if e.EnableExtensibleKVCache != nil {
+				if *e.EnableExtensibleKVCache {
+					r.extensibleErr = fmt.Errorf("vllm: enable_extensible_kv_cache: it is only supported on CUDA and ROCm")
+				} else {
+					ext.Source = vllm.SourceStated
+				}
+			}
+		} else {
+			ext, r.extensibleErr = vllm.ResolveExtensibleKVCache(vllm.ExtensibleKVCacheInput{
+				Stated:             e.EnableExtensibleKVCache,
+				KVCacheMemoryBytes: e.KVCacheMemoryBytes != nil,
+				Connectors:         poolConnectors(in.Deployment, in.PoolIndex),
+			})
+		}
 		on := ext.On
 		r.extensible = on
 		r.sources = map[string]string{"gpu_memory_utilization": vllm.SourceStated, "enable_extensible_kv_cache": ext.Source}
