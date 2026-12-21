@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -35,6 +36,88 @@ func TestPendingDrivenProvisioner_Decide(t *testing.T) {
 	capped := NewPendingDrivenProvisioner(PendingDrivenConfig{PendingThresholdUs: 0, MaxNodesPerPool: 2})
 	if got := capped.Decide(10, pool(2, 0, 8), waiting(0)); len(got) != 0 {
 		t.Errorf("MaxNodesPerPool 2 with 2 nodes still added %v", got)
+	}
+}
+
+func TestPendingDrivenProvisioner_PoolChoice(t *testing.T) {
+	small := NodePoolState{PoolName: "small", GPUType: "L4", GPUsPerNode: 2}
+	first := NodePoolState{PoolName: "z", GPUType: "A100", GPUsPerNode: 4, TotalNodes: 1, MaxNodes: 2}
+	second := NodePoolState{PoolName: "a", GPUType: "B200", GPUsPerNode: 8}
+	full := first
+	full.TotalNodes = full.MaxNodes
+	coming := full
+	coming.ProvisioningNodes = 1
+
+	startup := PendingPlacement{Variant: placementVariant("", 2), GPUs: 4}
+	larger := PendingPlacement{Variant: placementVariant("", 8), GPUs: 8}
+	typed := PendingPlacement{Variant: NewVariantSpec("B200", 2), GPUs: 4}
+	one := []PendingPlacement{startup}
+	addFirst := NodeDecision{PoolName: first.PoolName, Delta: 1}
+	addSecond := NodeDecision{PoolName: second.PoolName, Delta: 1}
+	for _, tc := range []struct {
+		name    string
+		pools   []NodePoolState
+		limit   int
+		pending []PendingPlacement
+		want    []NodeDecision
+	}{
+		{"full layout exceeds TP", []NodePoolState{small, first, second}, 0, one, []NodeDecision{addFirst}},
+		{"no single node fits", []NodePoolState{small}, 0, one, nil},
+		{"pool ceiling", []NodePoolState{full, second}, 0, one, []NodeDecision{addSecond}},
+		{"policy ceiling", []NodePoolState{first, second}, 1, one, []NodeDecision{addSecond}},
+		{"node on the way", []NodePoolState{coming, second}, 0, one, nil},
+		{"typed only", []NodePoolState{first, second}, 0, []PendingPlacement{typed}, []NodeDecision{addSecond}},
+		{"both requests", []NodePoolState{first, second}, 0, []PendingPlacement{startup, typed}, []NodeDecision{addFirst, addSecond}},
+		{"different startup sizes", []NodePoolState{first, second}, 0, []PendingPlacement{startup, larger}, []NodeDecision{addFirst, addSecond}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := NewPendingDrivenProvisioner(PendingDrivenConfig{MaxNodesPerPool: tc.limit})
+			if got := p.Decide(0, tc.pools, tc.pending); !slices.Equal(got, tc.want) {
+				t.Errorf("decisions = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// Two pods fill the A100 node. The third needs just one more node, even
+// though all three pools can grow (#3103).
+func TestClusterAutoscaler_OnePoolForDeferredStartupPod(t *testing.T) {
+	d := newTestDeploymentConfig(3)
+	d.TP = 2
+	d.NodePools = []NodePoolConfig{
+		newTestPool("a", "A100", 4, 1),
+		newTestPool("b", "B200", 8, 0),
+		newTestPool("l", "L4", 1, 0),
+	}
+	d.ClusterAutoscaler.Policy = ClusterAutoscalerPendingDriven
+	cs := newTestCluster(d, NewSliceRequestSource(nil), nil)
+	cs.runClusterAutoscaler()
+	if n := cs.placement.NodeCount(); n != 2 || cs.poolSnapshot("a").ProvisioningNodes != 1 {
+		t.Fatalf("pools = %+v, want one additional A100 node only", cs.placement.poolStates())
+	}
+	mustRun(t, cs)
+	if inst := cs.instanceByID("instance_2"); inst == nil || inst.GPU() != "A100" || len(cs.placement.Pending()) != 0 {
+		t.Fatal("the third startup pod should be placed on the new A100 node")
+	}
+}
+
+// A threshold check alone can provision a node. It has room for the first
+// two of the three deferred pods, so the last must keep waiting.
+func TestClusterAutoscaler_CheckEventPlacesStartupPodsInOrder(t *testing.T) {
+	d := newTestDeploymentConfig(5)
+	d.NodePools = []NodePoolConfig{newTestPool("p", "A100", 2, 1)}
+	d.NodePools[0].MaxNodes = 2
+	d.ClusterAutoscaler.Policy = ClusterAutoscalerPendingDriven
+	d.ClusterAutoscaler.PendingThresholdUs = 100
+	cs := newTestCluster(d, NewSliceRequestSource(nil), nil)
+	cs.runClusterAutoscaler()
+	if cs.placement.NodeCount() != 1 || len(cs.placement.Pending()) != 3 {
+		t.Fatal("all three deferred pods should wait until the threshold")
+	}
+	mustRun(t, cs)
+	if len(cs.instances) != 4 || cs.instances[2].ID() != "instance_2" || cs.instances[3].ID() != "instance_3" ||
+		len(cs.placement.Pending()) != 1 {
+		t.Fatal("the check event should place the first two deferred pods and leave the last queued")
 	}
 }
 

@@ -13,12 +13,12 @@ import (
 // A hybrid sliding-window model's KV budget is split as SGLang's HybridSWAPoolConfigurator splits it: the
 // full pool is the budget over full_cell + swa_full_tokens_ratio (0.8) x swa_cell, not over the full layers'
 // cell alone (model_executor/pool_configurator.py:928-946, 1051-1060@c4af57ff). The token counts are
-// SGLang's own config_from_budget at the pin, run on these budgets and shapes (page size 1).
+// SGLang's own config_from_budget at the pin, with page size 1 on H200 and 64 on B200.
 func TestSGLangHybridSWAPoolIsSGLangsSplit(t *testing.T) {
-	const name = "gpt-oss-120b-h200-sglang-tp8.yaml"
 	for _, tc := range []struct {
 		model, tp    string
 		label        string
+		scenario     string
 		defaults     bool
 		engine       string // replaces the engine block when set
 		budget       int64
@@ -34,8 +34,19 @@ func TestSGLangHybridSWAPoolIsSGLangsSplit(t *testing.T) {
 		{model: "laguna-s-2.1", tp: "8", label: "-radix-cache", engine: rcEngine(false), budget: 103866303184, cell: 20890, tokens: 4972153},
 		// GPT-OSS-120B: 18 full and 18 window layers, at the scenario's mem_fraction_static 0.85.
 		{model: "gpt-oss-120b", tp: "8", budget: 116663075290, cell: 8295, tokens: 14065282},
+		{model: "gpt-oss-120b", tp: "8", label: "-b200", scenario: "gpt-oss-120b-b200-sglang-tp8.yaml",
+			budget: 151582375755, cell: 8295, tokens: 18275264},
+		// EAGLE3 adds one full layer at the target's 256 B. The drafter itself stores 512 B.
+		// The split uses (19 + 0.8 x 18) x 256 B, rounded up only for the reported cell
+		// (model_executor/pool_configurator.py:857-889,912-946@c4af57ff).
+		{model: "gpt-oss-120b", tp: "8", label: "-b200-eagle3", scenario: "gpt-oss-120b-b200-sglang-eagle3.yaml",
+			budget: 151462383435, cell: 8551, tokens: 17714048},
 	} {
 		t.Run(tc.model+"-tp"+tc.tp+tc.label, func(t *testing.T) {
+			name := tc.scenario
+			if name == "" {
+				name = "gpt-oss-120b-h200-sglang-tp8.yaml"
+			}
 			dir := sglangScenarioCopy(t, name, func(s string) string {
 				s = strings.Replace(s, "model: gpt-oss-120b", "model: "+tc.model, 1)
 				block := "    engine:\n      mem_fraction_static: 0.85\n      context_length: 32768\n"

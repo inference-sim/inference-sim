@@ -45,7 +45,8 @@ func TestScenarioHomes_ADeploymentRunSimulatesWhatTheOptionsRunSimulates(t *test
 	two := 2
 	dir, name := withDeployment(t, func(d *deployment.Deployment) {
 		d.Pools[0].Instances = &two
-		d.Router = &deployment.Router{Environment: &deployment.RouterEnvironment{GatewayLatencyUs: i64(2000), ScrapeJitterUs: i64(5000), KVEventDelayUs: i64(100)}}
+		d.Router = &deployment.Router{Environment: &deployment.RouterEnvironment{
+			GatewayLatencyUs: i64(2000), GatewayLatencyPer1KTokensUs: i64(1850), ScrapeJitterUs: i64(5000), KVEventDelayUs: i64(100)}}
 	})
 	load := []string{"--num-requests", "30", "--rate", "10", "--seed", "3"}
 	a, stderr, err := runKernelCLI(t, append([]string{"run", "--scenarios", dir, "--scenario", name}, load...)...)
@@ -53,7 +54,7 @@ func TestScenarioHomes_ADeploymentRunSimulatesWhatTheOptionsRunSimulates(t *test
 		t.Fatalf("deployment run: %v\n%s", err, lastLines(stderr, 3))
 	}
 	b, stderr, err := runKernelCLI(t, append([]string{"run", "--scenario", kernelTestScenario, "--num-instances", "2",
-		"--gateway-latency", "2000", "--epp-scrape-jitter", "5000", "--kv-event-delay", "100"}, load...)...)
+		"--gateway-latency", "2000", "--gateway-latency-per-1k-tokens", "1850", "--epp-scrape-jitter", "5000", "--kv-event-delay", "100"}, load...)...)
 	if err != nil {
 		t.Fatalf("option run: %v\n%s", err, lastLines(stderr, 3))
 	}
@@ -76,15 +77,25 @@ func TestScenarioHomes_ADeploymentRunSimulatesWhatTheOptionsRunSimulates(t *test
 	}
 }
 
+func TestScenarioHomes_NegativeGatewayRateNamesScenarioField(t *testing.T) {
+	dir, name := withDeployment(t, func(d *deployment.Deployment) {
+		d.Router = &deployment.Router{Environment: &deployment.RouterEnvironment{GatewayLatencyPer1KTokensUs: i64(-1)}}
+	})
+	_, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name, "--num-requests", "1", "--rate", "5")
+	if err == nil || !strings.Contains(stderr, "router.environment.gateway_latency_per_1k_tokens_us: -1") {
+		t.Errorf("want a refusal naming the scenario field and value, got %v\n%s", err, lastLines(stderr, 3))
+	}
+}
+
 // One home: an option beside the deployment field that states it is refused, naming both.
 func TestScenarioHomes_AnOptionBesideTheFieldIsRefused(t *testing.T) {
 	two := 2
 	dir, name := withDeployment(t, func(d *deployment.Deployment) {
 		d.Pools[0].Instances = &two
-		d.Router = &deployment.Router{Environment: &deployment.RouterEnvironment{GatewayLatencyUs: i64(2000)}}
+		d.Router = &deployment.Router{Environment: &deployment.RouterEnvironment{GatewayLatencyUs: i64(2000), GatewayLatencyPer1KTokensUs: i64(0)}}
 	})
-	for flag, args := range map[string][]string{"--num-instances": {"--num-instances", "3"}, "--gateway-latency": {"--gateway-latency", "1"}} {
-		_, stderr, err := runKernelCLI(t, append([]string{"run", "--scenarios", dir, "--scenario", name, "--num-requests", "10", "--rate", "5"}, args...)...)
+	for flag, value := range map[string]string{"--num-instances": "3", "--gateway-latency": "1", "--gateway-latency-per-1k-tokens": "0"} {
+		_, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name, "--num-requests", "10", "--rate", "5", flag, value)
 		if err == nil || !strings.Contains(stderr, flag) || !strings.Contains(stderr, "one home, the scenario") {
 			t.Errorf("%s beside the deployment's field: want a refusal naming it, got %v\n%s", flag, err, lastLines(stderr, 3))
 		}

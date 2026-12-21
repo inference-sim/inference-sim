@@ -33,6 +33,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/quantization"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/pack"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 )
 
@@ -946,9 +947,12 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		}
 	}
 
-	// Where an Engram table lives (blis-schemas deployment.EngramConfig).
-	onHost, shards := lowerEngram(in, c.pool, eng, lay)
-	p.Engram = plan.EngramPlacement{Host: onHost, Shards: shards}
+	// Where an Engram table lives and how the pool splits its hash heads.
+	heads := engramHeads(g, sp, c.speculatorKinds, spec > 0)
+	p.Engram, err = lowerEngram(in, &c, eng.EngramConfig, heads)
+	if err != nil {
+		return nil, err
+	}
 
 	// Weight offload: cpu_offload_gb keeps that many GiB of each rank's weights in pinned host
 	// memory, read through UVA on every forward pass (UVAOffloader, offloader/uva.py; "auto" picks
@@ -962,23 +966,29 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		}
 		p.WeightOffload = plan.WeightOffload{Bytes: units.Bytes(gb * (1 << 30)), Backend: "uva"}
 	}
-	if graphRunsEngram(g, sp, c.speculatorKinds, spec > 0) {
+	if heads > 0 {
 		ec := eng.EngramConfig
 		if ec == nil || ec.CPUOffload == nil {
 			where := "HBM"
-			if onHost {
+			if p.Engram.Host {
 				where = "host memory"
 			}
-			note("engram_cpu_offload", strconv.FormatBool(onHost),
+			note("engram_cpu_offload", strconv.FormatBool(p.Engram.Host),
 				"unstated, so the release's EngramConfig.cpu_offload default places the Engram "+
 					"tables in "+where+" (vllm/config/engram.py)")
 		}
 		if (ec == nil || ec.DPSharedMemory == nil) && lay.DP > 1 {
-			note("engram_dp_shared_memory", strconv.Itoa(shards)+" shards",
-				"unstated, so it resolves as the engine resolves it: on when cpu_offload is on, "+
-					"use_thp off, no Engram peer group, dp above one, elastic EP off and the model not a "+
-					"Flash Engram one (resolve_dp_shared_memory, vllm/config/engram.py:190-206@3b3ffc97); the kernel cannot see "+
-					"whether /dev/shm holds the tables, where the engine falls back to splitting them")
+			if v0_35.IsFlashEngram(arch) {
+				note("engram_dp_shared_memory", "false",
+					"Flash Engram keeps a private table per replica, split only over TP "+
+						"(vllm/config/engram.py:190-206 and vllm/models/hy_v4_flash/common/engram.py:200-215@3b3ffc97)")
+			} else {
+				note("engram_dp_shared_memory", strconv.Itoa(p.Engram.Shards)+" shards",
+					"unstated, so it resolves as the engine resolves it: on when cpu_offload is on, "+
+						"use_thp off, no Engram peer group, dp above one, elastic EP off and the model not a "+
+						"Flash Engram one (resolve_dp_shared_memory, vllm/config/engram.py:190-206@3b3ffc97); the kernel cannot see "+
+						"whether /dev/shm holds the tables, where the engine falls back to splitting them")
+			}
 		}
 	}
 
@@ -1035,29 +1045,41 @@ func lowerMaxModelLen(mml vllmsettings.MaxModelLen, g *model.Graph, note func(na
 }
 
 // lowerEngram settles where an engram_cpu_offload table lives and how many ways its heads split.
-func lowerEngram(in Input, pool deployment.Pool, eng vllmsettings.Settings, lay layout) (onHost bool, shards int) {
-	onHost = in.Rules.EngramOnHostByDefault()
-	ec := eng.EngramConfig
-	if ec != nil && ec.CPUOffload != nil {
-		onHost = *ec.CPUOffload
+func lowerEngram(in Input, c *lowerContext, ec *vllmsettings.EngramConfig, heads int) (plan.EngramPlacement, error) {
+	p := plan.EngramPlacement{Host: in.Rules.EngramOnHostByDefault(), Shards: max(c.lay.TP, 1)}
+	arch := in.Model.Global.Architecture
+	if ec != nil {
+		if err := v0_35.CheckEngramSharing(arch, ec.DPSharedMemory); err != nil {
+			return plan.EngramPlacement{}, err
+		}
+		if ec.CPUOffload != nil {
+			p.Host = *ec.CPUOffload
+		}
 	}
-	dp := max(lay.DP, 1)
-	shared := onHost && dp > 1
+	// FlashEmbedding assigns whole hash heads to TP ranks within each replica
+	// (vllm/models/hy_v4_flash/common/engram.py:92-102,200-215@3b3ffc97).
+	if v0_35.IsFlashEngram(arch) {
+		if heads > 0 && p.Shards > heads {
+			return plan.EngramPlacement{}, fmt.Errorf("parallel.tp %d with %d hash heads: Engram requires at least one complete hash head per TP rank", p.Shards, heads)
+		}
+		return p, nil
+	}
+	dp := max(c.lay.DP, 1)
+	shared := p.Host && dp > 1
 	if ec != nil && ec.UseTHP != nil && *ec.UseTHP {
 		shared = false
 	}
 	if ec != nil && ec.DPSharedMemory != nil {
 		shared = *ec.DPSharedMemory
 	}
-	local := pool.Parallel.DPLocal
+	local := c.pool.Parallel.DPLocal
 	if local <= 0 {
 		local = dp
 	}
-	shards = max(lay.TP, 1)
 	if !shared && local > 1 {
-		shards *= local
+		p.Shards *= local
 	}
-	return onHost, shards
+	return p, nil
 }
 
 // expertsKernel names the kernel the routed experts' grouped GEMMs run on, in the plan's words,
@@ -1649,18 +1671,9 @@ func stackRoutedExperts(g *model.Graph) int {
 	return experts
 }
 
-// graphRunsEngram reports whether a layer a step runs reads an Engram table: the target's
-// stack, embedding and head, and the drafter's while the pool speculates. sp is the speculator
-// that runs, and spKinds the layer kinds its stacks name.
-func graphRunsEngram(g *model.Graph, sp *model.Speculator, spKinds []model.LayerKind, speculating bool) bool {
-	engram := func(nodes []model.Node) bool {
-		for _, n := range nodes {
-			if n.Op == model.OpGather && n.ResidencyControl == model.ResidencyEngramCPUOffload {
-				return true
-			}
-		}
-		return false
-	}
+// engramHeads returns the smallest hash-head count of the Engram lookups a step
+// runs, or zero for none. A lookup reads one row per head per token.
+func engramHeads(g *model.Graph, sp *model.Speculator, spKinds []model.LayerKind, speculating bool) int {
 	groups := [][]model.Node{g.Head, g.Embedding}
 	for _, lk := range stackKinds(g.LayerKinds, g.Stack) {
 		groups = append(groups, lk.Nodes)
@@ -1676,12 +1689,16 @@ func graphRunsEngram(g *model.Graph, sp *model.Speculator, spKinds []model.Layer
 		}
 		groups = append(groups, sp.Embedding, sp.Head, sp.SequentialHead)
 	}
+	heads := 0
 	for _, nodes := range groups {
-		if engram(nodes) {
-			return true
+		for _, n := range nodes {
+			if n.Op == model.OpGather && n.ResidencyControl == model.ResidencyEngramCPUOffload &&
+				!n.ResidentOnly && (heads == 0 || n.RowsPerToken < heads) {
+				heads = n.RowsPerToken
+			}
 		}
 	}
-	return false
+	return heads
 }
 
 // kindsHaveEngram reports whether any of the layer kinds runs an Engram lookup.

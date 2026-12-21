@@ -30,7 +30,7 @@ type Pool struct {
 	// PreModelLoadGiB is the device's free memory before the weights load.
 	PreModelLoadGiB float64
 	ContextLen      int
-	// Graph is the pool's model graph: a hybrid model's state per request is read from its dimensions.
+	// Graph is the graph the kernel priced, including any separate draft checkpoint.
 	Graph *model.Graph
 	// HostKVTier is a host KV tier (offload tiers) in the pool's deployment: HiCache's host tier.
 	HostKVTier bool
@@ -182,6 +182,12 @@ func resolveFromPool(pool Pool, s engine.Spec) (resolution, error) {
 			SpecDraftTokens: sa.SpeculativeNumDraftTokens, DisableRadixCache: a.DisableRadixCache}
 		if a.UsesMambaRadixCache {
 			sa.MambaStrategy = a.MambaRadixCacheStrategy
+		}
+	}
+	if pool.Graph != nil && sa.SpeculativeNumDraftTokens > 0 {
+		in.EagleFullCellBytes, err = lower.EagleFullCellBytes(pool.Graph, lower.ParallelOf(&a).AttnTPSize, a.KvCacheDtype)
+		if err != nil {
+			return resolution{}, err
 		}
 	}
 	if pool.Graph != nil && !a.DisableHybridSwaMemory {

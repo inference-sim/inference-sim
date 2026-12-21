@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"runtime"
+	"strings"
 	"testing"
 
 	cengine "github.com/inference-sim/inference-sim/engines/vllm/core/runconfig"
@@ -79,6 +80,84 @@ func TestGateway_DefaultRouterServesEveryRequest(t *testing.T) {
 	t.Logf("requests per instance: %v", res.byInst)
 	if live := res.gw.LiveCoroutines(); live != 0 {
 		t.Errorf("%d router coroutines still alive after Stop", live)
+	}
+}
+
+// With no flow-control queue, dispatch measures just the trip to the picker.
+func TestGateway_PromptLatency(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		fixed, per1K int64
+		tokens       int
+		wantUs       int64
+	}{
+		{"fixed only", 1700, 0, 4000, 1700},
+		{"short prompt", 1700, 1850, 4000, 9100},
+		{"long prompt", 1700, 1850, 18000, 35000},
+		{"fractional thousand", 1700, 1850, 1250, 4013},
+		{"round once", 0, 1850, 4, 7},
+		{"positive sub-tick", 0, 1, 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, bypass := range []bool{false, true} {
+				reqs := testRequests(1, 7, 0, 0)
+				req := reqs[0]
+				req.ArrivalTime = 73
+				req.InputTokens = make([]sim.TokenID, tc.tokens)
+				cs := newCluster(testDeployment(1), cluster.NewSliceRequestSource(reqs), nil)
+				cs.SetGateway(New(Options{Model: "test-model", SkipRouterForOneEndpoint: bypass,
+					GatewayLatencyUs: tc.fixed, GatewayLatencyPer1KTokensUs: tc.per1K}))
+				if err := cs.Run(); err != nil {
+					t.Fatal(err)
+				}
+				if got := req.GatewayDispatchTime - req.ArrivalTime; got != tc.wantUs {
+					t.Errorf("bypass=%v: %d tokens took %d µs to dispatch, want %d", bypass, tc.tokens, got, tc.wantUs)
+				}
+			}
+		})
+	}
+}
+
+func TestGateway_PromptLatencyCanExceedClientDeadline(t *testing.T) {
+	reqs := testRequests(1, 7, 0, 0)
+	reqs[0].Deadline = 101
+	cs := newCluster(testDeployment(1), cluster.NewSliceRequestSource(reqs), nil)
+	gw := New(Options{Model: "test-model", GatewayLatencyUs: 100, GatewayLatencyPer1KTokensUs: 1000})
+	gw.observe = func(kind, id string) {
+		if kind == "request" {
+			t.Errorf("expired request %s reached the router", id)
+		}
+	}
+	cs.SetGateway(gw)
+	if err := cs.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if got := cs.AggregatedMetrics().TimedOutRequests; got != 1 {
+		t.Errorf("timed out %d requests, want 1", got)
+	}
+}
+
+func TestGateway_PromptLatencyOverflow(t *testing.T) {
+	for _, tc := range []struct {
+		tokens int
+		fixed  int64
+		refuse bool
+	}{
+		{1000, 0, false}, // the product exceeds int64 but the delay fits
+		{1000, 1, true},
+		{1001, 0, true},
+		{3000, 0, true},
+	} {
+		reqs := testRequests(1, 7, 0, 0)
+		reqs[0].InputTokens = make([]sim.TokenID, tc.tokens)
+		cfg := testDeployment(1)
+		cfg.Horizon = 10
+		cs := newCluster(cfg, cluster.NewSliceRequestSource(reqs), nil)
+		cs.SetGateway(New(Options{Model: "test-model", GatewayLatencyUs: tc.fixed, GatewayLatencyPer1KTokensUs: math.MaxInt64}))
+		err := cs.Run()
+		if (err != nil) != tc.refuse || (err != nil && !strings.Contains(err.Error(), "gateway_latency_per_1k_tokens_us")) {
+			t.Errorf("tokens=%d fixed=%d: got %v, want refusal=%v", tc.tokens, tc.fixed, err, tc.refuse)
+		}
 	}
 }
 

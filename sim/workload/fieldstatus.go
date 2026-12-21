@@ -46,13 +46,14 @@ var traceHeaderFields = map[string]FieldEntry{
 
 // traceRouterFields is TraceRouterConfig's table.
 var traceRouterFields = map[string]FieldEntry{
-	"EPPFlags":         {FieldConsumed, "the Endpoint Picker's flags, with its configuration inlined"},
-	"Manifests":        {FieldConsumed, "the Kubernetes objects the router reads (InferencePool, InferenceObjective)"},
-	"PodLabels":        {FieldConsumed, "labels a configuration's selectors and filters read"},
-	"GatewayLatencyUs": {FieldConsumed, "delay before the router first sees a request; negative is refused (check.DurationUs, as --gateway-latency)"},
-	"ScrapeJitterUs":   {FieldConsumed, "phase offset of each endpoint's metrics scrape; negative is refused (check.DurationUs, as --epp-scrape-jitter)"},
-	"KVEventDelayUs":   {FieldConsumed, "delay of KV events to the precise prefix producer; negative is refused (check.DurationUs, as --kv-event-delay)"},
-	"Seed":             {FieldConsumed, "the router's random streams"},
+	"EPPFlags":                    {FieldConsumed, "the Endpoint Picker's flags, with its configuration inlined"},
+	"Manifests":                   {FieldConsumed, "the Kubernetes objects the router reads (InferencePool, InferenceObjective)"},
+	"PodLabels":                   {FieldConsumed, "labels a configuration's selectors and filters read"},
+	"GatewayLatencyUs":            {FieldConsumed, "fixed delay before the router first sees a request; negative is refused (check.DurationUs, as --gateway-latency)"},
+	"GatewayLatencyPer1KTokensUs": {FieldConsumed, "additional delay per 1,000 prompt tokens; negative is refused (check.DurationUs, as --gateway-latency-per-1k-tokens)"},
+	"ScrapeJitterUs":              {FieldConsumed, "phase offset of each endpoint's metrics scrape; negative is refused (check.DurationUs, as --epp-scrape-jitter)"},
+	"KVEventDelayUs":              {FieldConsumed, "delay of KV events to the precise prefix producer; negative is refused (check.DurationUs, as --kv-event-delay)"},
+	"Seed":                        {FieldConsumed, "the router's random streams"},
 }
 
 // traceKVOffloadFields and traceKVOffloadTierFields are the offload block's tables. The block is

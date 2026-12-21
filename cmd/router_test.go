@@ -76,10 +76,12 @@ func TestInlineConfigFile(t *testing.T) {
 // saveRouterVars snapshots the router variables and restores them at test end.
 func saveRouterVars(t *testing.T) {
 	t.Helper()
-	latency, jitter, delay := gatewayLatencyUs, scrapeJitterUs, kvEventDelayUs
+	latency, rate := gatewayLatencyUs, gatewayLatencyPer1KTokensUs
+	jitter, delay := scrapeJitterUs, kvEventDelayUs
 	stated, states, scen := scenarioRouter, scenarioStatesRouter, kernelScenario
 	t.Cleanup(func() {
-		gatewayLatencyUs, scrapeJitterUs, kvEventDelayUs = latency, jitter, delay
+		gatewayLatencyUs, gatewayLatencyPer1KTokensUs = latency, rate
+		scrapeJitterUs, kvEventDelayUs = jitter, delay
 		scenarioRouter, scenarioStatesRouter, kernelScenario = stated, states, scen
 	})
 }
@@ -162,6 +164,10 @@ func TestReconcileReplayRouter_ContradictionsFatal(t *testing.T) {
 		want string
 	}{
 		"flag": {func() {}, []string{"--gateway-latency", "5"}, "router flags differ"},
+		"prompt rate": {func() {
+			recorded.GatewayLatencyUs = 0
+			recorded.GatewayLatencyPer1KTokensUs = 1850
+		}, []string{"--gateway-latency-per-1k-tokens", "0"}, "router flags differ"},
 		"scenario": {func() {
 			scenarioRouter = routerInputs{EPPFlags: llmd.DefaultEPPFlags(), PodLabels: map[string]string{"app": "vllm"}}
 			scenarioStatesRouter = true
@@ -241,7 +247,7 @@ func TestRunAndReplay_BLISRoutingFlagsRemoved(t *testing.T) {
 				t.Errorf("%s still registers --%s", c.Name(), name)
 			}
 		}
-		for _, name := range []string{"gateway-latency", "epp-scrape-jitter", "kv-event-delay"} {
+		for _, name := range []string{"gateway-latency", "gateway-latency-per-1k-tokens", "epp-scrape-jitter", "kv-event-delay"} {
 			if c.Flags().Lookup(name) == nil {
 				t.Errorf("%s must register the router environment flag --%s", c.Name(), name)
 			}
@@ -315,7 +321,7 @@ var noRenderQueue = []string{"--renderer-num-workers", "0"}
 
 // TestINV13_RunReplayParity_LLMDRouterInputs: a run whose scenario states every router input (a
 // router block with EPP flags in pool mode, an EndpointPickerConfig with flow control and
-// manifests, and pool labels) and that sets the environment (gateway latency, scrape jitter)
+// manifests, and pool labels) and that sets the environment (both gateway delays and scrape jitter)
 // exports them in its trace header, and a replay given the same scenario and no router flags
 // reproduces the run byte for byte.
 func TestINV13_RunReplayParity_LLMDRouterInputs(t *testing.T) {
@@ -327,7 +333,7 @@ func TestINV13_RunReplayParity_LLMDRouterInputs(t *testing.T) {
 	horizon := "600000000"
 	runOut, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "variant.yaml", "--num-instances", "2",
 		"--rate", "2000", "--num-requests", "1500", "--seed", "7", "--horizon", horizon,
-		"--gateway-latency", "300", "--epp-scrape-jitter", "5000", noRenderQueue[0], noRenderQueue[1],
+		"--gateway-latency", "300", "--gateway-latency-per-1k-tokens", "1850", "--epp-scrape-jitter", "5000", noRenderQueue[0], noRenderQueue[1],
 		"--trace-output", prefix)
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, lastLines(stderr, 15))
@@ -342,7 +348,7 @@ func TestINV13_RunReplayParity_LLMDRouterInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"--pool-name=vllm", "maxRequests: 8", "kind: InferencePool", "app: vllm"} {
+	for _, want := range []string{"--pool-name=vllm", "maxRequests: 8", "kind: InferencePool", "app: vllm", "gateway_latency_per_1k_tokens_us: 1850"} {
 		if !strings.Contains(string(header), want) {
 			t.Errorf("trace header does not record %q", want)
 		}
