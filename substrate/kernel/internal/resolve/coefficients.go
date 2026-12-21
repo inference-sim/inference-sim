@@ -10,6 +10,7 @@ package resolve
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -291,6 +292,8 @@ type Scope struct {
 	// Fabric is the cluster's inter-node network, its catalog identity, or "" for a
 	// single-node cluster. An entry scoped to a fabric applies only over that fabric.
 	Fabric string
+	// RequireHardwareOrFabric excludes unqualified defaults on platforms that cannot use them.
+	RequireHardwareOrFabric bool
 	// HostCPU is the host CPU family of the chip's node packaging (the catalog's host_cpu fact).
 	// An entry scoped to host CPUs is admitted only when it lists this one; "" is a chip that
 	// states none, which such an entry does not cover.
@@ -459,6 +462,10 @@ func (s Scope) String() string {
 
 // Admits reports whether an entry's scope covers this deployment (coefficient.Scope.Admits).
 func (s Scope) Admits(e coefficient.Scope) bool {
+	if s.RequireHardwareOrFabric && !slices.Contains(e.Hardware, s.Hardware) &&
+		!(len(e.Hardware) == 0 && len(e.Fabric) > 0) {
+		return false
+	}
 	return e.Admits(coefficient.Point{Hardware: s.Hardware, Model: s.Model, TP: s.TP, EP: s.EP,
 		NodesSpanned: s.NodesSpanned, Fabric: s.Fabric, HostCPU: s.HostCPU, Tokenizer: s.Tokenizer,
 		SameCheckpoint: s.SameCheckpoint})

@@ -13,6 +13,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
 	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
+	"github.com/inference-sim/inference-sim/substrate/kernel/internal/resolve"
 	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
@@ -86,12 +87,13 @@ func TestPlatformCoefficientsKeepsB60AndFabricEntries(t *testing.T) {
 			},
 		},
 	}
-	filtered := platformCoefficients(sets, hardware.Chip{Name: "b60", Platform: "xpu"})
-	if len(filtered) != 1 || len(filtered[0].Coefficients) != 2 {
-		t.Fatalf("got %d entries, want 2 (b60 + fabric)", len(filtered[0].Coefficients))
+	scope := resolve.Scope{Hardware: "b60", Fabric: "roce-200g", RequireHardwareOrFabric: true}
+	filtered, err := resolve.Load(sets, scope)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if filtered[0].Coefficients[0].Name != "b60_entry" || filtered[0].Coefficients[1].Name != "fabric_entry" {
-		t.Fatalf("unexpected filtered entries: %+v", filtered[0].Coefficients)
+	if want := []string{"b60_entry", "fabric_entry"}; !slices.Equal(filtered.Names(), want) {
+		t.Fatalf("resolved %v, want %v", filtered.Names(), want)
 	}
 }
 
@@ -147,21 +149,18 @@ func TestXPUPreflightAndAllReduceXCCL(t *testing.T) {
 		}
 	}
 
-	if err := xpuPreflight(baseInput(1, plan.AllReduceUnstated)); err != nil {
-		t.Fatalf("TP=1 xpuPreflight failed: %v", err)
+	if err := validateXPUPlan(baseInput(1, plan.AllReduceUnstated)); err != nil {
+		t.Fatalf("TP=1 validateXPUPlan failed: %v", err)
 	}
-	if err := xpuPreflight(baseInput(4, plan.AllReduceXCCL)); err != nil {
+	if err := validateXPUPlan(baseInput(4, plan.AllReduceXCCL)); err != nil {
 		t.Fatalf("TP=4 with AllReduceXCCL failed: %v", err)
 	}
-	if err := xpuPreflight(baseInput(4, plan.AllReduceNCCL)); err == nil {
-		t.Fatal("TP=4 with AllReduceNCCL should fail xpuPreflight")
+	if err := validateXPUPlan(baseInput(4, plan.AllReduceNCCL)); err == nil {
+		t.Fatal("TP=4 with AllReduceNCCL should fail validateXPUPlan")
 	}
 	pd := baseInput(4, plan.AllReduceXCCL)
 	pd.Deployment.Pools[0].Role = deployment.RolePrefill
-	if err := xpuPreflight(pd); err == nil || !strings.Contains(err.Error(), "P/D disaggregation is not supported") {
+	if err := validateXPUPlan(pd); err == nil || !strings.Contains(err.Error(), "P/D disaggregation is not supported") {
 		t.Fatalf("got %v, want the P/D support refusal", err)
 	}
-
-	k := &Kernel{chip: b60}
-	k.checkXPUStep(kernel.Batch{})
 }
