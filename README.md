@@ -195,6 +195,25 @@ NIXL pulls count as `p2p` transfers. A remote prefill adds no second lookup at d
 The transfer counts in the bin of the first output token, which can follow the lookup by
 several steps. A request that never emits a token contributes no transfer to the series.
 
+For online scaling, each Ready or Draining vLLM pod publishes cumulative token counts
+to control-loop plugins, including warm-up. The simulated model server exposes the same
+counts to the router. SGLang pods omit these vLLM counters. A plugin can measure prefill
+work from the change in `prompt_tokens_local_compute_total` between two samples of the
+same pod.
+
+| Model server counter | Control-loop metric |
+|---|---|
+| `vllm:prefix_cache_queries_total` | `prefix_cache_queries_total` |
+| `vllm:prefix_cache_hits_total` | `prefix_cache_hits_total` |
+| `vllm:prompt_tokens_by_source_total{source="…"}` | `prompt_tokens_<source>_total` for `local_compute`, `local_cache_hit` and `external_kv_transfer` |
+| `vllm:prompt_tokens_cached_total` | `prompt_tokens_cached_total` |
+| `vllm:prompt_tokens_cached_by_source_total{source="…"}` | `prompt_tokens_cached_<source>_total` for the five KV sources above |
+
+Prefix queries, local hits and cached counts by source advance when the admission step
+ends. Prompt counts by source and the cached total advance with the first output token.
+For a local prefix hit rate over a window, divide the increase in hits by the increase
+in queries when the latter is positive.
+
 To read a catalog of your own:
 
 <!-- BEGIN GENERATED from stack.json: data-checkout -->

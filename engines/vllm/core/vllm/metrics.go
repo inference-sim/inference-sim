@@ -171,6 +171,16 @@ func (e *Engine) PrefixCaching() bool { return e.prefixCaching() }
 
 var _ engine.PrefixCaching = (*Engine)(nil)
 
+// PublishedCounter reads a counter directly from the model behind Metrics, without
+// expanding every histogram on each scrape. Use the family name without _total
+// and its sole source label, or an empty source for an unlabelled counter.
+func (e *Engine) PublishedCounter(family, source string) float64 {
+	if source == "" {
+		return e.metrics.Value(family + "_total")
+	}
+	return e.metrics.Value(family + "_total{source=" + source + "}")
+}
+
 // Metrics implements engine.Engine: every series core/metrics keeps, as Prometheus exposes
 // it, grouped into families by name.
 func (e *Engine) Metrics(now engine.Time) engine.Metrics {

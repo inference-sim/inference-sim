@@ -18,10 +18,12 @@
 //
 //   - The view. One pool, named by the deployment's name, with its roles by name (prefill-decode
 //     alone, or decode and prefill), each role's pods oldest first with their state, and for a
-//     pod that serves (Ready or Draining) the four values its engine publishes, by name:
+//     pod that serves (Ready or Draining) its engine's published values, by name:
 //     kv_cache_usage (a gauge, unit 1), num_preemptions_total (a counter, unit preemptions),
 //     num_requests_running and num_requests_waiting (gauges, unit requests), each at the instant
-//     the engine published it. The gateway's counter requests_arrived_total and the router's
+//     the engine published it. Engines that publish prompt and prefix-cache counters also give
+//     the loop those counts in tokens at that instant, one name per source.
+//     The gateway's counter requests_arrived_total and the router's
 //     flow_control_queue_length are published at the wake.
 //   - The decision. It is refused, ending the run with an error naming the loop, when
 //     controlloop.CheckDecision refuses it (an unknown pool or role, a negative count, two
@@ -46,6 +48,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/inference-sim/inference-sim/sim"
 	"github.com/inference-sim/inference-sim/sim/cluster"
 	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop"
 	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop/controlloopconfig"
@@ -67,7 +70,24 @@ const (
 	unitRequests            = "requests"
 	unitRatio               = "1"
 	unitPreemptions         = "preemptions"
+	unitTokens              = "tokens"
 	statusAfterWakeCallName = "Wake"
+)
+
+// A control-loop metric has a unique name and no labels. Include the source
+// in the name for each series of vLLM's two by_source families.
+const (
+	MetricPrefixCacheHits                       = "prefix_cache_hits_total"
+	MetricPrefixCacheQueries                    = "prefix_cache_queries_total"
+	MetricPromptTokensCachedDevice              = "prompt_tokens_cached_device_total"
+	MetricPromptTokensCachedDisk                = "prompt_tokens_cached_disk_total"
+	MetricPromptTokensCachedExternalUnspecified = "prompt_tokens_cached_external_unspecified_total"
+	MetricPromptTokensCachedHost                = "prompt_tokens_cached_host_total"
+	MetricPromptTokensCachedP2P                 = "prompt_tokens_cached_p2p_total"
+	MetricPromptTokensCached                    = "prompt_tokens_cached_total"
+	MetricPromptTokensExternalKVTransfer        = "prompt_tokens_external_kv_transfer_total"
+	MetricPromptTokensLocalCacheHit             = "prompt_tokens_local_cache_hit_total"
+	MetricPromptTokensLocalCompute              = "prompt_tokens_local_compute_total"
 )
 
 // Host hosts run's control loops on cs (a cluster.PluginSeamHost): it reads the loops the
@@ -253,14 +273,8 @@ func ViewOf(s cluster.PoolSnapshot) controlloop.View {
 				vp.State = controlloop.Draining
 				grp.Counts.Draining++
 			}
-			if m := pod.Metrics; m != nil {
-				at := m.PublishedAt
-				vp.Metrics = []controlloop.Metric{
-					{Name: MetricKVCacheUsage, Kind: controlloop.Gauge, Unit: unitRatio, Scope: controlloop.ScopePod, Value: m.KVUsage, Published: at},
-					{Name: MetricPreemptions, Kind: controlloop.Counter, Unit: unitPreemptions, Scope: controlloop.ScopePod, Value: float64(m.Preemptions), Published: at},
-					{Name: MetricRequestsRunning, Kind: controlloop.Gauge, Unit: unitRequests, Scope: controlloop.ScopePod, Value: float64(m.Running), Published: at},
-					{Name: MetricRequestsWaiting, Kind: controlloop.Gauge, Unit: unitRequests, Scope: controlloop.ScopePod, Value: float64(m.Waiting), Published: at},
-				}
+			if pod.Metrics != nil {
+				vp.Metrics = podMetrics(pod.Metrics)
 			}
 			grp.Pods = append(grp.Pods, vp)
 		}
@@ -280,4 +294,35 @@ func ViewOf(s cluster.PoolSnapshot) controlloop.View {
 	p.Router = []controlloop.Metric{{Name: controlloop.FlowControlQueueLength, Kind: controlloop.Gauge, Unit: unitRequests,
 		Scope: controlloop.ScopePool, Value: float64(s.FlowControlQueued), Published: s.At}}
 	return controlloop.View{Pools: []controlloop.Pool{p}}
+}
+
+// podMetrics keeps each engine publication in the contract's name order.
+func podMetrics(m *sim.EngineMetrics) []controlloop.Metric {
+	at := m.PublishedAt
+	out := []controlloop.Metric{
+		{Name: MetricKVCacheUsage, Kind: controlloop.Gauge, Unit: unitRatio, Scope: controlloop.ScopePod, Value: m.KVUsage, Published: at},
+		{Name: MetricPreemptions, Kind: controlloop.Counter, Unit: unitPreemptions, Scope: controlloop.ScopePod, Value: float64(m.Preemptions), Published: at},
+		{Name: MetricRequestsRunning, Kind: controlloop.Gauge, Unit: unitRequests, Scope: controlloop.ScopePod, Value: float64(m.Running), Published: at},
+		{Name: MetricRequestsWaiting, Kind: controlloop.Gauge, Unit: unitRequests, Scope: controlloop.ScopePod, Value: float64(m.Waiting), Published: at},
+	}
+	p := m.Prompt
+	if !p.Available {
+		return out
+	}
+	tokens := func(name string, n int64) controlloop.Metric {
+		return controlloop.Metric{Name: name, Kind: controlloop.Counter, Unit: unitTokens, Scope: controlloop.ScopePod, Value: float64(n), Published: at}
+	}
+	return append(out,
+		tokens(MetricPrefixCacheHits, p.PrefixCacheHits),
+		tokens(MetricPrefixCacheQueries, p.PrefixCacheQueries),
+		tokens(MetricPromptTokensCachedDevice, p.CachedBySource.Device),
+		tokens(MetricPromptTokensCachedDisk, p.CachedBySource.Disk),
+		tokens(MetricPromptTokensCachedExternalUnspecified, p.CachedBySource.ExternalUnspecified),
+		tokens(MetricPromptTokensCachedHost, p.CachedBySource.Host),
+		tokens(MetricPromptTokensCachedP2P, p.CachedBySource.P2P),
+		tokens(MetricPromptTokensCached, p.Cached),
+		tokens(MetricPromptTokensExternalKVTransfer, p.ExternalKVTransfer),
+		tokens(MetricPromptTokensLocalCacheHit, p.LocalCacheHit),
+		tokens(MetricPromptTokensLocalCompute, p.LocalCompute),
+	)
 }

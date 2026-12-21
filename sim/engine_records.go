@@ -41,6 +41,20 @@ type PrefixLookup struct {
 	Hits        metrics.CacheHits
 }
 
+// PromptCounters holds cumulative token counts for one model server. A lookup
+// advances the prefix counters and CachedBySource at admission. LocalCompute,
+// LocalCacheHit, ExternalKVTransfer and Cached advance with the first output,
+// which can be several steps later for a chunked prefill.
+type PromptCounters struct {
+	// Available distinguishes an engine that publishes zeros from one that
+	// does not publish these counters.
+	Available                           bool
+	PrefixCacheQueries, PrefixCacheHits int64
+	CachedBySource                      metrics.CacheHits
+	LocalCompute, LocalCacheHit         int64
+	ExternalKVTransfer, Cached          int64
+}
+
 // EngineMetrics is the state a model server publishes on its Prometheus endpoint, as vLLM's
 // PrometheusStatLogger records it from the SchedulerStats of one engine step
 // (vllm/v1/core/sched/scheduler.py make_stats, vllm/v1/metrics/loggers.py record).
@@ -67,6 +81,8 @@ type EngineMetrics struct {
 	KVUsage float64
 	// Preemptions is the cumulative preemption count (vllm:num_preemptions_total).
 	Preemptions int64
+	// Prompt is the prompt and prefix-cache portion of this publication.
+	Prompt PromptCounters
 	// RunningAdapters and WaitingAdapters are the LoRA adapters with at least one running or
 	// waiting request (vllm:lora_requests_info), sorted.
 	RunningAdapters []string
@@ -88,7 +104,7 @@ type EngineMetrics struct {
 // sameState reports whether o carries the same published values as m, whatever their Seq.
 func (m EngineMetrics) sameState(o EngineMetrics) bool {
 	return m.PublishedAt == o.PublishedAt && m.Waiting == o.Waiting && m.Running == o.Running &&
-		m.KVUsage == o.KVUsage && m.Preemptions == o.Preemptions &&
+		m.KVUsage == o.KVUsage && m.Preemptions == o.Preemptions && m.Prompt == o.Prompt &&
 		slices.Equal(m.RunningAdapters, o.RunningAdapters) && slices.Equal(m.WaitingAdapters, o.WaitingAdapters) &&
 		slices.Equal(m.OffloadInfoKeys, o.OffloadInfoKeys) && len(m.OffloadInfo) == len(o.OffloadInfo) &&
 		m.OffloadLoadBytes == o.OffloadLoadBytes && m.OffloadStoreBytes == o.OffloadStoreBytes &&
