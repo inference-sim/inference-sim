@@ -19,7 +19,7 @@ func sample() *Trace {
 			KVOffload: &KVOffload{CPUBytesToUse: 1 << 30, PerBlockBytes: 4096, BlockSize: 16, BlocksPerChunk: 4,
 				TokensPerHash: 16, EvictionPolicy: "lru",
 				Tiers: []KVOffloadTier{{Type: "nvme", RootDir: "/x", ReadBandwidth: 3000, SaturationQueueDepth: 1, SingleTransferFraction: 1}}},
-			Router: &Router{EPPFlags: []string{"--pool-name=p"}, Seed: i64(7)},
+			Router: &Router{EPPFlags: []string{"--pool-name=p"}, GatewayLatencyPer1KTokensUs: 1850, Seed: i64(7)},
 			Phases: []Phase{{Name: "warmup", Concurrency: 2}, {Name: "measured", Start: StartAfterDrain, OffsetUs: 10}},
 		},
 		Records: []Record{
@@ -153,6 +153,7 @@ func TestEachFailureModeIsRefused(t *testing.T) {
 		{"span of one", func(t *Trace) { t.Header.MaxNodesSpanned = 1 }, "header.max_nodes_spanned", "omit"},
 		{"negative span", func(t *Trace) { t.Header.MaxNodesSpanned = -2 }, "header.max_nodes_spanned", "negative"},
 		{"router without flags", func(t *Trace) { t.Header.Router.EPPFlags = nil }, "header.router.epp_flags", "required"},
+		{"negative gateway rate", func(t *Trace) { t.Header.Router.GatewayLatencyPer1KTokensUs = -1 }, "header.router.gateway_latency_per_1k_tokens_us", "negative"},
 		{"converted with offload", func(t *Trace) { t.Header.Mode = ModeConverted; t.Header.Router = nil }, "header.kv_offload", "no BLIS deployment"},
 		{"converted with a router", func(t *Trace) { t.Header.Mode = ModeConverted; t.Header.KVOffload = nil }, "header.router", "no BLIS deployment"},
 		{"negative input", func(t *Trace) { t.Records[0].InputTokens = -1 }, "records[0].input_tokens", "negative"},

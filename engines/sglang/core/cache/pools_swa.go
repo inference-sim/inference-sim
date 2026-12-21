@@ -9,9 +9,8 @@ import "fmt"
 
 // HybridSWA is what sizes the pools of a hybrid sliding-window model, which SGLang splits between a
 // full pool and an SWA pool (HybridSWAPoolConfigurator, model_executor/pool_configurator.py:783-1063@c4af57ff).
-// The configurator without a fused entry or unified memory, neither of which the engine takes. A drafter's
-// layers are in the full pool through the full cell the split starts from, at the drafter's own per-token
-// size where SGLang charges each draft layer at the target's (:857-889, _full_cell_bytes :917).
+// The configurator without a fused entry or unified memory, neither of which the engine takes. The
+// full cell already includes EAGLE's full draft layers at the target's width (:857-889, :912-919).
 type HybridSWA struct {
 	// SWACellBytes is _swa_cell_bytes: the bytes one token takes across the SWA layers on a rank.
 	SWACellBytes int64

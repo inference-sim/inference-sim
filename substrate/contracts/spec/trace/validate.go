@@ -59,8 +59,13 @@ func (h *Header) Validate() *validate.Problems {
 			p.Merge("acceptance.value", a.Value.Validate())
 		}
 	}
-	if r := h.Router; r != nil && len(r.EPPFlags) == 0 {
-		p.Field("router.epp_flags", "required: the router's command-line flags")
+	if r := h.Router; r != nil {
+		if len(r.EPPFlags) == 0 {
+			p.Field("router.epp_flags", "required: the router's command-line flags")
+		}
+		if r.GatewayLatencyPer1KTokensUs < 0 {
+			p.Field("router.gateway_latency_per_1k_tokens_us", "must not be negative, got %d", r.GatewayLatencyPer1KTokensUs)
+		}
 	}
 	// A converted trace records no BLIS deployment, so it carries none of the deployment
 	// inputs a replay would otherwise keep authoritative (inference-sim #2067).

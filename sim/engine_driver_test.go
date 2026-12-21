@@ -369,12 +369,13 @@ func (e *lookupEngine) Schedule(now engine.Time) (engine.Batch, error) {
 	return b, nil
 }
 
+// The scheduling delay ends at first admission, even for a request with no prefix lookup.
 // The report's prefix-cache hit rate is over each request's first admission's lookup, as the
 // engine reports it (Scheduled.PrefixLookup): a request the engine did not look up counts
 // neither its prompt nor a hit, and a resumption's lookup is not counted again, as vLLM's
 // prefix-cache stats count only a request's first (PrefixCacheStats.record,
 // vllm/v1/metrics/stats.py:139-156@3b3ffc97).
-func TestEngineDriver_RecordsEachRequestsFirstPrefixLookup(t *testing.T) {
+func TestEngineDriver_RecordsFirstSchedulingDelayAndPrefixLookup(t *testing.T) {
 	fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 4, TokenBudget: 64, StepBaseUs: 100})
 	if err != nil {
 		t.Fatal(err)
@@ -388,6 +389,11 @@ func TestEngineDriver_RecordsEachRequestsFirstPrefixLookup(t *testing.T) {
 	m := d.Metrics
 	if m.CompletedRequests != 2 || eng.resumes != 1 {
 		t.Fatalf("completed = %d, resumptions = %d; want 2 and 1", m.CompletedRequests, eng.resumes)
+	}
+	// Both requests ran on arrival, including the one that resumed two steps later.
+	want := map[string]int64{"resumed": 0, "skipped": 0}
+	if !reflect.DeepEqual(m.RequestSchedulingDelays, want) {
+		t.Errorf("scheduling delays = %v, want %v", m.RequestSchedulingDelays, want)
 	}
 	if m.PrefixCacheQueryTokens != 32 || m.PrefixCacheHitTokens != 8 {
 		t.Errorf("queries %d, hits %d; want 32 and 8: only the looked-up request's first admission",

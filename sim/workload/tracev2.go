@@ -50,9 +50,9 @@ func checkTraceHeader(h *TraceHeader) error {
 }
 
 // validateTraceHeader refuses a header value that no run could have recorded, with the validator
-// the same kind of value meets on the command line (package check, SIM-11): the router's three
-// timings are spans of simulated time, as --gateway-latency, --epp-scrape-jitter and
-// --kv-event-delay are; each goodput latency target is a positive span, as --slo-ttft, --slo-itl
+// the same kind of value meets on the command line (package check, SIM-11). The router's
+// environment timings are non-negative spans of simulated time.
+// Each goodput latency target is a positive span, as --slo-ttft, --slo-itl
 // and --slo-e2e are. A target of 0 is the encoding of an absent one (SLODimTargets omits it), so
 // only a stated value is checked. The fields are visited in a fixed order, so the first refusal
 // is deterministic (R2). contracts' own Header.Validate runs too, in LoadTraceV2.
@@ -61,8 +61,12 @@ func validateTraceHeader(h *TraceHeader) error {
 		for _, f := range []struct {
 			name string
 			v    int64
-		}{{"router.gateway_latency_us", r.GatewayLatencyUs}, {"router.scrape_jitter_us", r.ScrapeJitterUs},
-			{"router.kv_event_delay_us", r.KVEventDelayUs}} {
+		}{
+			{"router.gateway_latency_us", r.GatewayLatencyUs},
+			{"router.gateway_latency_per_1k_tokens_us", r.GatewayLatencyPer1KTokensUs},
+			{"router.scrape_jitter_us", r.ScrapeJitterUs},
+			{"router.kv_event_delay_us", r.KVEventDelayUs},
+		} {
 			if err := check.DurationUs(f.name, f.v); err != nil {
 				return err
 			}

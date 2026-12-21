@@ -41,9 +41,17 @@ func (d *Deployment) Validate() *validate.Problems {
 		}
 	}
 	if e := d.routerEnvironment(); e != nil {
-		for name, v := range map[string]*int64{"gateway_latency_us": e.GatewayLatencyUs, "scrape_jitter_us": e.ScrapeJitterUs, "kv_event_delay_us": e.KVEventDelayUs} {
-			if v != nil && *v < 0 {
-				p.Field("router.environment."+name, "must not be negative, got %d", *v)
+		for _, timing := range []struct {
+			name string
+			us   *int64
+		}{
+			{"gateway_latency_us", e.GatewayLatencyUs},
+			{"gateway_latency_per_1k_tokens_us", e.GatewayLatencyPer1KTokensUs},
+			{"scrape_jitter_us", e.ScrapeJitterUs},
+			{"kv_event_delay_us", e.KVEventDelayUs},
+		} {
+			if timing.us != nil && *timing.us < 0 {
+				p.Field("router.environment."+timing.name, "must not be negative, got %d", *timing.us)
 			}
 		}
 	}
