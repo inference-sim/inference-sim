@@ -68,6 +68,24 @@
   },
   {
    "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: deepseek-r1-0528 does not fit <x> GiB devices at tp=1 (expert-parallel width 1): one rank's weights alone are 322.3 GiB, and its fixed occupancy 328.2 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: deepseek-r1-0528-nvfp4-v2 does not fit <x> GiB devices at tp=1 (expert-parallel width 1): one rank's weights alone are 359.8 GiB, and its fixed occupancy 365.7 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: deepseek-r1-0528-nvfp4-v2 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 180.9 GiB, and its fixed occupancy 184.8 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
    "cause": "kernelmodel: deepseek-v3 does not fit <x> GiB devices at tp=2 (expert-parallel width 4): one rank's weights alone are 161.7 GiB, and its fixed occupancy 164.2 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
    "cases": 1,
    "pr_cases": 0
@@ -99,6 +117,24 @@
   {
    "class": "beyond_oracle_depth",
    "cause": "kernelmodel: kimi-k2.5 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 278.2 GiB, and its fixed occupancy 282.1 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k2.6 does not fit <x> GiB devices at tp=1 (expert-parallel width 2): one rank's weights alone are 288.5 GiB, and its fixed occupancy 294.4 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k2.6 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 278.2 GiB, and its fixed occupancy 282.1 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k2.6 does not fit <x> GiB devices at tp=4 (expert-parallel width 1): one rank's weights alone are 140.2 GiB, and its fixed occupancy 142.3 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
    "cases": 1,
    "pr_cases": 0
   },
@@ -327,6 +363,12 @@
   {
    "class": "beyond_oracle_depth",
    "cause": "kernelmodel: the kernel reports 180.4 GiB of per-rank fixed occupancy on a 178.4 GiB device (glm-5.3-flash-nvfp4, tp=1, expert-parallel width 1), of which the weights are 176.6 GiB. The weights fit, so a term other than the weights is larger than the part, and a sharding term in the kernel's memory ",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: the kernel reports 81.4 GiB of per-rank fixed occupancy on a 79.2 GiB device (kimi-k2.6, tp=2, expert-parallel width 1), of which the weights are 78.9 GiB. The weights fit, so a term other than the weights is larger than the part, and a sharding term in the kernel's memory path may be w",
    "cases": 1,
    "pr_cases": 0
   },
@@ -3716,12 +3758,6 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and a speculative drafter adds attention layers whose backends join the selection, which the oracle does not run (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 35,
-   "pr_cases": 5
-  },
-  {
-   "class": "coverage_gap",
    "cause": "cache_dtype \"int4_per_token_head\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
    "cases": 30,
    "pr_cases": 2
@@ -4082,6 +4118,12 @@
   },
   {
    "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and a speculative drafter adds attention layers whose backends join the selection, which the oracle does not run (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 17,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
    "cause": "quantization \"inc\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
    "cases": 17,
    "pr_cases": 0
@@ -4100,6 +4142,12 @@
   },
   {
    "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for minimax-m3.1-flash: its sparse-attention layers pick MiniMaxM3SparseBackend directly (vllm/models/minimax_m3/nvidia/model.py:1043)",
+   "cases": 15,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
    "cause": "quantization \"inkling2\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
    "cases": 15,
    "pr_cases": 0
@@ -4112,9 +4160,21 @@
   },
   {
    "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for minimax-m3-mxfp8: its sparse-attention layers pick MiniMaxM3SparseBackend directly (vllm/models/minimax_m3/nvidia/model.py:1043), ",
+   "cases": 14,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
    "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
    "cases": 13,
    "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "states dp 2 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
+   "cases": 12,
+   "pr_cases": 1
   },
   {
    "class": "coverage_gap",
@@ -4143,12 +4203,6 @@
   {
    "class": "coverage_gap",
    "cause": "draft_passes_unstated: the engine states no DraftFirstPassRows for the model graph's own speculator, so the drafter's passes would be priced by guess; the pool's plan must state it (per_request or scheduled)",
-   "cases": 10,
-   "pr_cases": 1
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "states dp 2 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
    "cases": 10,
    "pr_cases": 1
   },
@@ -4185,6 +4239,12 @@
   {
    "class": "coverage_gap",
    "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"fp8_per_token_head\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for minimax-m3-nvfp4: its sparse-attention layers pick MiniMaxM3SparseBackend directly (vllm/models/minimax_m3/nvidia/model.py:1043), ",
    "cases": 7,
    "pr_cases": 0
   },
@@ -4250,6 +4310,18 @@
   },
   {
    "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for glm-5.2-nvfp4-fp8: its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here (https://github.com/infe",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for glm-5.2: its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here (https://github.com/inference-sim/",
+   "cases": 5,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for hy4-flash: its layers use Hy4-flash's own sparse MLA and IndexPool caches, whose block size is the lcm of the cache's, the pool pa",
    "cases": 5,
    "pr_cases": 0
@@ -4304,6 +4376,24 @@
   },
   {
    "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for glm-5.2-fp8: its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here (https://github.com/inference-",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for glm-5.3-nvfp4: its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here (https://github.com/inferenc",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for glm-5.3: its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here (https://github.com/inference-sim/",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
    "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-super-120b-a12b-bf16 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 4,
    "pr_cases": 0
@@ -4311,6 +4401,12 @@
   {
    "class": "coverage_gap",
    "cause": "resolving the model graph for l40s: the graph describes compute-capability families [9] as its base and [10] by override, not 8",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "states dp 4 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
    "cases": 4,
    "pr_cases": 0
   },
@@ -4365,6 +4461,36 @@
   {
    "class": "coverage_gap",
    "cause": "drafts 1 \"dflash\" tokens, and its acceptance does not resolve: registry acceptance: the workload states no thinking mode, which selects the profile; state one ([off on]) or override the acceptance. State it with --speculative-acceptance-length or --spe",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for deepseek-v4.1-flash-1017: DeepSeek-V4.1 layers use their own sparse MLA and indexer backends (vllm/models/deepseek_v41), which the",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for glm-5-nvfp4: its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here (https://github.com/inference-",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for glm-5.1-nvfp4: its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here (https://github.com/inferenc",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for glm-5.2-nvfp4: its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here (https://github.com/inferenc",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for glm-5.3-mxfp4: its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here (https://github.com/inferenc",
    "cases": 3,
    "pr_cases": 0
   },
@@ -4562,36 +4688,6 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-fp4 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-fp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-fp4-v2 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-nvfp4-v2 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 1
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-nvfp4-v2 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and deepseek-v2-lite on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 2,
    "pr_cases": 0
@@ -4601,12 +4697,6 @@
    "cause": "kernelmodel: deployment block_size is not stated, and deepseek-v4-pro on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 2,
    "pr_cases": 1
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-v4.1-flash-1017 on compute capability 9.0 with KV dtype \"fp8_ds_mla\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
@@ -4622,12 +4712,6 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and gemma-4-31b-it-fp8-dynamic on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and glm-4.6 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 2,
    "pr_cases": 0
@@ -4635,78 +4719,6 @@
   {
    "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and glm-4.6 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5-nvfp4 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.1-fp8 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 1
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-fp8 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-fp8 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-nvfp4 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-nvfp4-fp8 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-nvfp4-fp8 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3-mxfp4 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3-nvfp4 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 2,
    "pr_cases": 0
   },
@@ -4772,51 +4784,9 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 2,
    "pr_cases": 1
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6-nvfp4 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and laguna-xs-2.1-nvfp4 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and laguna-xs-2.1-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and llama-3.1-8b-instruct on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
@@ -4839,36 +4809,6 @@
   {
    "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and longcat-flash-lite-fp8 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-mxfp8 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-mxfp8 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-nvfp4 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3.1-flash on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3.1-flash on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 2,
    "pr_cases": 0
   },
@@ -4904,19 +4844,13 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-30b-a3b on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-30b-a3b on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and qwen3-vl-32b-instruct on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for glm-5.1-fp8: its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here (https://github.com/inference-",
    "cases": 2,
    "pr_cases": 0
   },
@@ -5240,45 +5174,9 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and codellama-34b-instruct-hf on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and codellama-34b-instruct-hf on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and codellama-34b-instruct-hf on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 1,
    "pr_cases": 1
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-fp4 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
@@ -5289,12 +5187,6 @@
   {
    "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-fp4 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-fp4-v2 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -5312,19 +5204,7 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-fp4-v2 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-nvfp4-v2 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-nvfp4-v2 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -5384,12 +5264,6 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-v4.1-flash-1017 on compute capability 10.0 with KV dtype \"nvfp4_ds_mla\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and ergo on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 1,
    "pr_cases": 0
@@ -5438,21 +5312,9 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and gemma-4-31b-it-fp8-dynamic on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and gemma-4-31b-it-fp8-dynamic on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 1,
    "pr_cases": 1
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and gemma-4-31b-it-fp8-dynamic on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
@@ -5463,78 +5325,6 @@
   {
    "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and glm-4.6 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5-nvfp4 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.1-nvfp4 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.1-nvfp4 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.1-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-nvfp4 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-nvfp4-fp8 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3-mxfp4 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3-nvfp4 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -5600,30 +5390,6 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.5-nvfp4 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.5-nvfp4 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.5-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6-nvfp4 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6-nvfp4 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 1,
    "pr_cases": 0
@@ -5636,12 +5402,6 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and laguna-s-2.1 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 1,
    "pr_cases": 0
@@ -5649,12 +5409,6 @@
   {
    "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and laguna-s-2.1-nvfp4 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and laguna-xs-2.1-nvfp4 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -5684,12 +5438,6 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and llama-2-7b-hf on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and llama-2-7b-hf on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 1,
    "pr_cases": 1
@@ -5705,12 +5453,6 @@
    "cause": "kernelmodel: deployment block_size is not stated, and llama-3.1-70b-instruct on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 1,
    "pr_cases": 1
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and llama-3.1-8b-instruct on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
@@ -5787,54 +5529,6 @@
   {
    "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and minimax-m2.7 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-mxfp8 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-mxfp8 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-nvfp4 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-nvfp4 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3.1-flash on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3.1-flash on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3.1-flash on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -5979,12 +5673,6 @@
   {
    "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and qwen3-30b-a3b on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-30b-a3b on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -6489,7 +6177,9 @@
   "layouts-0009",
   "layouts-0018",
   "layouts-0019",
+  "layouts-0020",
   "layouts-0024",
+  "layouts-0025",
   "layouts-0033",
   "layouts-0052",
   "layouts-0054",
@@ -6499,6 +6189,18 @@
   "layouts-0073",
   "layouts-0075",
   "layouts-0076",
+  "layouts-0092",
+  "layouts-0095",
+  "layouts-0101",
+  "layouts-0102",
+  "layouts-0103",
+  "layouts-0104",
+  "layouts-0109",
+  "layouts-0110",
+  "layouts-0112",
+  "layouts-0113",
+  "layouts-0121",
+  "layouts-0122",
   "layouts-0138",
   "layouts-0139",
   "layouts-0141",
@@ -6525,6 +6227,9 @@
   "layouts-0236",
   "layouts-0237",
   "layouts-0242",
+  "layouts-0251",
+  "layouts-0253",
+  "layouts-0254",
   "layouts-0359",
   "layouts-0361",
   "layouts-0362",
@@ -6542,6 +6247,15 @@
   "layouts-0427",
   "layouts-0429",
   "layouts-0438",
+  "layouts-0509",
+  "layouts-0510",
+  "layouts-0513",
+  "layouts-0519",
+  "layouts-0521",
+  "layouts-0528",
+  "layouts-0529",
+  "layouts-0530",
+  "layouts-0532",
   "layouts-0539",
   "layouts-0540",
   "layouts-0543",
@@ -6550,6 +6264,12 @@
   "layouts-0561",
   "layouts-0568",
   "layouts-0571",
+  "layouts-0578",
+  "layouts-0579",
+  "layouts-0580",
+  "layouts-0581",
+  "layouts-0582",
+  "layouts-0616",
   "layouts-0627",
   "layouts-0638",
   "layouts-0691",
@@ -6594,6 +6314,11 @@
   "layouts-0910",
   "layouts-0912",
   "layouts-0915",
+  "layouts-0957",
+  "layouts-0958",
+  "layouts-0959",
+  "layouts-0960",
+  "layouts-0962",
   "layouts-0972",
   "layouts-0988",
   "layouts-0989",
@@ -6634,11 +6359,11 @@
   "layouts-1088"
  ],
  "classes": {
-  "agrees": 784,
-  "beyond_oracle_depth": 59,
+  "agrees": 821,
+  "beyond_oracle_depth": 66,
   "cause_differs": 6554,
   "cause_is_blis_gap": 354,
-  "coverage_gap": 3690,
+  "coverage_gap": 3646,
   "no_recorded_verdict": 472
  }
 }
