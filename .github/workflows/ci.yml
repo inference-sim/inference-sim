@@ -1422,10 +1422,10 @@ jobs:
   # checker run at one blis-design commit (X21).
   x31:
     needs: [changes]
-    uses: inference-sim/blis-design/.github/workflows/x31.yml@a978859558c77b77d80e18871feda8b640b743b9
+    uses: inference-sim/blis-design/.github/workflows/x31.yml@02cd62677e4392a7ca496052fbed7962e8e1bcc7
     with:
       version-file: design.lock
-      design-ref: a978859558c77b77d80e18871feda8b640b743b9
+      design-ref: 02cd62677e4392a7ca496052fbed7962e8e1bcc7
 
   # The checks of the substrate/ directory that no Go test of the simulator runs (the substrate's own
   # Go tests run in the jobs above, which a substrate/ change always turns on). Ported from the

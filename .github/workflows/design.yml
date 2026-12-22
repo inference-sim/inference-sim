@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: inference-sim/blis-design/.github/workflows/x31.yml@a978859558c77b77d80e18871feda8b640b743b9
+    uses: inference-sim/blis-design/.github/workflows/x31.yml@02cd62677e4392a7ca496052fbed7962e8e1bcc7
     with:
       version-file: design.lock
       mode: nightly
