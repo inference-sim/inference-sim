@@ -336,6 +336,13 @@ var knownDrafterCausality = map[string]drafterCausality{
 		"6195643943c01daa06379a5ee7fce70d9535463bcc02e60733bcd9a9cd2ccda6) states no is_causal and dflash_config.causal true, so every layer is causal"},
 }
 
+// DrafterNonCausal reports whether the layers of the named drafter checkpoint are built with
+// use_non_causal (knownDrafterCausality); ok is false for a drafter whose causality this build has not read.
+func DrafterNonCausal(name string) (nonCausal, ok bool) {
+	c, ok := knownDrafterCausality[name]
+	return ok && !c.Causal, ok
+}
+
 // draftAttentionBackend is the backend the draft model's layers are built with, by method: DSpark takes
 // speculative_config.attention_backend when stated, else the target's for a DeepSeek-V4-family draft and
 // automatic selection otherwise (_resolve_dspark_attention_backend, dspark/utils.py:15-32@3b3ffc97);

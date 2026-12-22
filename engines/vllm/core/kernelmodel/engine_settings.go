@@ -13,6 +13,7 @@ import (
 	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/lowering"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
 )
@@ -246,8 +247,20 @@ func resolveBlockSizeWith(resolve func(vllm.BlockSizeInput) (vllm.BlockSize, err
 			draftBackend = b
 		}
 	}
+	// The rows are keyed by the attention shape the graphs state, not by the model's name: the drafter's
+	// layers are built non-causal as its checkpoint states (lowering.DrafterNonCausal).
+	arch := architectureOf(in.Model)
+	var draftShape *vllm.BlockSizeDraftShape
+	if in.Draft != nil {
+		if nonCausal, ok := lowering.DrafterNonCausal(in.Draft.Name); ok {
+			draftShape = vllm.BlockSizeDraftShapeOf(in.Draft, nonCausal)
+		}
+	}
 	return resolve(vllm.BlockSizeInput{
 		Model:        in.Scenario.Model,
+		Architecture: arch,
+		Shape:        vllm.BlockSizeShapeOf(in.Model, arch),
+		DraftShape:   draftShape,
 		Capability:   in.Chip.ComputeCapability,
 		TP:           max(pool.Parallel.TP, 1),
 		KVCacheDType: kv,

@@ -7,9 +7,13 @@ table the committed run evidence is compared with, the release it was recorded a
 the checkout's commit. Line numbers below are the pin's, 3b3ffc977c2acdaebfd3b02ac61ad88584266408, except
 in the strings the table records (NOT_RESOLVED and the DeepSeek-V4 note), which change only with the table.
 
-For each combination of model, GPU compute capability and KV dtype, this builds the inputs each
-attention layer hands vLLM's selector (by its architecture's rule over its config.json, cited in ARCHITECTURES),
-and runs vLLM's own selection and block-size code on a CPU:
+For each catalog model of an architecture with a rule (ARCHITECTURES), this builds the inputs each attention
+layer hands vLLM's selector (by that rule over its config.json) and the model's attention shape: those layers,
+is_mm_prefix_lm and, for a latent model, the text-config fields the latent backends read (model_shape). The
+table's rows are keyed by the shape, not the model, and each distinct shape is run once: the run reads nothing
+of a model but its shape, so every model of that shape is answered by the row, and a new model of a known
+shape needs no new row (core/vllm/blocksize.go; check-shapes holds Go's shape of each model to this one). For
+each shape, GPU compute capability and KV dtype it runs vLLM's own selection and block-size code on a CPU:
 
   CudaPlatform.get_valid_backends       platforms/cuda.py:419-452   (priority list from :82)
   Platform._preferred_block_size_for_backends
@@ -34,11 +38,17 @@ Usage:
                                                                   fail unless the committed table (gunzipped when it
                                                                   ends in .gz), and the readable TABLE.tsv.gz beside it
                                                                   when named, equal what it prints
+    python3 -I oracle/blocksize/oracle.py <vllm checkout> check-shapes <go_shapes.json>
+                                                                  fail unless the shape Go derives from each catalog
+                                                                  model's graph (core/kernelmodel
+                                                                  TestBlockSizeShapesOfTheCatalog) is the one this
+                                                                  derives from its config.json
 """
 import gzip
 import itertools
 import json
 import os
+import re
 import subprocess
 import sys
 import types
@@ -53,7 +63,7 @@ sys.path.insert(0, HERE)
 # applied to its config.json (the catalog's, or for a derived-only model the file fetched at the revision its
 # model.yaml pins and checked against the SHA-256 it records, modelconfig.py). Each rule restates what vLLM's model
 # code for that architecture hands Attention, cited once at the pin (file:line@3b3ffc97). A model of a new
-# architecture needs a rule; a model of a known one needs only its name in MODELS. The one quantization-dependent
+# architecture needs a rule; a model of a known one needs nothing (models()). The one quantization-dependent
 # line on this path is Attention's checkpoint KV dtype (layers/attention/attention.py:308-311), which the base
 # quantization config answers None for (quantization/base_config.py:273-275); the table runs every KV dtype name.
 #
@@ -254,27 +264,13 @@ ARCHITECTURES = {
     "DeepseekV4ForCausalLM": LAYER_BACKENDS,
 }
 
-# The catalog models the table is run for (its rows are keyed by model name, core/vllm/blocksize.go). Adding a
-# model of a known architecture is adding its name here; its layers, drafters and flags are derived.
-MODELS = [
-    "beam-1.0-501b-a23b", "beam-1.0-501b-a23b-fp8", "beam-1.0-501b-a23b-nvfp4",
-    "deepseek-v3", "deepseek-v4-pro", "deepseek-v4-pro-0813", "deepseek-v4-pro-nvfp4",
-    "gemma-4-26b-a4b-it", "gemma-4-26b-a4b-it-fp8-dynamic", "gemma-4-31b-it",
-    "gpt-oss-120b", "gpt-oss-20b",
-    "granite-4.2-30b", "granite-guardian-4.1-8b", "granite-vision-5.0-4b",
-    "kimi-k2.5",
-    "laguna-s-2.1", "laguna-s-2.1-nvfp4",
-    "llama-3.1-70b-instruct", "llama-3.3-70b-instruct-fp4", "llama-3.3-70b-instruct-fp8",
-    "minimax-m2.5", "minimax-m2.5-nvfp4", "minimax-m2.7",
-    "qwen3-coder-480b-a35b-instruct",
-]
-
 # Drafters whose layers join the selection with their targets'. vLLM sizes the blocks after it loads the target
 # and the drafter (uniproc_executor.py:71-72, multiproc_executor.py:889-890), from every attention layer's
-# backend (Platform._find_non_ssm_backends, platforms/interface.py:708-726). A row is run for each target, each
-# stated draft attention backend (None is unstated) and adaptive verification off and on. The targets are the
-# MODELS whose model.yaml lists the drafter under drafters:, and the drafter's layers come from its own config.json
-# by its architecture's rule.
+# backend (Platform._find_non_ssm_backends, platforms/interface.py:708-726). A row is run for each target shape,
+# each drafter's shape (its layers and use_non_causal), each stated draft attention backend (None is unstated) and
+# adaptive verification off and on. The drafters are the catalog models of a DRAFTERS architecture that a model of
+# models() lists under drafters: in its model.yaml, with the method DRAFTERS names; the drafter's layers come from
+# its own config.json by its architecture's rule.
 #
 # load_dflash_model builds the drafter with attention_config.use_non_causal = dflash_has_any_non_causal(draft
 # config) and attention_config.backend = speculative_config.attention_backend
@@ -287,8 +283,8 @@ MODELS = [
 # drafter's (set_model_tag "dflash_head", dflash/utils.py:44). A stated backend is checked alone and refused when
 # invalid (CudaPlatform.get_attn_backend_cls, platforms/cuda.py:471-488); the oracle calls that method for it.
 DRAFTERS = {
-    "laguna-s-2.1-dflash": dict(method="dflash"),
-    "beam-1.0-501b-a23b-dflash2": dict(method="dflash"),
+    "DFlashLagunaForCausalLM": "dflash",
+    "DFlash2BeamDraftModel": "dflash",
 }
 # The draft attention backends run: unstated, and the one Beam's recipe states (speculative_config.attention_backend).
 DRAFT_BACKENDS = [None, "FLASH_ATTN"]
@@ -317,40 +313,103 @@ def _distinct(layers):
     return sorted(out, key=lambda L: not L.get("has_sliding_window", False))
 
 
+def graph_architecture(model):
+    """The architecture the catalog's graph.yaml records for the model (global.architecture), or None. It is read
+    before the config.json, so a model of an architecture without a rule needs no fetch."""
+    with open(os.path.join(CATALOG, model, "graph.yaml"), encoding="utf-8") as f:
+        m = re.search(r"^  architecture: ([A-Za-z0-9_]+)$", f.read(), re.M)
+    return m.group(1) if m else None
+
+
+def models():
+    """The catalog models the table is run for: every model whose graph records an architecture with a rule,
+    the drafter architectures (DRAFTERS) aside."""
+    out = []
+    for m in sorted(os.listdir(CATALOG)):
+        if os.path.isfile(os.path.join(CATALOG, m, "graph.yaml")):
+            a = graph_architecture(m)
+            if a in ARCHITECTURES and a not in DRAFTERS:
+                out.append(m)
+    return out
+
+
 def model_rule(model):
-    """(rule, mm_prefix) for the model's architecture, or LAYER_BACKENDS."""
+    """(architecture, rule) for the model: its config.json's architectures[0], which must be the one its graph
+    records, and the rule, (layers, mm_prefix) or LAYER_BACKENDS."""
     arch = (_config(model).get("architectures") or [None])[0]
     if arch not in ARCHITECTURES:
         raise SystemExit(f"{model}: no block-size rule for architecture {arch!r} (oracle/blocksize ARCHITECTURES)")
-    return ARCHITECTURES[arch]
+    if arch != graph_architecture(model):
+        raise SystemExit(f"{model}: config.json states architecture {arch!r} and graph.yaml {graph_architecture(model)!r}")
+    return arch, ARCHITECTURES[arch]
+
+
+def _selector_layer(L):
+    """One layer's selector inputs, every field stated (a latent layer has no sink and no window)."""
+    return dict(head_size=int(L["head_size"]), num_heads=int(L["num_heads"]), num_kv_heads=int(L["num_kv_heads"]),
+                has_sink=bool(L.get("has_sink", False)), has_sliding_window=bool(L.get("has_sliding_window", False)),
+                use_mla=bool(L.get("use_mla", False)))
 
 
 def model_layers(model):
     """The distinct selector inputs of the model's attention layers, by its architecture's rule."""
-    rule = model_rule(model)
+    _, rule = model_rule(model)
     if rule == LAYER_BACKENDS:
         raise SystemExit(f"{model} takes the layer-backends path, not the selector")
-    return _distinct(rule[0](_config(model)))
+    return [_selector_layer(L) for L in _distinct(rule[0](_config(model)))]
+
+
+# What the latent backends' validity checks read of the text config (mla/flashinfer_mla.py:240-248,
+# mla/flashinfer_mla_sparse.py:165-188, mla/tokenspeed_mla.py:157-166): a latent model's shape states them, and the
+# run hands the backends nothing else of the config (shape_text_config). The sparse backends also test for
+# index_topk, which no latent model here states (_deepseek_mla refuses it).
+MLA_DIMS = ("kv_lora_rank", "qk_nope_head_dim", "qk_rope_head_dim", "v_head_dim")
+
+
+def model_shape(model):
+    """The model's attention shape, the key of its rows: what the run reads of it. For a selector model, its
+    distinct layers (model_layers), is_mm_prefix_lm when it holds, and for a latent model the MLA_DIMS of its text
+    config; for a layer-backends model, its architecture. Besides MLA_DIMS the one text-config field a selected
+    backend reads is attn_logit_softcapping (FlashInfer's _native_mm_prefix, flashinfer.py:146), which no rule
+    models, so a config that sets it is refused."""
+    arch, rule = model_rule(model)
+    if rule == LAYER_BACKENDS:
+        return {"layer_backends": arch}
+    c = _config(model)
+    t = _text(c)
+    if t.get("attn_logit_softcapping"):
+        raise SystemExit(f"{model}: its config sets attn_logit_softcapping, which the shape does not key on")
+    shape = {"layers": model_layers(model)}
+    if rule[1] and rule[1](c):
+        shape["mm_prefix_lm"] = True
+    if any(L["use_mla"] for L in shape["layers"]):
+        if any(t.get(k) is None for k in MLA_DIMS):
+            raise SystemExit(f"{model}: a latent model's config must state {', '.join(MLA_DIMS)}")
+        shape["mla"] = {k: int(t[k]) for k in MLA_DIMS}
+    return shape
+
+
+def canonical(x):
+    """A shape's identity: its JSON with sorted keys."""
+    return json.dumps(x, sort_keys=True)
 
 
 def derive():
-    """What the table is run over, derived from the catalog: the selector models' layers, the drafters' layers and
-    targets, the DeepSeek-V4 (layer-backends) models and the models with is_mm_prefix_lm."""
+    """What the table is run over, derived from the catalog: each model's shape, and the drafters with their
+    method, layers and targets."""
     import modelconfig
-    layers, dsv4, mm = {}, [], {}
-    for m in MODELS:
-        rule = model_rule(m)
-        if rule == LAYER_BACKENDS:
-            dsv4.append(m)
-            continue
-        layers[m] = model_layers(m)
-        if rule[1] and rule[1](_config(m)):
-            mm[m] = True
+    ms = models()
+    shapes = {m: model_shape(m) for m in ms}
     drafters = {}
-    for d, spec in DRAFTERS.items():
-        targets = [m for m in sorted(MODELS) if d in modelconfig.drafters(m, os.path.join(CATALOG, m))]
-        drafters[d] = dict(spec, targets=targets, layers=model_layers(d))
-    return types.SimpleNamespace(layers=layers, drafters=drafters, dsv4=sorted(dsv4), mm=mm)
+    for m in ms:
+        for d in modelconfig.drafters(m, os.path.join(CATALOG, m)):
+            if not os.path.isfile(os.path.join(CATALOG, d, "graph.yaml")) or graph_architecture(d) not in DRAFTERS:
+                continue
+            if d not in drafters:
+                arch, _ = model_rule(d)
+                drafters[d] = dict(method=DRAFTERS[arch], targets=[], layers=model_layers(d))
+            drafters[d]["targets"].append(m)
+    return types.SimpleNamespace(models=ms, shapes=shapes, drafters=drafters)
 
 
 _DERIVED = None
@@ -362,24 +421,24 @@ def derived():
         _DERIVED = derive()
     return _DERIVED
 
-# Models not resolved, with the reason. A fixture of one of these keeps its block_size refused.
+# Architectures not resolved, with the reason. A model of one of these keeps its block_size refused.
 NOT_RESOLVED = {
     # vllm/models/minimax_m3/nvidia/model.py: the sparse-attention layers (MiniMaxM3SparseAttention,
     # :843) return their own MiniMaxM3SparseBackend from get_attn_backend (:1042), not the selector's;
     # the dense layers use Attention. Two backends share one block pool, and the sparse
     # backend's block size is 128 (common/sparse_attention.py:192-194). The oracle runs the
     # dense layers' selection only, so it cannot say which layers are sparse.
-    "minimax-m3": "its sparse-attention layers pick MiniMaxM3SparseBackend directly "
+    "MiniMaxM3SparseForConditionalGeneration": "its sparse-attention layers pick MiniMaxM3SparseBackend directly "
                   "(vllm/models/minimax_m3/nvidia/model.py:1043), outside the selector",
     # DeepSeek-V4.1 (vllm/models/deepseek_v41) has its own backends (a 64- or 128-row indexer by
     # capability family, vllm/v1/attention/backends/mla/indexer.py:318-324, deepseek_v41/sparse_mla.py:116/:312); only DeepSeek-V4 is run (LAYER_BACKENDS).
-    "deepseek-v4.1-flash": "DeepSeek-V4.1 layers use their own sparse MLA and indexer backends "
+    "DeepseekV41ForCausalLM": "DeepSeek-V4.1 layers use their own sparse MLA and indexer backends "
                            "(vllm/models/deepseek_v41), which the oracle does not run",
-    "glm-5": "its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here",
-    "hy4-flash": "its layers use Hy4-flash's own sparse MLA and IndexPool caches, whose block size is the lcm of "
+    "GlmMoeDsaForCausalLM": "its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here",
+    "HYV4FlashForConditionalGeneration": "its layers use Hy4-flash's own sparse MLA and IndexPool caches, whose block size is the lcm of "
                  "the cache's, the pool page and the window ring "
                  "(vllm/models/hy_v4_flash/common/indexpool_cache.py:140-141); not modeled here",
-    "qwen3.5-397b-a17b": "a hybrid model: its block size is aligned to the recurrent page "
+    "Qwen3_5MoeForConditionalGeneration": "a hybrid model: its block size is aligned to the recurrent page "
                          "(platforms/interface.py:812-816, _align_hybrid_block_size :969)",
 }
 
@@ -495,6 +554,13 @@ def hf_text_config(model):
     return types.SimpleNamespace(**c.get("text_config", c))
 
 
+def shape_text_config(shape):
+    """The text config the backends' supports_combination read (for example mla/flashinfer_mla.py:240-248,
+    mla/tokenspeed_mla.py:157-166): the MLA_DIMS a latent shape states, and nothing else, so the row is a function
+    of its shape alone. An attribute the shape does not state is absent, as it is in vLLM's PretrainedConfig."""
+    return types.SimpleNamespace(**(shape.get("mla") or {}))
+
+
 def draft_non_causal(vllm_dir, drafter):
     """use_non_causal of the drafter's layers: vLLM's own dflash_has_any_non_causal on its config.json.
     The module cannot be imported on a CPU (it pulls in compiled ops), so the function, the helper it
@@ -519,10 +585,10 @@ def draft_non_causal(vllm_dir, drafter):
     return ns["dflash_has_any_non_causal"](types.SimpleNamespace(**c))
 
 
-def resolve_once(v, model, cap, kv_dtype, facts, tp=1, spec=None):
-    """vLLM's block size for one model on one capability under one setting of the facts, or
+def resolve_once(v, shape, cap, kv_dtype, facts, tp=1, spec=None):
+    """vLLM's block size for one shape on one capability under one setting of the facts, or
     (None, reason) when vLLM finds no valid backend for a layer. spec is None, or the drafter run with the
-    target: (drafter, stated draft backend or None, adaptive verification, use_non_causal)."""
+    target: (method, draft shape, stated draft backend or None, adaptive verification)."""
     from vllm.v1.attention.backends.registry import AttentionBackendEnum
     from vllm.v1.attention.selector import AttentionSelectorConfig
     from vllm.utils.import_utils import resolve_obj_by_qualname
@@ -534,17 +600,17 @@ def resolve_once(v, model, cap, kv_dtype, facts, tp=1, spec=None):
     # mla_attention.py:523-530 num_local_heads); a KV head is replicated when tp exceeds them.
     def per_rank(L, **kw):
         return dict(L, num_heads=max(1, L["num_heads"] // tp), num_kv_heads=max(1, L["num_kv_heads"] // tp), **kw)
-    adaptive = bool(spec and spec[2])
-    layers = [per_rank(L, adaptive=adaptive) for L in derived().layers[model]]
+    adaptive = bool(spec and spec[3])
+    layers = [per_rank(L, adaptive=adaptive) for L in shape["layers"]]
     if spec:
-        layers += [per_rank(L, adaptive=adaptive, non_causal=spec[3], backend=spec[1]) for L in derived().drafters[spec[0]]["layers"]]
+        layers += [per_rank(L, adaptive=adaptive, non_causal=spec[1]["non_causal"], backend=spec[2]) for L in spec[1]["layers"]]
     # What the layer's backend consults from the config (flashinfer.py:544-552): the head counts.
     vc.model_config = types.SimpleNamespace(
         get_num_attention_heads=lambda pc: layers[0]["num_heads"],
         get_num_kv_heads=lambda pc: layers[0]["num_kv_heads"],
         get_head_size=lambda: layers[0]["head_size"],
-        hf_text_config=hf_text_config(model),
-        is_mm_prefix_lm=derived().mm.get(model, False), rswa_window=None, is_diffusion=False, is_hybrid=False,
+        hf_text_config=shape_text_config(shape),
+        is_mm_prefix_lm=shape.get("mm_prefix_lm", False), rswa_window=None, is_diffusion=False, is_hybrid=False,
     )
     # The KV dtype backends test in their validity checks (fa_utils.py:_fa4_hd256_fallback_reason).
     vc.cache_config.cache_dtype = kv_dtype
@@ -585,27 +651,43 @@ def run(vllm_dir):
     fact_names = sorted(v.stubs.FACTS)
     rows = []
     caps = sorted(set(COMPUTE_CAPABILITY.values()))
-    for model, cap, kv in itertools.product(sorted(derived().layers), caps, KV_DTYPES):
-        rows.append(combination(v, fact_names, model, cap, kv))
-    for drafter in sorted(DRAFTERS):
-        d = derived().drafters[drafter]
-        non_causal = draft_non_causal(vllm_dir, drafter)
-        for model, cap, kv, backend, adaptive in itertools.product(
-                d["targets"], caps, KV_DTYPES, DRAFT_BACKENDS, [False, True]):
-            rows.append(combination(v, fact_names, model, cap, kv, (drafter, backend, adaptive, non_causal)))
-    rows.extend(dsv4_rows(v, fact_names, caps, vllm_dir))
+    d = derived()
+    # Each distinct shape once: the run reads nothing of a model but its shape.
+    selector = {canonical(s): s for s in d.shapes.values() if "layers" in s}
+    for key, cap, kv in itertools.product(sorted(selector), caps, KV_DTYPES):
+        rows.append(combination(v, fact_names, selector[key], cap, kv))
+    specs = {}
+    for drafter, dr in sorted(d.drafters.items()):
+        ds = draft_shape(vllm_dir, drafter)
+        for target in dr["targets"]:
+            ts = d.shapes[target]
+            if "layers" not in ts:
+                raise SystemExit(f"{target} lists the drafter {drafter} but takes the layer-backends path")
+            specs[canonical([ts, dr["method"], ds])] = (ts, dr["method"], ds)
+    for key in sorted(specs):
+        ts, method, ds = specs[key]
+        for cap, kv, backend, adaptive in itertools.product(caps, KV_DTYPES, DRAFT_BACKENDS, [False, True]):
+            rows.append(combination(v, fact_names, ts, cap, kv, (method, ds, backend, adaptive)))
+    layer_backends = {canonical(s): s for s in d.shapes.values() if "layer_backends" in s}
+    for key in sorted(layer_backends):
+        rows.extend(dsv4_rows(v, fact_names, caps, vllm_dir, layer_backends[key]))
     return v, fact_names, rows
 
 
-def combination(v, fact_names, model, cap, kv, spec=None):
-    """The row for one model (with its drafter when spec is given), capability and KV dtype."""
+def draft_shape(vllm_dir, drafter):
+    """The drafter's key in a speculative row: its layers, and use_non_causal as vLLM computes it."""
+    return {"layers": model_layers(drafter), "non_causal": bool(draft_non_causal(vllm_dir, drafter))}
+
+
+def combination(v, fact_names, shape, cap, kv, spec=None):
+    """The row for one shape (with a drafter when spec is given), capability and KV dtype."""
     gpu = "/".join(sorted(g for g, c in COMPUTE_CAPABILITY.items() if c == cap))
     results = {}
     for vals in itertools.product([False, True], repeat=len(fact_names)):
         facts = dict(zip(fact_names, vals))
         # The size must also be the same at every tensor-parallel width; a width that
         # changes it makes the combination depend on tp, and it is refused.
-        per_tp = {tp: resolve_once(v, model, cap, kv, facts, tp, spec) for tp in TP_WIDTHS}
+        per_tp = {tp: resolve_once(v, shape, cap, kv, facts, tp, spec) for tp in TP_WIDTHS}
         outs = {tp: r[0] for tp, r in per_tp.items()}
         if any(o is None for o in outs.values()):
             results[tuple(vals)] = next((None, r[1]) for r in per_tp.values() if r[1])
@@ -651,15 +733,15 @@ def combination(v, fact_names, model, cap, kv, spec=None):
                     differs.append(f)
                     break
         note = "depends on " + ", ".join(sorted(set(differs)) or fact_names)
-    row = dict(model=model, gpu=gpu, capability=f"{cap[0]}.{cap[1]}", kv_cache_dtype=kv, status=status,
+    row = dict(shape=shape, gpu=gpu, capability=f"{cap[0]}.{cap[1]}", kv_cache_dtype=kv, status=status,
                path="selector", block_size=size, backends=backends,
                assumed_facts=assumed_facts,
                by_facts={",".join(f"{n}={int(x)}" for n, x in zip(fact_names, k)): (r[0][0] if r[0] else None)
                          for k, r in results.items()},
                note=note)
     if spec:
-        row["speculative"] = dict(method=DRAFTERS[spec[0]]["method"], draft_model=spec[0],
-                                  attention_backend=spec[1], adaptive_verification=spec[2])
+        row["speculative"] = dict(method=spec[0], draft_shape=spec[1], attention_backend=spec[2],
+                                  adaptive_verification=spec[3])
     return row
 
 
@@ -721,23 +803,23 @@ def dsv4_backend_classes(vllm_dir):
     return out
 
 
-def dsv4_rows(v, fact_names, caps, vllm_dir):
+def dsv4_rows(v, fact_names, caps, vllm_dir, shape):
     from vllm.config import VllmConfig
     backends = dsv4_backend_classes(vllm_dir)
     rows = []
-    for model, cap, kv in itertools.product(derived().dsv4, caps, KV_DTYPES):
+    for cap, kv in itertools.product(caps, KV_DTYPES):
         gpu = "/".join(sorted(g for g, c in COMPUTE_CAPABILITY.items() if c == cap))
         by = {",".join(f"{n}=0" if not x else f"{n}=1" for n, x in zip(fact_names, vals)): None
               for vals in itertools.product([False, True], repeat=len(fact_names))}
         if cap[0] not in (9, 10):
-            rows.append(dict(model=model, gpu=gpu, capability=f"{cap[0]}.{cap[1]}", kv_cache_dtype=kv, status="refused",
+            rows.append(dict(shape=shape, gpu=gpu, capability=f"{cap[0]}.{cap[1]}", kv_cache_dtype=kv, status="refused",
                              path="layer_backends", block_size=None, backends=[], assumed_facts={}, by_facts=by,
                              note="DeepSeek-V4's sparse MLA backend takes compute capability major 9 or 10 only (sparse_mla.py:95-96)"))
             continue
         vc = VllmConfig()
         with v.set_current_vllm_config(vc):
             size = v.Sim._preferred_block_size_for_backends(backends, v.default_block_size, vc)
-        rows.append(dict(model=model, gpu=gpu, capability=f"{cap[0]}.{cap[1]}", kv_cache_dtype=kv, status="resolved",
+        rows.append(dict(shape=shape, gpu=gpu, capability=f"{cap[0]}.{cap[1]}", kv_cache_dtype=kv, status="resolved",
                          path="layer_backends", block_size=size, backends=sorted(b.get_name() for b in backends),
                          assumed_facts={}, by_facts={k: size for k in by},
                          note="the smallest size the DeepSeek-V4 layers' backends all accept (%s); it does not depend on the "
@@ -764,6 +846,9 @@ def render_table(v, fact_names, rows):
         out.append(f"#   {what}: {why}")
     out.append("# Tensor parallelism: every combination is run at tp in " + str(TP_WIDTHS) + " and resolves only if the size")
     out.append("# is the same at all of them. The table is valid for tp up to %d; a wider pool is refused (core/vllm.MaxBlockSizeTP)." % max(TP_WIDTHS))
+    out.append("# Rows are keyed by attention shape, the model column below: per layer h<head size>q<heads>k<KV heads>,")
+    out.append("# +sink, +swa (a sliding window) and +mla (latent); then mm (is_mm_prefix_lm) and mla<kv_lora_rank>/<nope>/<rope>/<v>.")
+    out.append("# Architectures with a rule: " + ", ".join(sorted(ARCHITECTURES)) + ".")
     out.append("# Not resolved, whatever the GPU and dtype:")
     for m, why in sorted(NOT_RESOLVED.items()):
         out.append(f"#   {m}: {why}")
@@ -781,13 +866,33 @@ def render_table(v, fact_names, rows):
     return "\n".join(out) + "\n"
 
 
+def layers_label(layers):
+    return ",".join("h%dq%dk%d%s%s%s" % (L["head_size"], L["num_heads"], L["num_kv_heads"], "+sink" if L["has_sink"] else "",
+                                       "+swa" if L["has_sliding_window"] else "", "+mla" if L["use_mla"] else "")
+                    for L in layers)
+
+
+def shape_label(shape):
+    """A shape, readably: its layers, then mm and the MLA dims when stated; or its layer-backends architecture."""
+    if "layer_backends" in shape:
+        return "layer_backends:" + shape["layer_backends"]
+    out = layers_label(shape["layers"])
+    if shape.get("mm_prefix_lm"):
+        out += "|mm"
+    if shape.get("mla"):
+        out += "|mla%d/%d/%d/%d" % tuple(shape["mla"][k] for k in MLA_DIMS)
+    return out
+
+
 def row_name(r):
-    """The model column: the target, and for a speculative row its drafter, draft backend and verification."""
+    """The model column: the target shape, and for a speculative row its drafter's shape, draft backend and
+    verification."""
     s = r.get("speculative")
     if not s:
-        return r["model"]
-    return "%s+%s:%s[%s,%s]" % (r["model"], s["method"], s["draft_model"], s["attention_backend"] or "auto",
-                                "adaptive" if s["adaptive_verification"] else "fixed")
+        return shape_label(r["shape"])
+    return "%s+%s:%s%s[%s,%s]" % (shape_label(r["shape"]), s["method"], layers_label(s["draft_shape"]["layers"]),
+                                  "|noncausal" if s["draft_shape"]["non_causal"] else "",
+                                  s["attention_backend"] or "auto", "adaptive" if s["adaptive_verification"] else "fixed")
 
 
 def as_json(v, fact_names, rows):
@@ -798,18 +903,49 @@ def as_json(v, fact_names, rows):
         "replacements": [{"what": a, "why": b} for a, b in v.stubs.REPLACEMENTS],
         "assumptions": {f"{cap[0]}.{cap[1]}": {f: {"value": want, "evidence": ev} for f, (want, ev) in facts.items()}
                         for cap, facts in ASSUMED_FACTS.items()},
+        # Only a model of one of these reads a row (core/vllm readsRow).
+        "architectures": sorted(ARCHITECTURES),
         "not_resolved": NOT_RESOLVED,
-        # Model-level facts the rows were run with (derived().mm): a pool that changes one is refused.
-        "model_flags": {m: {"is_mm_prefix_lm": True} for m in sorted(derived().mm) if derived().mm[m]},
-        # A speculative row also names its drafter (speculative); other rows carry no such key.
-        "combinations": [{k: r[k] for k in ("model", "gpu", "capability", "kv_cache_dtype", "status", "path", "block_size", "backends", "assumed_facts", "by_facts", "note", "speculative") if k in r} for r in rows],
+        # A speculative row also keys on its drafter (speculative); other rows carry no such key.
+        "combinations": [{k: r[k] for k in ("shape", "gpu", "capability", "kv_cache_dtype", "status", "path", "block_size", "backends", "assumed_facts", "by_facts", "note", "speculative") if k in r} for r in rows],
     }, indent=1, sort_keys=True) + "\n"
 
 
+def check_shapes(vllm_dir, path):
+    """Fail unless Go's shape of each catalog model (from its graph) is the one model_shape derives from its
+    config.json, for every model the table is run for and every drafter, and Go derives a shape for no other
+    model of an architecture the table has rows for."""
+    with open(path) as f:
+        go = json.load(f)["models"]
+    d = derived()
+    bad = []
+    for m in d.models:
+        got = (go.get(m) or {}).get("shape")
+        if got is None or canonical(got) != canonical(d.shapes[m]):
+            bad.append(f"{m}: Go derives {canonical(got)}, the oracle {canonical(d.shapes[m])}")
+    for m in sorted(d.drafters):
+        want = draft_shape(vllm_dir, m)
+        got = (go.get(m) or {}).get("draft_shape")
+        if got is None or canonical(got) != canonical(want):
+            bad.append(f"drafter {m}: Go derives {canonical(got)}, the oracle {canonical(want)}")
+    for m, g in sorted(go.items()):
+        a = g.get("architecture")
+        if a in ARCHITECTURES and a not in DRAFTERS and m not in d.models:
+            bad.append(f"{m}: Go reads it as {a}, which the oracle runs, but the oracle does not run it")
+    for b in bad:
+        print(b)
+    if bad:
+        return 1
+    print(f"{path}: the shapes of {len(d.models)} models and {len(d.drafters)} drafters agree")
+    return 0
+
+
 def main(argv):
-    if len(argv) < 3 or argv[2] not in ("table", "json", "check"):
+    if len(argv) < 3 or argv[2] not in ("table", "json", "check", "check-shapes"):
         print(__doc__)
         return 2
+    if argv[2] == "check-shapes":
+        return check_shapes(argv[1], argv[3])
     v, fact_names, rows = run(argv[1])
     if argv[2] == "table":
         sys.stdout.write(render_table(v, fact_names, rows))
