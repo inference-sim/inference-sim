@@ -27,13 +27,21 @@ import (
 //	     issue.
 //	M3 - the fabric a cell is deployed on does not change whether it runs: a cell over RoCE is
 //	     refused exactly when its InfiniBand twin is.
-//	M4 - docs/support-matrix.tsv names every catalog model once per engine, chip, fabric and
-//	     serving mode, and docs/support-matrix.md is what the generator renders from it.
+//	M4 - docs/support-matrix.tsv lists each cell at most once, only cells of catalog models, and
+//	     no cell that runs at the default sizes; docs/support-matrix.md is what the generator
+//	     renders from it.
+//	M5 - (nightly) a search of every cell finds what the matrix records: the same outcome, class
+//	     and issue at the same sizes.
 //
-// docs/support-matrix.tsv is the expected outcome of each cell and the published support matrix.
+// docs/support-matrix.tsv is the expected outcome of each cell. It lists only the cells that differ
+// from the default, a cell that runs at tensor-parallel size 1 and the smallest block size (as
+// matrixModeCell sizes it for the mode): a cell that runs at larger sizes, with them, and every
+// refusal. A cell it does not list is expected to run at the default sizes. It records no price
+// methods, which move with every pricing change; the full matrix with them is rendered by
+// TestClusterMatrix_SearchRendersTheFullMatrix (BLIS_MATRIX_RENDER=<dir>, nightly).
 // `go test ./cmd -run ClusterMatrix -update-matrix` searches each model's smallest tensor-parallel
 // size that fits, runs every cell, and rewrites both files; BLIS_MATRIX_FULL=1 runs every
-// recorded cell instead of the per-pull-request subset, and BLIS_MATRIX_MODELS=a,b searches only
+// cell instead of the per-pull-request subset, and BLIS_MATRIX_MODELS=a,b searches only
 // those models and keeps every other recorded cell.
 
 var updateMatrix = flag.Bool("update-matrix", false, "rewrite docs/support-matrix.{tsv,md} from a search of every cell")
@@ -569,27 +577,80 @@ func record(t *testing.T, c matrixCell, o matrixOutcome) matrixCell {
 // ---------------------------------------------------------------------------------------------
 // The file
 
-var matrixHeader = []string{"model", "engine", "chip", "fabric", "mode", "tp", "block_size", "outcome", "class", "issue", "methods", "detail"}
+// matrixHeader is the committed file's; the rendered full matrix adds the price methods.
+var (
+	matrixHeader     = []string{"model", "engine", "chip", "fabric", "mode", "tp", "block_size", "outcome", "class", "issue", "detail"}
+	matrixFullHeader = append(append([]string{}, matrixHeader...), "methods")
+)
 
 func (c matrixCell) fields() []string {
-	return []string{c.Model, c.Engine, c.Chip, c.Fabric, c.Mode, fmt.Sprint(c.TP), fmt.Sprint(c.BlockSize), c.Outcome, c.Class, c.Issue, c.Methods, c.Detail}
+	return []string{c.Model, c.Engine, c.Chip, c.Fabric, c.Mode, fmt.Sprint(c.TP), fmt.Sprint(c.BlockSize), c.Outcome, c.Class, c.Issue, c.Detail}
 }
 
-func writeMatrixTSV(cells []matrixCell) error {
-	sortCells(cells)
-	var b strings.Builder
-	b.WriteString(strings.Join(matrixHeader, "\t") + "\n")
-	for _, c := range cells {
-		b.WriteString(strings.Join(c.fields(), "\t") + "\n")
+// matrixDefaultCell is the cell the committed matrix leaves out: one that runs at tensor-parallel
+// size 1 and the engine's smallest block size, sized for its mode as matrixModeCell sizes it.
+func matrixDefaultCell(model, engine, chip, mode string, roce bool) matrixCell {
+	bs := matrixBlockSizes[0]
+	if engine == "sglang" {
+		bs = 0
 	}
-	return os.WriteFile(matrixTSV, []byte(b.String()), 0o644)
+	ch := matrixChipOf(chip)
+	shape := matrixCell{Model: model, Engine: engine, Chip: chip, Fabric: fabricOf(ch, false), Mode: "agg", TP: matrixTPs[0], BlockSize: bs}
+	c := matrixModeCell(shape, mode, roce)
+	c.Outcome = "runs"
+	return c
+}
+
+// isDefault is whether the cell runs at the default sizes, so the committed matrix leaves it out.
+func (c matrixCell) isDefault() bool {
+	d := matrixDefaultCell(c.Model, c.Engine, c.Chip, c.Mode, c.isRoCE())
+	return c.Outcome == "runs" && c.TP == d.TP && c.BlockSize == d.BlockSize
+}
+
+// matrixDefaultCells is every cell of the models, each at the default sizes.
+func matrixDefaultCells(models []string) []matrixCell {
+	var out []matrixCell
+	for _, m := range models {
+		for _, e := range matrixEngines {
+			for _, ch := range matrixChips {
+				for _, roce := range []bool{false, true} {
+					for _, mode := range matrixModes {
+						out = append(out, matrixDefaultCell(m, e, ch.name, mode, roce))
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// writeMatrixTSV writes the committed matrix (the cells that differ from the default) or, full, every
+// cell with the methods of its prices.
+func writeMatrixTSV(path string, cells []matrixCell, full bool) error {
+	sortCells(cells)
+	header := matrixHeader
+	if full {
+		header = matrixFullHeader
+	}
+	var b strings.Builder
+	b.WriteString(strings.Join(header, "\t") + "\n")
+	for _, c := range cells {
+		switch {
+		case full:
+			b.WriteString(strings.Join(append(c.fields(), c.Methods), "\t") + "\n")
+		case !c.isDefault():
+			b.WriteString(strings.Join(c.fields(), "\t") + "\n")
+		}
+	}
+	return os.WriteFile(path, []byte(b.String()), 0o644)
 }
 
 func sortCells(cells []matrixCell) {
 	sort.Slice(cells, func(i, j int) bool { return cells[i].key() < cells[j].key() })
 }
 
-func readMatrixTSV(t *testing.T) []matrixCell {
+// readMatrixRows reads the rows docs/support-matrix.tsv commits.
+func readMatrixRows(t *testing.T) []matrixCell {
 	t.Helper()
 	body, err := os.ReadFile(matrixTSV)
 	if err != nil {
@@ -611,8 +672,27 @@ func readMatrixTSV(t *testing.T) []matrixCell {
 			t.Fatalf("support-matrix.tsv line %d: tp %q and block size %q are not numbers", n+2, f[5], f[6])
 		}
 		cells = append(cells, matrixCell{Model: f[0], Engine: f[1], Chip: f[2], Fabric: f[3], Mode: f[4], TP: tp, BlockSize: bs,
-			Outcome: f[7], Class: f[8], Issue: f[9], Methods: f[10], Detail: f[11]})
+			Outcome: f[7], Class: f[8], Issue: f[9], Detail: f[10]})
 	}
+	return cells
+}
+
+// readMatrixTSV is every cell the matrix expects: each committed row, and every other cell of a
+// catalog model at the default sizes.
+func readMatrixTSV(t *testing.T) []matrixCell {
+	t.Helper()
+	rows := readMatrixRows(t)
+	listed := map[string]bool{}
+	for _, c := range rows {
+		listed[c.key()] = true
+	}
+	cells := rows
+	for _, c := range matrixDefaultCells(matrixCatalogModels(t)) {
+		if !listed[c.key()] {
+			cells = append(cells, c)
+		}
+	}
+	sortCells(cells)
 	return cells
 }
 
@@ -621,7 +701,9 @@ func readMatrixTSV(t *testing.T) []matrixCell {
 
 type tally struct{ runs, capacity, defect int }
 
-func renderMatrixMD(cells []matrixCell) string {
+// renderFullMatrixMD renders the full matrix: the counts of every cell and the share of prices by
+// method, which move with every model and pricing change, so it is not committed.
+func renderFullMatrixMD(cells []matrixCell) string {
 	var b strings.Builder
 	total := tally{}
 	byEngineChip := map[string]*tally{}
@@ -668,7 +750,7 @@ func renderMatrixMD(cells []matrixCell) string {
 		}
 	}
 	fmt.Fprintf(&b, "# Support matrix\n\n")
-	fmt.Fprintf(&b, "Generated by `go test ./cmd -run ClusterMatrix -update-matrix` from `docs/support-matrix.tsv`; do not edit by hand.\n\n")
+	fmt.Fprintf(&b, "Rendered by `TestClusterMatrix_SearchRendersTheFullMatrix` from a search of every cell.\n\n")
 	fmt.Fprintf(&b, "Each cell is one model on one chip, over one fabric, in one serving mode, on one engine, simulated with %d requests of %d prompt and %d output tokens. ", matrixRequests, matrixPromptTokens, matrixOutputTokens)
 	fmt.Fprintf(&b, "A model's tensor-parallel size is the smallest of %v whose weights fit the chip, and its block size the smallest of %v the engine accepts. ", matrixTPs, matrixBlockSizes)
 	fmt.Fprintf(&b, "A refusal is one of two kinds: a limit (the model does not fit the device, or vLLM's own backend for it does not support the mode; requirements section 5.2 allows both) or a defect (BLIS refuses for lack of a modelled feature; the issue that holds it is named).\n\n")
@@ -727,38 +809,59 @@ func renderMatrixMD(cells []matrixCell) string {
 	return b.String()
 }
 
+// renderMatrixMD renders the committed page: what a cell is, the default it is held to, and each
+// cause of refusal. It carries no counts, so it changes only when a cause of refusal appears or goes.
+func renderMatrixMD(cells []matrixCell) string {
+	type cause struct{ key, why string }
+	defects, limits := map[string]cause{}, map[string]cause{}
+	for _, c := range cells {
+		if c.Outcome != "refused" {
+			continue
+		}
+		why := c.Class
+		for _, cl := range matrixClasses {
+			if cl.id == c.Class {
+				why = cl.why
+			}
+		}
+		if c.Issue != "" {
+			defects[c.Issue] = cause{c.Issue, why}
+		} else {
+			limits[c.Class] = cause{"`" + c.Class + "`", why}
+		}
+	}
+	table := func(b *strings.Builder, head string, rows map[string]cause) {
+		fmt.Fprintf(b, "| %s | cause |\n|---|---|\n", head)
+		var keys []string
+		for k := range rows {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			fmt.Fprintf(b, "| %s | %s |\n", rows[k].key, rows[k].why)
+		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Support matrix\n\n")
+	fmt.Fprintf(&b, "Generated by `go test ./cmd -run ClusterMatrix -update-matrix` from `docs/support-matrix.tsv`; do not edit by hand.\n\n")
+	fmt.Fprintf(&b, "Each cell is one model on one chip, over one fabric, in one serving mode, on one engine, simulated with %d requests of %d prompt and %d output tokens. ", matrixRequests, matrixPromptTokens, matrixOutputTokens)
+	fmt.Fprintf(&b, "A model's tensor-parallel size is the smallest of %v whose weights fit the chip, and its block size the smallest of %v the engine accepts.\n\n", matrixTPs, matrixBlockSizes)
+	fmt.Fprintf(&b, "Every cell of every catalog model simulates at tensor-parallel size 1 and the smallest block size (a P/D pool on an NVL72 tray takes the whole tray), except the cells [support-matrix.tsv](support-matrix.tsv) lists: a cell that simulates at larger sizes, with those sizes, and every refused cell, with its reason.\n\n")
+	fmt.Fprintf(&b, "The full matrix, with a count of every cell and the share of prices each method supplies, is rendered every night by the `contracts-nightly` workflow (its `support-matrix` artifact), or locally by `BLIS_MATRIX_RENDER=<dir> go test ./cmd -run TestClusterMatrix_SearchRendersTheFullMatrix -timeout 0`.\n\n")
+	fmt.Fprintf(&b, "## Defects\n\nBLIS refuses the cell for lack of a modeled feature; the issue holds it. The cells of an issue are the rows of `support-matrix.tsv` that name it.\n\n")
+	table(&b, "issue", defects)
+	fmt.Fprintf(&b, "\n## Limits\n\nThe model does not fit the device, or the upstream engine refuses the setting (requirements section 5.2 allows both). The cells of a limit are the rows of `support-matrix.tsv` with its class.\n\n")
+	table(&b, "class", limits)
+	return b.String()
+}
+
 // ---------------------------------------------------------------------------------------------
 // The tests
 
-func TestClusterMatrix_UpdateFromSearch(t *testing.T) {
-	if !*updateMatrix {
-		t.Skip("rewrites docs/support-matrix.{tsv,md}; run with -update-matrix")
-	}
-	r := newMatrixRunner(t)
-	models := matrixCatalogModels(t)
-	// BLIS_MATRIX_MODELS (comma-separated) searches only those models and keeps every other recorded cell.
-	var kept []matrixCell
-	if only := os.Getenv("BLIS_MATRIX_MODELS"); only != "" {
-		want := map[string]bool{}
-		for _, m := range strings.Split(only, ",") {
-			want[m] = true
-		}
-		var picked []string
-		for _, m := range models {
-			if want[m] {
-				picked = append(picked, m)
-			}
-		}
-		if len(picked) != len(want) {
-			t.Fatalf("BLIS_MATRIX_MODELS names %d models, the catalog has %d of them", len(want), len(picked))
-		}
-		for _, c := range readMatrixTSV(t) {
-			if !want[c.Model] {
-				kept = append(kept, c)
-			}
-		}
-		models = picked
-	}
+// searchAll searches every engine and chip of the models, as many at once as clusterMatrixWorkers
+// allows, and returns their cells.
+func (r *matrixRunner) searchAll(t *testing.T, models []string) []matrixCell {
+	t.Helper()
 	type job struct {
 		model, engine string
 		chip          matrixChip
@@ -792,12 +895,45 @@ func TestClusterMatrix_UpdateFromSearch(t *testing.T) {
 	}
 	close(next)
 	wg.Wait()
+	sortCells(cells)
+	return cells
+}
+
+func TestClusterMatrix_UpdateFromSearch(t *testing.T) {
+	if !*updateMatrix {
+		t.Skip("rewrites docs/support-matrix.{tsv,md}; run with -update-matrix")
+	}
+	r := newMatrixRunner(t)
+	models := matrixCatalogModels(t)
+	// BLIS_MATRIX_MODELS (comma-separated) searches only those models and keeps every other recorded cell.
+	var kept []matrixCell
+	if only := os.Getenv("BLIS_MATRIX_MODELS"); only != "" {
+		want := map[string]bool{}
+		for _, m := range strings.Split(only, ",") {
+			want[m] = true
+		}
+		var picked []string
+		for _, m := range models {
+			if want[m] {
+				picked = append(picked, m)
+			}
+		}
+		if len(picked) != len(want) {
+			t.Fatalf("BLIS_MATRIX_MODELS names %d models, the catalog has %d of them", len(want), len(picked))
+		}
+		for _, c := range readMatrixTSV(t) {
+			if !want[c.Model] {
+				kept = append(kept, c)
+			}
+		}
+		models = picked
+	}
+	cells := r.searchAll(t, models)
 	if t.Failed() {
 		t.Fatal("not writing the support matrix: a cell failed")
 	}
 	cells = append(cells, kept...)
-	sortCells(cells)
-	if err := writeMatrixTSV(cells); err != nil {
+	if err := writeMatrixTSV(matrixTSV, cells, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(matrixMD, []byte(renderMatrixMD(cells)), 0o644); err != nil {
@@ -805,41 +941,31 @@ func TestClusterMatrix_UpdateFromSearch(t *testing.T) {
 	}
 }
 
-// M4: the recorded matrix has every cell once, and the document is what the generator renders.
+// M4: the committed matrix lists each cell at most once, only cells of catalog models, and no cell at
+// the default sizes; each row is consistent with its reason; the page is what the generator renders.
 func TestClusterMatrix_RecordsEveryCellOnce(t *testing.T) {
-	cells := readMatrixTSV(t)
+	rows := readMatrixRows(t)
 	models := matrixCatalogModels(t)
-	want := len(models) * len(matrixEngines) * len(matrixChips) * 2 * len(matrixModes)
+	inCatalog := map[string]bool{}
+	for _, c := range matrixDefaultCells(models) {
+		inCatalog[c.key()] = true
+	}
 	seen := map[string]bool{}
-	for _, c := range cells {
+	for _, c := range rows {
 		if seen[c.key()] {
 			t.Errorf("cell %s is recorded twice", c.key())
 		}
 		seen[c.key()] = true
-	}
-	if len(cells) != want {
-		t.Errorf("the matrix records %d cells, want %d (%d models x %d engines x %d chips x 2 fabrics x %d modes)",
-			len(cells), want, len(models), len(matrixEngines), len(matrixChips), len(matrixModes))
-	}
-	for _, m := range models {
-		for _, e := range matrixEngines {
-			for _, ch := range matrixChips {
-				for _, roce := range []bool{false, true} {
-					for _, mode := range matrixModes {
-						k := matrixCell{Model: m, Engine: e, Chip: ch.name, Fabric: fabricOf(ch, roce), Mode: mode}.key()
-						if !seen[k] {
-							t.Errorf("cell %s is not recorded", k)
-						}
-					}
-				}
-			}
+		if !inCatalog[c.key()] {
+			t.Errorf("cell %s is not a cell of a catalog model, engine, chip, fabric and mode", c.key())
 		}
-	}
-	for _, c := range cells {
 		switch c.Outcome {
 		case "runs":
-			if c.Methods == "" || c.Class != "" || c.Issue != "" {
-				t.Errorf("%s: a cell that runs states its methods and no refusal", c.key())
+			if c.isDefault() {
+				t.Errorf("%s: a cell that runs at the default sizes is not listed; regenerate with -update-matrix", c.key())
+			}
+			if c.Class != "" || c.Issue != "" || c.Detail != "" {
+				t.Errorf("%s: a cell that runs states no refusal", c.key())
 			}
 		case "refused":
 			cls, issue, ok := classify(c.Detail)
@@ -860,8 +986,100 @@ func TestClusterMatrix_RecordsEveryCellOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(doc) != renderMatrixMD(cells) {
+	if string(doc) != renderMatrixMD(rows) {
 		t.Error("docs/support-matrix.md is not what the recorded cells render; regenerate with -update-matrix")
+	}
+}
+
+// The committed matrix leaves out exactly the cells that run at the default sizes, and reading it
+// back yields every cell that was written.
+func TestClusterMatrix_LeavesOutOnlyDefaultCells(t *testing.T) {
+	agg := matrixDefaultCell("m", "vllm", "h200", "agg", false)
+	nvlPD := matrixDefaultCell("m", "vllm", "gb200-nvl72", "pd", true)
+	if agg.TP != 1 || agg.BlockSize != 16 || nvlPD.TP != 4 || nvlPD.BlockSize != 16 {
+		t.Fatalf("default sizes: agg h200 tp %d block %d, pd gb200-nvl72 tp %d block %d", agg.TP, agg.BlockSize, nvlPD.TP, nvlPD.BlockSize)
+	}
+	if sg := matrixDefaultCell("m", "sglang", "h200", "agg", false); sg.BlockSize != 0 {
+		t.Errorf("an SGLang cell's default block size is %d, want 0 (SGLang states none)", sg.BlockSize)
+	}
+	wider := agg
+	wider.TP = 2
+	refused := agg
+	refused.Outcome, refused.Class, refused.Detail = "refused", "capacity", "does not fit 80 GiB devices"
+	for _, tc := range []struct {
+		name string
+		cell matrixCell
+		want bool
+	}{
+		{"runs at the default sizes", agg, true},
+		{"runs at the NVL72 P/D default", nvlPD, true},
+		{"runs at a wider tensor-parallel size", wider, false},
+		{"refused at the default sizes", refused, false},
+	} {
+		if got := tc.cell.isDefault(); got != tc.want {
+			t.Errorf("%s: isDefault %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "m.tsv")
+	if err := writeMatrixTSV(path, []matrixCell{agg, nvlPD, wider}, false); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Split(strings.TrimRight(string(body), "\n"), "\n"); len(lines) != 2 || !strings.HasPrefix(lines[1], "m\tvllm\th200\tib-400g\tagg\t2\t16\truns") {
+		t.Errorf("the committed matrix of a default, an NVL72 P/D default and a wider cell is %q, want only the wider cell", lines)
+	}
+}
+
+// M5: a search of every cell finds what the matrix records, and the full matrix it renders into
+// BLIS_MATRIX_RENDER holds every cell with the methods of its prices (the nightly's artifact).
+func TestClusterMatrix_SearchRendersTheFullMatrix(t *testing.T) {
+	dir := os.Getenv("BLIS_MATRIX_RENDER")
+	if dir == "" {
+		t.Skip("searches every cell and renders the full support matrix into BLIS_MATRIX_RENDER")
+	}
+	want := map[string]matrixCell{}
+	for _, c := range readMatrixTSV(t) {
+		want[c.key()] = c
+	}
+	r := newMatrixRunner(t)
+	cells := r.searchAll(t, matrixCatalogModels(t))
+	r.parity.report(t, "cluster matrix search")
+	shown := func(c matrixCell) string {
+		s := fmt.Sprintf("%s at tp %d, block %d", c.Outcome, c.TP, c.BlockSize)
+		if c.Class != "" {
+			s += fmt.Sprintf(" (%s %s)", c.Class, c.Issue)
+		}
+		return s
+	}
+	byKey := map[string]matrixCell{}
+	for _, c := range cells {
+		byKey[c.key()] = c
+		w := want[c.key()]
+		if c.Outcome != w.Outcome || c.Class != w.Class || c.Issue != w.Issue || c.TP != w.TP || c.BlockSize != w.BlockSize {
+			t.Errorf("%s: the search finds it %s, the matrix records %s; regenerate with -update-matrix", c.key(), shown(c), shown(w))
+		}
+	}
+	for _, c := range cells {
+		if !c.isRoCE() {
+			continue
+		}
+		twin := c
+		twin.Fabric = strings.Replace(c.Fabric, "roce-", "ib-", 1)
+		if ib, ok := byKey[twin.key()]; ok && (ib.Outcome == "runs") != (c.Outcome == "runs") {
+			t.Errorf("%s: over RoCE it %s, over InfiniBand it %s", c.key(), c.Outcome, ib.Outcome)
+		}
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeMatrixTSV(filepath.Join(dir, "support-matrix.tsv"), cells, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "support-matrix.md"), []byte(renderFullMatrixMD(cells)), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 

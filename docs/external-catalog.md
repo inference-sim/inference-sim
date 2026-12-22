@@ -54,8 +54,8 @@ Coefficients work the same way: `--registry-overlay <dir>` adds coefficient sets
      SGLang supports far fewer architectures than vLLM today.
 
    The quickest check: if a model already in the catalog has the same architecture (the first
-   entry of `architectures` in `config.json`) and runs on your engine in `docs/support-matrix.md`,
-   your model can be catalog-only.
+   entry of `architectures` in `config.json`) and runs on your engine (no row of
+   `docs/support-matrix.tsv` refuses it there), your model can be catalog-only.
 
    ```bash
    grep -h 'architecture:' substrate/catalog/models/*/graph.yaml | sort -u
@@ -202,7 +202,7 @@ model ran on both vLLM and SGLang.
 
 **1. Check the architecture is supported.** Open the model's `config.json` on Hugging Face and
 read `architectures`. Here it is `Qwen2ForCausalLM`, which the catalog already has
-(`qwen2.5-7b-instruct`) and which runs on both engines in `docs/support-matrix.md`. On vLLM it is
+(`qwen2.5-7b-instruct`) and which runs on both engines (`docs/support-matrix.tsv` refuses none of its cells). On vLLM it is
 a Transformers-fallback architecture, so its vLLM numbers are approximate (Limitation 1). If
 yours is not in the catalog at all, see
 [When the architecture is not supported](#when-the-architecture-is-not-supported).
