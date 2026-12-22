@@ -345,8 +345,9 @@ catalog gains the <model> entry; no metric, request or breakdown field changes.`
 explanation elsewhere in the message doesn't satisfy the check — it only recognizes that literal
 prefix. Same discipline as the oracle goldens in Phase 5. **Done when:** `derive_graph.py`
 succeeds, whatever else the precedent commits revealed is also done, and
-`docs/support-matrix.md` (regenerated via `go test ./cmd -run ClusterMatrix -update-matrix`)
-reflects it.
+`docs/support-matrix.tsv` (regenerated via `go test ./cmd -run ClusterMatrix -update-matrix`)
+reflects it: the model's rows are its refusals and the cells it runs above the default sizes, and
+no row means every cell runs at tensor-parallel size 1 and the smallest block size.
 
 **Regenerate and gate in one run.** After the catalog entry is in place, run
 `scripts/onboard-regen.sh`: it regenerates the embedded snapshot, the attention-backend domain, the
@@ -532,7 +533,7 @@ the end.
 
 - Assuming a catalog entry (`config.json`/`graph.yaml`/`model.yaml`) is the whole job without
   checking real precedent commits first, or declaring done without checking
-  `docs/support-matrix.md` afterward.
+  the model's rows in `docs/support-matrix.tsv` afterward.
 - Going straight to a raw upstream `registry.py` fetch (or worse, a full repo clone) before
   checking `engines/vllm/surface.json`/`engines/vllm/tools/surface/status.json` — BLIS has usually already
   answered native-vs-fallback for any architecture already touched by the catalog.

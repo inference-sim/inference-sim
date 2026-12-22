@@ -73,7 +73,10 @@ registry validators, the cost model's mutation check, and the engines' oracle jo
 engine's decisions compared with the upstream project's own classes, GPU mocked) are jobs of the
 same workflow; each engine's README gives its commands. `docs/support-matrix.md` is generated:
 `go test ./cmd -run ClusterMatrix -update-matrix` rewrites it and `docs/support-matrix.tsv` by
-running every cell; never edit either by hand.
+running every cell; never edit either by hand. The TSV lists only the cells that differ from the
+default (every refusal, and every cell that runs above tensor-parallel size 1 or the smallest block
+size); the full matrix with its counts is the `support-matrix` artifact of the `contracts-nightly`
+workflow.
 
 ## Engines
 
@@ -89,8 +92,8 @@ pool's `engine:` block states SGLang's own `ServerArgs` field names (`mem_fracti
 `chunked_prefill_size`, ...) and a name that is not one is refused naming it; `blis fields` prints each
 engine's field list. Two SGLang scenarios run in CI, `testdata/kernel/sglang/glm-5-h200-fp8-sglang-tp8.yaml`
 and `deepseek-r1-h200-fp8-sglang-tp8.yaml`. A feature an engine does not model is refused, naming the
-issue that holds it; [docs/support-matrix.md](./docs/support-matrix.md) lists every model, chip and
-serving mode that runs or is refused, and [docs/deferred.md](./docs/deferred.md) lists what M3.2
+issue that holds it; [docs/support-matrix.md](./docs/support-matrix.md) says which models, chips and
+serving modes run and why the others are refused, and [docs/deferred.md](./docs/deferred.md) lists what M3.2
 leaves out on purpose.
 
 The host adopts an SGLang run from the SGLang engine itself: the scenario's model, hardware, parallel widths
