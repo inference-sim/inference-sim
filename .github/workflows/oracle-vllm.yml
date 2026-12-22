@@ -68,6 +68,14 @@ jobs:
           rm -rf "$catalog"; cp -R "$GITHUB_WORKSPACE/substrate/catalog/models" "$catalog"
           find "$catalog" -name config.json.gz -exec gunzip {} +
           BLIS_ORACLE_CATALOG="$catalog" python -I oracle/blocksize/oracle.py vllm-engine-source check core/vllm/blocksize_table.json.gz oracle/blocksize/TABLE.tsv.gz
+      # The table's rows are keyed by attention shape, which the engine derives from each model's graph
+      # (core/vllm BlockSizeShapeOf) and the oracle from its config.json by its architecture's rule; the two
+      # must agree for every catalog model the oracle runs, so a model added to the catalog reads the row
+      # its shape names.
+      - name: the engine's block-size shapes are the oracle's
+        run: |
+          (cd "$GITHUB_WORKSPACE" && BLIS_BLOCKSIZE_SHAPES="$RUNNER_TEMP/blocksize_shapes.json" go test ./engines/vllm/core/kernelmodel -run '^TestBlockSizeShapesOfTheCatalog$' -count=1)
+          BLIS_ORACLE_CATALOG="$RUNNER_TEMP/catalog-models" python -I oracle/blocksize/oracle.py vllm-engine-source check-shapes "$RUNNER_TEMP/blocksize_shapes.json"
       # A stated attention backend is checked against each layer by vLLM's own selection
       # (core/lowering attention_backend.go): the oracle runs get_attn_backend_cls on this CPU for every
       # layer shape of the catalog (oracle/attnbackend/domain.json), and the committed table must equal

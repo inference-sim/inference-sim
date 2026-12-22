@@ -1,5 +1,5 @@
 # Original to blis-vllm.
-"""Tests for the block-size oracle's config.json source (modelconfig.py), with no network: the
+"""Tests for the block-size oracle's config.json source (modelconfig.py) and its shape keys (oracle.py), with no network: the
 fetcher is injected. Usage: python3 -I oracle/blocksize/test_modelconfig.py (stdlib only)."""
 import hashlib
 import json
@@ -324,6 +324,68 @@ class ParseDraftersTest(unittest.TestCase):
         for text in ("drafters:\n  - a\n", "drafters: [a]\ndrafters: [b]\n", "drafters: [A]\n"):
             with self.assertRaises(mc.ConfigError, msg=text):
                 mc.parse_drafters(text, "m")
+
+
+
+class ShapesTest(unittest.TestCase):
+    """The oracle's catalog-derived model list and shape keys (oracle.py models, model_shape)."""
+
+    LLAMA = {"architectures": ["LlamaForCausalLM"], "hidden_size": 8192, "num_attention_heads": 64,
+             "num_key_value_heads": 8, "num_hidden_layers": 4}
+
+    def setUp(self):
+        import oracle
+        self.oracle = oracle
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.old, oracle.CATALOG, oracle._DERIVED = oracle.CATALOG, self.tmp.name, None
+        self.addCleanup(self.restore)
+
+    def restore(self):
+        self.oracle.CATALOG, self.oracle._DERIVED = self.old, None
+
+    def model(self, name, arch, config):
+        d = os.path.join(self.tmp.name, name)
+        os.makedirs(d)
+        with open(os.path.join(d, "graph.yaml"), "w") as f:
+            f.write(f"kind: ModelGraph\nname: {name}\nglobal:\n  hidden_size: 1\n  architecture: {arch}\n")
+        with open(os.path.join(d, "config.json"), "w") as f:
+            json.dump(config, f)
+
+    def test_models_are_the_catalogs_of_an_architecture_with_a_rule(self):
+        self.model("llama-a", "LlamaForCausalLM", self.LLAMA)
+        self.model("some-drafter", "DFlashLagunaForCausalLM", {})
+        self.model("other", "SomeNewForCausalLM", {})
+        self.assertEqual(self.oracle.models(), ["llama-a"])
+
+    def test_two_names_of_one_config_share_a_shape(self):
+        self.model("llama-a", "LlamaForCausalLM", self.LLAMA)
+        self.model("llama-b", "LlamaForCausalLM", dict(self.LLAMA, vocab_size=1))
+        a, b = self.oracle.model_shape("llama-a"), self.oracle.model_shape("llama-b")
+        self.assertEqual(a, {"layers": [dict(head_size=128, num_heads=64, num_kv_heads=8, has_sink=False,
+                                             has_sliding_window=False, use_mla=False)]})
+        self.assertEqual(self.oracle.canonical(a), self.oracle.canonical(b))
+
+    def test_a_latent_shape_keys_on_the_fields_its_backends_read(self):
+        c = {"architectures": ["DeepseekV3ForCausalLM"], "num_attention_heads": 128, "kv_lora_rank": 512,
+             "qk_rope_head_dim": 64, "qk_nope_head_dim": 128, "v_head_dim": 128, "num_hidden_layers": 2}
+        self.model("mla", "DeepseekV3ForCausalLM", c)
+        shape = self.oracle.model_shape("mla")
+        self.assertEqual(shape["mla"], {"kv_lora_rank": 512, "qk_nope_head_dim": 128, "qk_rope_head_dim": 64,
+                                        "v_head_dim": 128})
+        self.assertEqual(vars(self.oracle.shape_text_config(shape)), shape["mla"])
+        self.assertEqual(vars(self.oracle.shape_text_config(self.oracle.model_shape("mla") | {"mla": None})), {})
+
+    def test_refused(self):
+        self.model("mismatch", "GraniteForCausalLM", self.LLAMA)
+        self.model("softcap", "LlamaForCausalLM", dict(self.LLAMA, attn_logit_softcapping=50.0))
+        for m in ("mismatch", "softcap"):
+            with self.assertRaises(SystemExit, msg=m):
+                self.oracle.model_shape(m)
+
+    def test_a_layer_backends_model_is_keyed_by_its_architecture(self):
+        self.model("v4", "DeepseekV4ForCausalLM", {"architectures": ["DeepseekV4ForCausalLM"]})
+        self.assertEqual(self.oracle.model_shape("v4"), {"layer_backends": "DeepseekV4ForCausalLM"})
 
 
 if __name__ == "__main__":
