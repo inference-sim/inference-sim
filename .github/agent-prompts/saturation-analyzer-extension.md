@@ -1,7 +1,7 @@
 # Saturation detector
 
 The post-hoc detector (`sim/saturation`, `--detectors settle`) is the one steady-state detector
-of design [DEV-10](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s8-10). It replaced the roster of composite, threshold, backlog-drift and peak-rate
+of design [DEV-10](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s8-10). It replaced the roster of composite, threshold, backlog-drift and peak-rate
 detectors (inference-sim#1616, #1617, #1618, #1693, #1927), which disagreed on the same run.
 
 ## What it decides
