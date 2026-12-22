@@ -75,7 +75,7 @@ same workflow; each engine's README gives its commands. `docs/support-matrix.md`
 `go test ./cmd -run ClusterMatrix -update-matrix` rewrites it and `docs/support-matrix.tsv` by
 running every cell; never edit either by hand. The TSV lists only the cells that differ from the
 default (every refusal, and every cell that runs above tensor-parallel size 1 or the smallest block
-size); the full matrix with its counts is the `support-matrix` artifact of the `contracts-nightly`
+size; a P/D pool on an NVL72 tray defaults to the tray's 4 GPUs); the full matrix with its counts is the `support-matrix` artifact of the `contracts-nightly`
 workflow.
 
 ## Engines

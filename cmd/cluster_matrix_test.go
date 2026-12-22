@@ -982,6 +982,9 @@ func TestClusterMatrix_RecordsEveryCellOnce(t *testing.T) {
 			t.Errorf("%s: outcome %q", c.key(), c.Outcome)
 		}
 	}
+	if got, want := len(readMatrixTSV(t)), len(inCatalog); got != want {
+		t.Errorf("the matrix expands to %d cells, want %d (every cell of every catalog model)", got, want)
+	}
 	doc, err := os.ReadFile(matrixMD)
 	if err != nil {
 		t.Fatal(err)
@@ -991,8 +994,7 @@ func TestClusterMatrix_RecordsEveryCellOnce(t *testing.T) {
 	}
 }
 
-// The committed matrix leaves out exactly the cells that run at the default sizes, and reading it
-// back yields every cell that was written.
+// The committed matrix leaves out exactly the cells that run at the default sizes.
 func TestClusterMatrix_LeavesOutOnlyDefaultCells(t *testing.T) {
 	agg := matrixDefaultCell("m", "vllm", "h200", "agg", false)
 	nvlPD := matrixDefaultCell("m", "vllm", "gb200-nvl72", "pd", true)
@@ -1086,7 +1088,9 @@ func TestClusterMatrix_SearchRendersTheFullMatrix(t *testing.T) {
 // matrixSelected is the subset a pull request runs, to keep the test to a few minutes: on the
 // two chips that stand for the 8-GPU boards and the NVL72 racks (h200 and gb200-nvl72), every
 // InfiniBand cell and the RoCE cells of each eighth model; on the other chips, both fabrics of
-// each fourth model. BLIS_MATRIX_FULL=1 runs every recorded cell.
+// each fourth model and every model's aggregated InfiniBand cell, the cell its sizes come from, so
+// a model whose rows are missing there is caught on the pull request. BLIS_MATRIX_FULL=1 runs every
+// recorded cell.
 func matrixSelected(cells []matrixCell, models []string) []matrixCell {
 	if os.Getenv("BLIS_MATRIX_FULL") == "1" {
 		return cells
@@ -1109,6 +1113,8 @@ func matrixSelected(cells []matrixCell, models []string) []matrixCell {
 				out = append(out, c)
 			}
 		case fourth[c.Model]:
+			out = append(out, c)
+		case c.Mode == "agg" && !c.isRoCE():
 			out = append(out, c)
 		}
 	}
