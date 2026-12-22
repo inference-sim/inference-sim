@@ -982,6 +982,28 @@ func TestClusterMatrix_RecordsEveryCellOnce(t *testing.T) {
 			t.Errorf("%s: outcome %q", c.key(), c.Outcome)
 		}
 	}
+	cells := readMatrixTSV(t)
+	if got, want := len(cells), len(inCatalog); got != want {
+		t.Errorf("the matrix expands to %d cells, want %d (every cell of every catalog model)", got, want)
+	}
+	// M3 over the recorded cells: a RoCE cell has its InfiniBand twin's sizes and outcome, so a
+	// missing RoCE row is caught without simulating it.
+	byKey := map[string]matrixCell{}
+	for _, c := range cells {
+		byKey[c.key()] = c
+	}
+	for _, c := range cells {
+		if !c.isRoCE() {
+			continue
+		}
+		twin := c
+		twin.Fabric = strings.Replace(c.Fabric, "roce-", "ib-", 1)
+		ib := byKey[twin.key()]
+		if ib.Outcome != c.Outcome || ib.Class != c.Class || ib.TP != c.TP || ib.BlockSize != c.BlockSize {
+			t.Errorf("%s: recorded %s at tp %d, block %d (%s); its InfiniBand twin %s at tp %d, block %d (%s)",
+				c.key(), c.Outcome, c.TP, c.BlockSize, c.Class, ib.Outcome, ib.TP, ib.BlockSize, ib.Class)
+		}
+	}
 	doc, err := os.ReadFile(matrixMD)
 	if err != nil {
 		t.Fatal(err)
@@ -991,8 +1013,7 @@ func TestClusterMatrix_RecordsEveryCellOnce(t *testing.T) {
 	}
 }
 
-// The committed matrix leaves out exactly the cells that run at the default sizes, and reading it
-// back yields every cell that was written.
+// The committed matrix leaves out exactly the cells that run at the default sizes.
 func TestClusterMatrix_LeavesOutOnlyDefaultCells(t *testing.T) {
 	agg := matrixDefaultCell("m", "vllm", "h200", "agg", false)
 	nvlPD := matrixDefaultCell("m", "vllm", "gb200-nvl72", "pd", true)
@@ -1086,7 +1107,10 @@ func TestClusterMatrix_SearchRendersTheFullMatrix(t *testing.T) {
 // matrixSelected is the subset a pull request runs, to keep the test to a few minutes: on the
 // two chips that stand for the 8-GPU boards and the NVL72 racks (h200 and gb200-nvl72), every
 // InfiniBand cell and the RoCE cells of each eighth model; on the other chips, both fabrics of
-// each fourth model. BLIS_MATRIX_FULL=1 runs every recorded cell.
+// each fourth model and every model's InfiniBand cells, so a cell whose row is missing (it is then
+// expected to run at the default sizes) is caught on the pull request. A missing RoCE row is
+// caught without a run: TestClusterMatrix_RecordsEveryCellOnce holds each RoCE cell to its
+// InfiniBand twin. BLIS_MATRIX_FULL=1 runs every recorded cell.
 func matrixSelected(cells []matrixCell, models []string) []matrixCell {
 	if os.Getenv("BLIS_MATRIX_FULL") == "1" {
 		return cells
@@ -1109,6 +1133,8 @@ func matrixSelected(cells []matrixCell, models []string) []matrixCell {
 				out = append(out, c)
 			}
 		case fourth[c.Model]:
+			out = append(out, c)
+		case !c.isRoCE():
 			out = append(out, c)
 		}
 	}

@@ -347,7 +347,8 @@ prefix. Same discipline as the oracle goldens in Phase 5. **Done when:** `derive
 succeeds, whatever else the precedent commits revealed is also done, and
 `docs/support-matrix.tsv` (regenerated via `go test ./cmd -run ClusterMatrix -update-matrix`)
 reflects it: the model's rows are its refusals and the cells it runs above the default sizes, and
-no row means every cell runs at tensor-parallel size 1 and the smallest block size.
+no row means every cell runs at tensor-parallel size 1 (4, the whole tray, for a P/D pool on an
+NVL72 tray) and the smallest block size.
 
 **Regenerate and gate in one run.** After the catalog entry is in place, run
 `scripts/onboard-regen.sh`: it regenerates the embedded snapshot, the attention-backend domain, the

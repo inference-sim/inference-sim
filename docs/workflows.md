@@ -294,7 +294,8 @@ go test ./cmd -run ClusterMatrix
 
    The first searches the model's cells and rewrites `docs/support-matrix.tsv` and
    `docs/support-matrix.md`; commit both. The TSV lists only a cell that differs from the default
-   (a refusal, or a cell that runs above tensor-parallel size 1 or the smallest block size), so a
+   (a refusal, or a cell that runs above tensor-parallel size 1 or the smallest block size; a P/D
+   pool on an NVL72 tray defaults to the tray's 4 GPUs), so a
    model that runs everywhere at the default sizes adds no row. A refusal is either a limit (the model does not fit, or
    upstream refuses it) or a defect, which cites an open issue (X28). A defect means an engine does
    not lower the architecture: fix it in the engine (SUB-15), never in the catalog.
