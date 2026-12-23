@@ -256,7 +256,7 @@ def main(argv):
             block = engine_block({"speculative_method": r["speculative_method"], "drafter": d})
             cases.append({"name": "drafter-%s-%03d" % (d, i), "model": r["target"], "drafter": d, "chip": r["chip"],
                           "layout": layout, "engine": block, "args": vllm_args(layout, block, chipfacts[r["chip"]]["gpus_per_node"])})
-    doc = {"description": __doc__.split("\n\n")[0], "seed": SEED, "choices": choices, "chips": chipfacts,
+    doc = {"description": __doc__.split("\n\n")[0], "seed": SEED, "choices": choices, "layout": LAYOUT, "chips": chipfacts,
            "models": {m: {"revision": "catalog", "config_sha256": config_sha256(catalog, m)} for m in entries},
            "drafters": drafters, "cases": cases}
     json.dump(doc, sys.stdout, sort_keys=True)

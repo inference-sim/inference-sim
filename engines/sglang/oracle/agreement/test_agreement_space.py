@@ -5,8 +5,8 @@
     is in at least one case of each kind;
   - a model's own cases depend on nothing but the model: removing a model from the catalog changes
     only the cases that ran on it (its own, and the shared rows it ranked highest for);
-  - record.py --reuse keeps a verdict only when the commit, the oracle code, the case, its chip's
-    facts and its models' configuration hashes are all unchanged.
+  - record.py --reuse keeps a verdict only when the commit, the oracle code, the locked environment, the
+    manifest, the case, its chip's facts and its models' configuration hashes are all unchanged.
 
 The choice lists are the committed cases' (the generator reads them from SGLang at the pin).
 
@@ -94,13 +94,14 @@ class Reuse(unittest.TestCase):
         self.verdicts = [{"name": "x", "accepted": True}, {"name": "y", "accepted": False, "message": "no"},
                          {"name": "z", "accepted": True}]
 
-    def committed(self, commit="c1", harness="h1", cases=None):
+    def committed(self, commit="c1", harness="h1", cases=None, env=None):
         blob = json.dumps(cases or self.cases).encode()
         cp, vp = os.path.join(self.dir, "cases.json.gz"), os.path.join(self.dir, "verdicts.json")
         with open(cp, "wb") as f:
             f.write(gzip.compress(blob))
         with open(vp, "w") as f:
-            json.dump({"provenance": {"commit": commit, "harness_sha256": harness, "cases_sha256": hashlib.sha256(blob).hexdigest()},
+            json.dump({"provenance": {"commit": commit, "harness_sha256": harness, "cases_sha256": hashlib.sha256(blob).hexdigest(),
+                                      **record.environment(), **(env or {})},
                        "verdicts": self.verdicts}, f)
         return [vp, cp]
 
@@ -115,9 +116,11 @@ class Reuse(unittest.TestCase):
     def test_unchanged_inputs_reuse_every_verdict(self):
         self.assertEqual(self.reused(self.cases), ["x", "y", "z"])
 
-    def test_another_commit_or_oracle_code_reuses_nothing(self):
+    def test_another_commit_oracle_code_lock_or_manifest_reuses_nothing(self):
         self.assertEqual(self.reused(self.cases, commit="c0"), [])
         self.assertEqual(self.reused(self.cases, harness="h0"), [])
+        self.assertEqual(self.reused(self.cases, env={"requirements_lock_sha256": "0" * 64}), [])
+        self.assertEqual(self.reused(self.cases, env={"mock_version": "gpu-mock/0+0"}), [])
 
     def test_verdicts_not_of_the_given_cases_are_not_reused(self):
         paths = self.committed()

@@ -41,7 +41,8 @@ its own class) and the memory profile (no device).
 
 A recording made with --reuse <verdicts> <cases> (a committed recording and the cases it was made over)
 copies each verdict whose inputs are unchanged: the vLLM commit, the oracle code this process loads
-(provenance harness_sha256), and the case with its chip's facts and its models' configuration hashes.
+(provenance harness_sha256), the locked environment (requirements_lock_sha256) and the manifest
+(mock_version, oracle/mocks.json), and the case with its chip's facts and its models' configuration hashes.
 It records the other cases, so its output is the one a full recording writes, byte for byte; the
 nightly engine-agreement job re-records every case and compares.
 
@@ -266,6 +267,17 @@ def harness_sha256():
     return h.hexdigest()
 
 
+def environment():
+    """The provenance design FID-2 asks of a recording beside its commit: the sha256 of the committed
+    oracle/requirements.lock (the environment CI installs and check_lock.py proves) and the version of
+    oracle/mocks.json, the manifest of every replacement."""
+    root = os.path.dirname(HERE)
+    with open(os.path.join(root, "requirements.lock"), "rb") as f:
+        lock = hashlib.sha256(f.read()).hexdigest()
+    with open(os.path.join(root, "mocks.json")) as f:
+        return {"requirements_lock_sha256": lock, "mock_version": json.load(f)["version"]}
+
+
 def reusable(paths, spec, commit, harness):
     """The verdicts of a committed recording (paths: its verdicts and its cases) that hold for spec's
     cases, by name: those recorded at this commit by this oracle code over a case whose content, chip
@@ -278,6 +290,8 @@ def reusable(paths, spec, commit, harness):
         why = "recorded at %s, not %s" % (p.get("commit"), commit)
     elif p.get("harness_sha256") != harness:
         why = "recorded by other oracle code"
+    elif any(p.get(k) != v for k, v in environment().items()):
+        why = "recorded in another locked environment or under another manifest"
     elif p.get("cases_sha256") != hashlib.sha256(cb).hexdigest():
         why = "not recorded over the cases given with them"
     if why:
@@ -348,7 +362,7 @@ def main(argv):
         verdicts.append(res)
     shutil.rmtree(_MODELS, ignore_errors=True)
     doc = {"provenance": {"engine": "vllm", "commit": commit, "cases_sha256": hashlib.sha256(blob).hexdigest(),
-                          "harness_sha256": harness, "no_configuration": missing, "replacements": REPLACEMENTS},
+                          "harness_sha256": harness, **environment(), "no_configuration": missing, "replacements": REPLACEMENTS},
            "verdicts": verdicts}
     if shard is not None:
         doc["shard"] = {"index": shard[0], "of": shard[1]}

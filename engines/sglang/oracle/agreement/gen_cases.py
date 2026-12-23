@@ -240,7 +240,7 @@ def main(argv):
             options = {"speculative_algorithm": r["speculative_algorithm"], "speculative_draft_model_path": "<models>/" + d}
             cases.append({"name": "drafter-%s-%03d" % (d, i), "model": r["target"], "drafter": d, "chip": r["chip"], "layout": layout,
                           "engine": options, "args": sglang_args(layout, options)})
-    doc = {"description": __doc__.split("\n\n")[0], "seed": SEED, "choices": choices, "chips": chipfacts,
+    doc = {"description": __doc__.split("\n\n")[0], "seed": SEED, "choices": choices, "layout": LAYOUT, "chips": chipfacts,
            "models": {m: {"revision": "catalog", "config_sha256": config_sha256(catalog, m)} for m in entries}, "drafters": drafters, "cases": cases}
     json.dump(doc, sys.stdout, indent=None, sort_keys=True)
     sys.stdout.write("\n")
