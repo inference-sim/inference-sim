@@ -318,8 +318,10 @@ released binary needs no checkout, and a path is an explicit, recorded choice.
 `sim.ModelConfig` directly are outside it.
 
 **Byte-identity (INV-6):** NS-6 changes which inputs are *required*, not any number. The data
-source is recorded in the Result and left out of what the byte gate compares ([X6](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4)); the content
-hashes are not.
+source is recorded in the Result and left out of what the byte gate compares ([X6](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4)), and so are
+the catalog's and the registry's content, overlay and combined hashes and the unread registry files,
+which describe the whole data in use. The Result still records the hashes, and the byte gate's
+`checkDataHashes` holds each to the hash of the data the run loaded.
 
 **Verification:** `cmd/ns6_catalog_test.go`: `TestNS6_NoRuntimeFetch_StaticGuard` (no fetch
 symbol and no `huggingface.co` string literal in `cmd/`'s production sources; the catalog
