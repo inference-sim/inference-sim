@@ -100,7 +100,7 @@ func sameSpace(p string, base, head Reader) (bool, error) {
 // case that moved was a gap at the base already (caseMoves), and the head's counts are its code's
 // (HeadCounts), the head's counts are the new baseline and the note says so; otherwise problem says
 // why not.
-func moves(p string) (note, problem string, err error) {
+func moves(p string, hf causeFile) (note, problem string, err error) {
 	engine := Spaces[p].Engine
 	if CaseClasses == nil {
 		return "", fmt.Sprintf("%s: causes moved over an unchanged space, and nothing compares the base's code with the head's case by case", p), nil
@@ -110,6 +110,11 @@ func moves(p string) (note, problem string, err error) {
 		return "", fmt.Sprintf("%s: causes moved over an unchanged space, and the base's and the head's code could not be compared case by case: %v", p, err), nil
 	}
 	moved, problems := caseMoves(base, head)
+	if moved == 0 && len(problems) == 0 {
+		// Counts rose and no case moved: the counts are not the code's over these cases.
+		problems = []string{"counts rose, and no case moved between the base's code and the head's"}
+	}
+	problems = append(problems, countsOf(head, hf)...)
 	if len(problems) > 0 {
 		const shown = 20
 		more := ""
@@ -126,4 +131,40 @@ func moves(p string) (note, problem string, err error) {
 		return "", fmt.Sprintf("%s: causes moved over an unchanged space, and the head's counts are not its code's: %v", p, err), nil
 	}
 	return fmt.Sprintf("%s: %d of %d cases moved between gaps over an unchanged space, and none left agreement or started what the engine refuses: the head's counts are the new baseline", p, moved, len(base)), "", nil
+}
+
+// countsOf holds the head's per-case classes to the counts its known_causes.json commits: each
+// (class, cause) key's cases, and the cases by class, as the agreement test counts them (it lists
+// no agreement, unrecorded verdict or defect under a cause). It returns one problem per count that
+// differs, so the classes compared above are the ones the committed counts were taken from.
+func countsOf(head map[string]CaseClass, hf causeFile) []string {
+	byKey, byClass := map[[2]string]int{}, map[string]int{}
+	for _, c := range head {
+		byClass[c.Class]++
+		if c.Class != agreeClass && c.Class != noVerdictClass && c.Class != defectClass {
+			byKey[[2]string{c.Class, c.Cause}]++
+		}
+	}
+	committed := map[[2]string]int{}
+	for _, c := range hf.Causes {
+		committed[[2]string{c.Class, c.Cause}] += c.Cases
+	}
+	var problems []string
+	for k, n := range byKey {
+		if committed[k] != n {
+			problems = append(problems, fmt.Sprintf("the head's code puts %d cases under [%s] %q, and known_causes.json commits %d", n, k[0], k[1], committed[k]))
+		}
+	}
+	for k, n := range committed {
+		if _, ok := byKey[k]; !ok && n != 0 {
+			problems = append(problems, fmt.Sprintf("known_causes.json commits %d cases under [%s] %q, and the head's code puts none there", n, k[0], k[1]))
+		}
+	}
+	for class, n := range hf.Classes {
+		if byClass[class] != n {
+			problems = append(problems, fmt.Sprintf("known_causes.json commits %d %s cases, and the head's code gives %d", n, class, byClass[class]))
+		}
+	}
+	sort.Strings(problems)
+	return problems
 }

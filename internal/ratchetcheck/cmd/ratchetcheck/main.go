@@ -96,15 +96,25 @@ func headCounts(engine string) error {
 	return nil
 }
 
-// agreementTestFile is the agreement test, which writes each case's class (BLIS_AGREEMENT_CLASSES).
-const agreementTestFile = "cmd/contract_engine_agreement_test.go"
+// classesTestFile writes each agreement case's class (TestEngineAgreementClasses). It only reads
+// what the agreement test computes, and holds none of its rules.
+const classesTestFile = "cmd/agreement_classes_test.go"
+
+// classesTest is go test of TestEngineAgreementClasses for one engine in dir ("" for this tree),
+// every case, writing to out.
+func classesTest(dir, engine, out string) *exec.Cmd {
+	c := exec.Command("go", "test", "-count=1", "-timeout", "0", "-run", "^TestEngineAgreementClasses$/^"+engine+"$", "./cmd")
+	c.Dir = dir
+	c.Env = append(os.Environ(), "BLIS_AGREEMENT_FULL=1", "BLIS_AGREEMENT_CLASSES="+out)
+	return c
+}
 
 // caseClasses runs the base's code and the head's over every case of engine's space and returns
-// each case's class on each side. The base runs in a worktree of the merge-base sha with the head's
-// agreement test in place of its own, so both sides are classified by the same rules and the base
-// can write its classes; a base that does not build with it gives no classes, and the move fails.
-// A side's test may fail on its committed counts: only the classes it writes are read here, and
-// HeadCounts holds the head's counts to its code.
+// each case's class on each side. Each side runs and classifies the cases with its own agreement
+// test, so a change to how cases are run or classified shows as cases that move. The base runs in
+// a worktree of the merge-base sha; a base without classesTestFile gets the head's copy, which
+// reads only what the base's own test computes, and a base that does not build with it gives no
+// classes, so the move fails.
 func caseClasses(sha, engine string) (map[string]ratchetcheck.CaseClass, map[string]ratchetcheck.CaseClass, error) {
 	dir, err := os.MkdirTemp("", "ratchetcheck-")
 	if err != nil {
@@ -117,17 +127,20 @@ func caseClasses(sha, engine string) (map[string]ratchetcheck.CaseClass, map[str
 		return nil, nil, fmt.Errorf("git worktree add %s: %w", sha, err)
 	}
 	defer func() { _ = run(exec.Command("git", "worktree", "remove", "--force", wt)) }()
-	test, err := os.ReadFile(filepath.FromSlash(agreementTestFile))
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := os.WriteFile(filepath.Join(wt, filepath.FromSlash(agreementTestFile)), test, 0o644); err != nil {
-		return nil, nil, err
+	inBase := filepath.Join(wt, filepath.FromSlash(classesTestFile))
+	if _, err := os.Stat(inBase); os.IsNotExist(err) {
+		test, err := os.ReadFile(filepath.FromSlash(classesTestFile))
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := os.WriteFile(inBase, test, 0o644); err != nil {
+			return nil, nil, err
+		}
 	}
 	side := func(name, at string) (map[string]ratchetcheck.CaseClass, error) {
 		out := filepath.Join(dir, name+".json")
 		fmt.Fprintf(os.Stderr, "ratchetcheck: %s: causes moved over an unchanged space: classifying every case with the %s's code\n", engine, name)
-		_ = run(agreementTest(at, engine, []string{"BLIS_AGREEMENT_CLASSES=" + out}))
+		_ = run(classesTest(at, engine, out))
 		b, err := os.ReadFile(out)
 		if err != nil {
 			return nil, fmt.Errorf("the %s's agreement test wrote no classes (its output is above): %w", name, err)

@@ -524,41 +524,6 @@ func sortedCopy(s []string) []string {
 // the base's counts over the base's cases when a pull request re-draws the space at the pin.
 const agreementSpaceEnv = "BLIS_AGREEMENT_SPACE"
 
-// agreementClassesEnv names a file the agreement test writes each case's class and cause to, by case
-// name, over every case (BLIS_AGREEMENT_FULL=1). internal/ratchetcheck compares the base's and the
-// head's code case by case with it.
-const agreementClassesEnv = "BLIS_AGREEMENT_CLASSES"
-
-// agreementClass is one case's class and, for a disagreement, its cause key.
-type agreementClass struct {
-	Class string `json:"class"`
-	Cause string `json:"cause,omitempty"`
-}
-
-// writeAgreementClasses writes each case's agreementClass, by case name, to path. It needs every case.
-func writeAgreementClasses(t *testing.T, path string, full bool, results []agreementOutcome, verdicts map[string]agreementVerdict) {
-	t.Helper()
-	if !full {
-		t.Fatalf("%s needs every case (BLIS_AGREEMENT_FULL=1)", agreementClassesEnv)
-	}
-	out := make(map[string]agreementClass, len(results))
-	for _, r := range results {
-		v, ok := verdicts[r.c.Name]
-		c := agreementClass{Class: classifyAgreement(v, ok, r.accepted, r.cause)}
-		if c.Class != agreeSame && c.Class != agreeNoVerdict {
-			c.Cause = causeKey("refused: " + r.cause)
-		}
-		out[r.c.Name] = c
-	}
-	b, err := json.Marshal(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, b, 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func agreementDir(engine string) string {
 	if d := os.Getenv(agreementSpaceEnv); d != "" {
 		return filepath.Join(d, engine)
@@ -768,9 +733,6 @@ func runEngineAgreement(t *testing.T, engine string) {
 			}
 			example[key] = fmt.Sprintf("%s (%s on %s, %+v, engine block %v); %s: %s", r.c.Name, r.c.Model, r.c.Chip, r.c.Layout, r.c.Engine, engine, ev)
 		}
-	}
-	if p := os.Getenv(agreementClassesEnv); p != "" {
-		writeAgreementClasses(t, p, full, results, verdicts)
 	}
 	if !*updateAgreementGaps {
 		for _, e := range agreementCountErrors(known, seen, prSeen, counts, started, example, full, other) {
