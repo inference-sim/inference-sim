@@ -338,7 +338,11 @@ func blisVerdict(blis, dir string, engine string, c agreementCase, gpn int, pari
 	if err != nil {
 		return false, "writing the scenario: " + err.Error(), nil
 	}
-	file := c.Name + ".yaml"
+	// A fixed-width name, not the case's: BLIS's refusal starts with the file's name, and
+	// refusalReason keeps its first 300 bytes, so a long case name ("options-<model>-NN") would cut
+	// the engine's own message short and the causes would no longer match.
+	sum := sha256.Sum256([]byte(c.Name))
+	file := "c" + hex.EncodeToString(sum[:])[:11] + ".yaml"
 	if err := os.WriteFile(filepath.Join(dir, file), []byte(doc), 0o644); err != nil {
 		return false, "writing the scenario: " + err.Error(), nil
 	}
