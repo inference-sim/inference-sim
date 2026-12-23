@@ -142,7 +142,9 @@ func TestOracleRegenWorkflow_WritesWhatTheChecksCheck(t *testing.T) {
 		}
 	}
 	w := parseWorkflow(t, regen)
-	oracle := regexp.MustCompile(`python -I (oracle/\S+\.py) (\S+)`)
+	// record.py --reuse writes what a full recording writes (the check job records in full and compares),
+	// so its two paths are skipped and the command is held to the check job's.
+	oracle := regexp.MustCompile(`python -I (oracle/\S+\.py)(?: --reuse \S+ \S+)? (\S+)`)
 	stored := regexp.MustCompile(`oracle_regen_store\.py" "\S+" (\S+) `)
 	n := 0
 	engines := map[string]bool{}

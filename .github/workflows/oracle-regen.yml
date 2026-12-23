@@ -216,8 +216,7 @@ jobs:
           cp oracle/agreement/verdicts.json.gz "$RUNNER_TEMP/committed-verdicts.json.gz"
           python -I oracle/agreement/gen_cases.py ${{ matrix.source }} ../../substrate/catalog > "$RUNNER_TEMP/cases.json"
           python3 -I "$GITHUB_WORKSPACE/scripts/oracle_regen_store.py" "$RUNNER_TEMP/cases.json" oracle/agreement/cases.json.gz "$RUNNER_TEMP/changed"
-          python -I oracle/agreement/record.py --reuse "$RUNNER_TEMP/committed-verdicts.json.gz" "$RUNNER_TEMP/committed-cases.json.gz" \
-            ${{ matrix.source }} "$RUNNER_TEMP/cases.json" ../../substrate/catalog "$RUNNER_TEMP/fetched" > "$RUNNER_TEMP/verdicts.json"
+          python -I oracle/agreement/record.py --reuse "$RUNNER_TEMP/committed-verdicts.json.gz" "$RUNNER_TEMP/committed-cases.json.gz" ${{ matrix.source }} "$RUNNER_TEMP/cases.json" ../../substrate/catalog "$RUNNER_TEMP/fetched" > "$RUNNER_TEMP/verdicts.json"
           python3 -I "$GITHUB_WORKSPACE/scripts/oracle_regen_store.py" "$RUNNER_TEMP/verdicts.json" oracle/agreement/verdicts.json.gz "$RUNNER_TEMP/changed"
       - name: summary
         if: env.WANTED == 'true'
