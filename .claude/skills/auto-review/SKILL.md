@@ -164,10 +164,10 @@ Apply the ones the diff touches. The linked documents are the source; read them,
 - **The design's rules**, at the version linked at the top of `AGENTS.md`: every ID a changed file, the PR or its issue names, and the rules of the families whose scope the change touches (DEV, D, X, VAL, VLM, FID and the rest). The invariant registry (`substrate/contracts/invariants/*.yaml`) records each rule's scope, checks and status, not its text.
 - **Accuracy claims and evaluation:**
   - the same quantity is compared on the same points;
-  - the gates were declared before the data ([X13](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)), and no data point both fits and judges ([X8](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4));
-  - the held-out evidence comes from a script, and held-out data is reached only through the gated jobs ([D7](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s10-4));
-  - a change that is both verification and validation is split, and each is judged as such ([DEV-12](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s8-10));
-  - a fidelity fix is never rejected for exposing an error elsewhere ([X13](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc), [VAL-11](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s9-4));
+  - the gates were declared before the data ([X13](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4-proc)), and no data point both fits and judges ([X8](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4));
+  - the held-out evidence comes from a script, and held-out data is reached only through the gated jobs ([D7](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s10-4));
+  - a change that is both verification and validation is split, and each is judged as such ([DEV-12](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s8-10));
+  - a fidelity fix is never rejected for exposing an error elsewhere ([X13](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4-proc), [VAL-11](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s9-4));
   - ground truth was measured on the exact version being judged; other versions only report;
   - the PR says how like-for-like the comparison is.
 - **Domain perspectives** (`.github/agent-prompts/perspectives.md`, Code Review): DES event ordering and the clock, vLLM/SGLang behaviour, distributed routing and admission, performance at scale.

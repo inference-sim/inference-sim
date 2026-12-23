@@ -3,9 +3,13 @@
 // run through a blis binary built from this checkout, at GOMAXPROCS 1 and 4, and its standard
 // output is compared byte for byte with testdata/bytegate/golden/<case>.json.
 //
-// The comparison leaves out only the Result's top-level runtime member, the one part of the
-// document that depends on the host and the wall clock (contracts/spec/result). It is cut
-// out at its exact byte offsets; every other byte is compared as written.
+// The comparison leaves out the Result's top-level runtime member, the one part of the document
+// that depends on the host and the wall clock (contracts/spec/result), cut out at its exact byte
+// offsets. It also masks the members that describe the whole data in use rather than what the run
+// read (X6, dataMembers): the catalog's and registry's content, overlay and combined hashes, and
+// the registry files no reader loaded, so adding an entry a case never reads moves no golden file.
+// checkDataHashes holds the masked hashes to the data the run loaded. Every other byte is compared
+// as written.
 //
 // A change that moves a golden file is not a refactor. Regenerate with
 //
@@ -36,6 +40,7 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/internal/substratedata"
+	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from this checkout's output")
@@ -63,6 +68,112 @@ func TestMain(m *testing.M) {
 
 // excluded are the top-level Result members the gate leaves out (X6).
 var excluded = map[string]bool{"runtime": true}
+
+// dataMembers are the nested Result members the gate masks beside runtime (X6): they describe the
+// whole catalog and registry in use (design section 3.3), not what the run read. checkDataHashes
+// checks the hashes apart from the golden files.
+var dataMembers = []string{
+	"data.catalog.hash", "data.catalog.overlays", "data.catalog.combined_hash",
+	"data.registry.hash", "data.registry.overlays", "data.registry.combined_hash",
+	"selected_entries.unread_files",
+}
+
+// dataMask replaces each value of dataMembers in a golden file. A list value becomes a list
+// holding only dataMask, so a golden file still decodes as a Result (internal/val8 reads them).
+const dataMask = `"left out by the byte gate (X6)"`
+
+// maskMembers returns doc, a JSON object, with the value of each member at one of paths (dotted,
+// from the top level) replaced by dataMask (or [dataMask] for a list), and the values it replaced by path. A path whose
+// member is absent is skipped. Every other byte is kept as written.
+func maskMembers(doc []byte, paths []string) ([]byte, map[string]string, error) {
+	want, inner := map[string]bool{}, map[string]bool{}
+	for _, p := range paths {
+		want[p] = true
+		parts := strings.Split(p, ".")
+		for i := 1; i < len(parts); i++ {
+			inner[strings.Join(parts[:i], ".")] = true
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(doc))
+	type span struct {
+		from, to int64
+		list     bool
+	}
+	var cuts []span
+	values := map[string]string{}
+	var object func(prefix string) error
+	object = func(prefix string) error {
+		if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+			return fmt.Errorf("%q is not a JSON object", prefix)
+		}
+		for dec.More() {
+			tok, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			path, _ := tok.(string)
+			if prefix != "" {
+				path = prefix + "." + path
+			}
+			if inner[path] {
+				if err := object(path); err != nil {
+					return err
+				}
+				continue
+			}
+			start := dec.InputOffset()
+			var v json.RawMessage
+			if err := dec.Decode(&v); err != nil {
+				return err
+			}
+			if want[path] {
+				// InputOffset after the key is just past it; the value starts after the colon.
+				from := start + int64(bytes.Index(doc[start:], v))
+				cuts = append(cuts, span{from, from + int64(len(v)), bytes.HasPrefix(v, []byte("["))})
+				values[path] = string(v)
+			}
+		}
+		_, err := dec.Token()
+		return err
+	}
+	if err := object(""); err != nil {
+		return nil, nil, err
+	}
+	if dec.More() {
+		return nil, nil, fmt.Errorf("standard output holds more than one JSON value")
+	}
+	out := make([]byte, 0, len(doc))
+	at := int64(0)
+	for _, c := range cuts {
+		out = append(out, doc[at:c.from]...)
+		if c.list {
+			out = append(out, "["+dataMask+"]"...)
+		} else {
+			out = append(out, dataMask...)
+		}
+		at = c.to
+	}
+	return append(out, doc[at:]...), values, nil
+}
+
+// checkDataHashes holds the hashes a case's Result records to the data the run loaded (X6): the
+// golden files mask them, so this is their check.
+func checkDataHashes(t *testing.T, values map[string]string, data *load.Data) {
+	t.Helper()
+	for path, want := range map[string]string{
+		"data.catalog.hash": data.Catalog.Hash, "data.catalog.combined_hash": data.Catalog.CombinedHash,
+		"data.registry.hash": data.Registry.Hash, "data.registry.combined_hash": data.Registry.CombinedHash,
+	} {
+		if got := values[path]; got != strconv.Quote(want) {
+			t.Errorf("the Result records %s %s; the data the run loaded hashes to %q (design section 3.3)", path, got, want)
+		}
+	}
+	for _, path := range []string{"data.catalog.overlays", "data.registry.overlays"} {
+		if got, ok := values[path]; ok {
+			t.Errorf("the Result records %s %s; the gate runs with no overlay", path, got)
+		}
+	}
+}
 
 // minCases is the fewest cases the gate accepts, so a truncated cases file cannot pass by
 // running nothing (X22).
@@ -212,6 +323,10 @@ func TestByteGate(t *testing.T) {
 		t.Fatalf("cases.txt holds %d cases; the gate needs at least %d", len(cases), minCases)
 	}
 	catalog, registry := substratedata.MustCatalog(), substratedata.MustRegistry()
+	data, err := load.Open(load.Options{Catalog: catalog, Registry: registry})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	bin := buildBlis(t, root)
 
@@ -248,6 +363,11 @@ func TestByteGate(t *testing.T) {
 				if err != nil {
 					t.Fatalf("GOMAXPROCS=%s: %v", procs, err)
 				}
+				got, values, err := maskMembers(got, dataMembers)
+				if err != nil {
+					t.Fatalf("GOMAXPROCS=%s: %v", procs, err)
+				}
+				checkDataHashes(t, values, data)
 				if first == nil {
 					first = got
 				} else if !bytes.Equal(first, got) {
@@ -603,4 +723,23 @@ func tail(s string) string {
 		lines = lines[len(lines)-5:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+func TestMaskMembersMasksOnlyThosePaths(t *testing.T) {
+	in := []byte("{\n  \"data\": {\n    \"catalog\": {\n      \"source\": \"path\",\n      \"hash\": \"aa\",\n      \"combined_hash\": \"aa\"\n    },\n    \"build\": \"x\"\n  },\n  \"hash\": \"top\",\n  \"selected_entries\": {\n    \"unread_files\": [\n      \"a.yaml\"\n    ]\n  }\n}\n")
+	got, values, err := maskMembers(in, dataMembers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "{\n  \"data\": {\n    \"catalog\": {\n      \"source\": \"path\",\n      \"hash\": " + dataMask + ",\n      \"combined_hash\": " + dataMask +
+		"\n    },\n    \"build\": \"x\"\n  },\n  \"hash\": \"top\",\n  \"selected_entries\": {\n    \"unread_files\": [" + dataMask + "]\n  }\n}\n"
+	if string(got) != want {
+		t.Errorf("got %s\nwant %s", got, want)
+	}
+	if values["data.catalog.hash"] != `"aa"` || values["selected_entries.unread_files"] != "[\n      \"a.yaml\"\n    ]" || len(values) != 3 {
+		t.Errorf("values %q", values)
+	}
+	if _, _, err := maskMembers([]byte(`{"data": 1}`), dataMembers); err == nil {
+		t.Error("a member on a masked path that is not an object must be refused")
+	}
 }

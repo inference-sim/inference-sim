@@ -42,6 +42,7 @@ var Families = []Family{
 	{File: "rtr.yaml", Prefix: "RTR-"},
 	{File: "sim.yaml", Prefix: "SIM-"},
 	{File: "cfg.yaml", Prefix: "CFG-"},
+	{File: "plg.yaml", Prefix: "PLG-"},
 	{File: "fid.yaml", Prefix: "FID-"},
 	{File: "dev.yaml", Prefix: "DEV-"},
 	{File: "val.yaml", Prefix: "VAL-"},

@@ -153,6 +153,8 @@ jobs:
           python3 -I "$GITHUB_WORKSPACE/scripts/oracle_regen_store.py" "$RUNNER_TEMP/blocksize_table.json" core/vllm/blocksize_table.json.gz "$RUNNER_TEMP/changed"
           python3 -I "$GITHUB_WORKSPACE/scripts/oracle_regen_store.py" "$RUNNER_TEMP/TABLE.tsv" oracle/blocksize/TABLE.tsv.gz "$RUNNER_TEMP/changed"
           BLIS_ORACLE_CATALOG="$RUNNER_TEMP/catalog-models" python -I oracle/blocksize/oracle.py vllm-engine-source check core/vllm/blocksize_table.json.gz oracle/blocksize/TABLE.tsv.gz
+          (cd "$GITHUB_WORKSPACE" && BLIS_BLOCKSIZE_SHAPES="$RUNNER_TEMP/blocksize_shapes.json" go test ./engines/vllm/core/kernelmodel -run '^TestBlockSizeShapesOfTheCatalog$' -count=1)
+          BLIS_ORACLE_CATALOG="$RUNNER_TEMP/catalog-models" python -I oracle/blocksize/oracle.py vllm-engine-source check-shapes "$RUNNER_TEMP/blocksize_shapes.json"
           # No check job runs the oracle over this checkout; the Go tests that read both tables hold it.
           BLIS_ORACLE_CATALOG="$RUNNER_TEMP/catalog-models" python -I oracle/blocksize/oracle.py vllm-recorded-source json > "$RUNNER_TEMP/blocksize_table_recorded.json"
           python3 -I "$GITHUB_WORKSPACE/scripts/oracle_regen_store.py" "$RUNNER_TEMP/blocksize_table_recorded.json" core/vllm/blocksize_table_recorded.json.gz "$RUNNER_TEMP/changed"
