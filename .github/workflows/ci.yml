@@ -1425,7 +1425,7 @@ jobs:
     uses: inference-sim/blis-design/.github/workflows/x31.yml@896fb0daf39f8be1d7eb358dbd5ed1b081696097
     with:
       version-file: design.lock
-      design-ref: 02cd62677e4392a7ca496052fbed7962e8e1bcc7
+      design-ref: 896fb0daf39f8be1d7eb358dbd5ed1b081696097
 
   # The checks of the substrate/ directory that no Go test of the simulator runs (the substrate's own
   # Go tests run in the jobs above, which a substrate/ change always turns on). Ported from the
