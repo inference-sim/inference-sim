@@ -237,7 +237,7 @@ pools:
 	variant("collector-window", strings.Replace(string(base), "kind: Deployment\n",
 		"kind: Deployment\ncontrol_loops:\n  autoscaler:\n    interval_us: 1000000\n    collector_window_size: -1\n", 1))
 	variant("unknown-router-plugin", string(base)+"\nrouter:\n  endpoint_picker_config: router/bad.yaml\n")
-	b60Doc, err := os.ReadFile("../examplescenarios/qwen2.5-7b-b60-vllm-tp1.yaml")
+	b60Doc, err := os.ReadFile("../examplescenarios/qwen3-8b-b60-vllm-tp2.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,11 +252,11 @@ pools:
 		"max_model_len: 9216", "max_model_len: 12288",
 	).Replace(string(b60Doc))
 	variant("b60-explicit-low-util", extendedB60+"      gpu_memory_utilization: 0.15\n")
-	variant("b60-insufficient-kv", strings.Replace(extendedB60, "kv_cache_memory_bytes: 2146959360", "kv_cache_memory_bytes: 67108864", 1))
-	autoB60 := strings.Replace(string(b60Doc), "      kv_cache_memory_bytes: 2146959360\n", "", 1)
+	variant("b60-insufficient-kv", strings.Replace(extendedB60, "kv_cache_memory_bytes: 13037469696", "kv_cache_memory_bytes: 67108864", 1))
+	autoB60 := strings.Replace(string(b60Doc), "      kv_cache_memory_bytes: 13037469696\n", "", 1)
 	for _, tp := range []int{1, 2, 4} {
-		config := strings.NewReplacer("gpus_per_node: 1", fmt.Sprintf("gpus_per_node: %d", tp),
-			"tp: 1,", fmt.Sprintf("tp: %d,", tp)).Replace(autoB60)
+		config := strings.NewReplacer("gpus_per_node: 2", fmt.Sprintf("gpus_per_node: %d", tp),
+			"tp: 2,", fmt.Sprintf("tp: %d,", tp)).Replace(autoB60)
 		if tp == 4 {
 			config = strings.Replace(config, "max_num_batched_tokens: 2048", "max_num_batched_tokens: 8192", 1)
 		}
@@ -265,7 +265,7 @@ pools:
 	variant("b60-auto-insufficient", autoB60+"      gpu_memory_utilization: 0.15\n")
 	variant("b60-auto-extensible", autoB60+"      enable_extensible_kv_cache: true\n")
 	variant("b60-explicit-zero", autoB60+"      kv_cache_memory_bytes: 0\n")
-	variant("b60-pd", strings.Replace(header, "gpus_per_node: 1", "gpus_per_node: 2\n  fabric: ib-800g", 1)+
+	variant("b60-pd", strings.Replace(header, "gpus_per_node: 2", "gpus_per_node: 2\n  fabric: ib-800g", 1)+
 		"\npd_transfer: {connector: NixlConnector}\npools:\n"+
 		strings.Replace(pool, "role: colocated", "role: prefill\n    gpu_placements: [{node: 0, gpu: 0}]", 1)+
 		strings.Replace(pool, "role: colocated", "role: decode\n    gpu_placements: [{node: 0, gpu: 1}]", 1))
@@ -364,8 +364,8 @@ schedulingProfiles:
 			switch tc.name {
 			case "B60 extended settings with explicit KV overriding low utilization":
 				pm := memoryOf(t, out.String())["colocated"]
-				if pm.PerGPU.KVPool != 2146959360 {
-					t.Fatalf("explicit KV pool = %d, want exactly 2146959360 bytes", pm.PerGPU.KVPool)
+				if pm.PerGPU.KVPool != 13037469696 {
+					t.Fatalf("explicit KV pool = %d, want exactly 13037469696 bytes", pm.PerGPU.KVPool)
 				}
 			case "B60 estimated TP1":
 				pm := memoryOf(t, out.String())["colocated"]

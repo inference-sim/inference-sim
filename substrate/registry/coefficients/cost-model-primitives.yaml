@@ -2157,7 +2157,7 @@ coefficients:
       rationale: >
         1.31 TB/s over the residual-stream bytes W for the mHC post, 0.39 of this part's 3.35 TB/s datasheet bandwidth. Fitted on each hidden size alone it is 4096: 1.31 TB/s (floor 2.9 us), 7168: 1.31 TB/s (floor 3.9 us) -- the bytes form carries the hidden size. See mhc_floor_post for the errors and the form.
 
-  # --- b60: Intel Arc Pro B60 (XPU, dense BF16, Step 4 calibrated) ---
+  # --- b60: Intel Arc Pro B60 (XPU, dense BF16) ---
   - gemm_eps_max_bf16:
       value: 0.95
       units: dimensionless
@@ -2165,9 +2165,10 @@ coefficients:
       fitted: false
       scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
       sources:
-        - {kind: model, cite: "Intel Arc Pro B60 dense BF16 GEMM local-overlap calibration (Llama-3.1-8B TP1, Qwen2.5-7B TP1, Qwen3-32B TP4, 90 OSL=1024 serving windows)", role: primary}
+        - {kind: model, cite: "Native vLLM 0.33.0 XPU B60 rotating-weight F.linear measurements (76 compute-bound points filtered from 441)", role: primary}
+        - {kind: model, cite: "Native vLLM 0.33.0 XPU B60 profiling (12 OSL=8 runs / 24 rank traces) and 90 fixed-workload (OSL=1024) serving windows across Llama-3.1-8B TP1, Qwen2.5-7B TP1, and Qwen3-32B TP4", role: supporting}
       rationale: >
-        Step 4 joint calibration of BF16 peak compute utilization on Intel Arc Pro B60 under native GEMM local-overlap pricing (Max Mean APE 3.45% across 90 OSL=1024 serving windows).
+        Peak BF16 compute utilization on Intel Arc Pro B60, initialized from 76 compute-bound rotating-weight F.linear points (vLLM 0.33.0 XPU) and manually adjusted under native GEMM local-overlap pricing on 12 profiling runs (24 rank traces, OSL=8) and 90 fixed-workload (OSL=1024) serving windows (Max Mean APE 3.45% across the 90 OSL=1024 windows).
   - gemm_m_half_bf16:
       value: 30.418798179251468
       units: tokens
@@ -2175,9 +2176,9 @@ coefficients:
       fitted: false
       scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
       sources:
-        - {kind: model, cite: "Intel Arc Pro B60 dense BF16 GEMM calibration", role: primary}
+        - {kind: model, cite: "Native vLLM 0.33.0 XPU B60 rotating-weight F.linear measurements (76 compute-bound points filtered from 441)", role: primary}
       rationale: >
-        Half-saturation M token count for dense BF16 GEMM on Intel Arc Pro B60.
+        Half-saturation M token count for dense BF16 GEMM on Intel Arc Pro B60, fitted on 76 compute-bound points (filtered from 441 rotating-weight F.linear measurements on native vLLM 0.33.0 XPU).
   - gemm_k_half_bf16:
       value: 94.63081653349896
       units: tokens
@@ -2185,9 +2186,9 @@ coefficients:
       fitted: false
       scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
       sources:
-        - {kind: model, cite: "Intel Arc Pro B60 dense BF16 GEMM calibration", role: primary}
+        - {kind: model, cite: "Native vLLM 0.33.0 XPU B60 rotating-weight F.linear measurements (76 compute-bound points filtered from 441)", role: primary}
       rationale: >
-        Half-saturation K dimension for dense BF16 GEMM on Intel Arc Pro B60.
+        Half-saturation K dimension for dense BF16 GEMM on Intel Arc Pro B60, fitted on 76 compute-bound points (filtered from 441 rotating-weight F.linear measurements on native vLLM 0.33.0 XPU).
   - gemm_n_half_bf16:
       value: 88.85557802442577
       units: tokens
@@ -2195,9 +2196,9 @@ coefficients:
       fitted: false
       scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
       sources:
-        - {kind: model, cite: "Intel Arc Pro B60 dense BF16 GEMM calibration", role: primary}
+        - {kind: model, cite: "Native vLLM 0.33.0 XPU B60 rotating-weight F.linear measurements (76 compute-bound points filtered from 441)", role: primary}
       rationale: >
-        Half-saturation N dimension for dense BF16 GEMM on Intel Arc Pro B60.
+        Half-saturation N dimension for dense BF16 GEMM on Intel Arc Pro B60, fitted on 76 compute-bound points (filtered from 441 rotating-weight F.linear measurements on native vLLM 0.33.0 XPU).
   - hbm_derate:
       value: 0.9947828953169461
       units: dimensionless
@@ -2205,6 +2206,6 @@ coefficients:
       fitted: false
       scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
       sources:
-        - {kind: model, cite: "Intel Arc Pro B60 GDDR6 bandwidth derate calibration", role: primary}
+        - {kind: model, cite: "Native vLLM 0.33.0 XPU B60 streaming BF16 read probes (9 fit points at 256/512/1024 MiB; 6 held-out probes at 0.073% mean APE)", role: primary}
       rationale: >
-        Effective memory-bandwidth derate against the 456 GB/s nominal GDDR6 peak on Intel Arc Pro B60.
+        Effective memory-bandwidth derate against the 456 GB/s nominal GDDR6 peak on Intel Arc Pro B60, fitted on 9 streaming BF16 read probes (256/512/1024 MiB) on native vLLM 0.33.0 XPU.

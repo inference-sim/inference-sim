@@ -10120,7 +10120,7 @@ coefficients:
 
   # --- b200: NVIDIA B200, NCCL 2.29.2 --- A100-80 is the same silicon as A100-SXM -- the catalog's own chip file says "Alias for A100-SXM" and every physical field matches -- so this carries A100-SXM's measured value under the name the kernel builds from the chip, which is how hardware_config.json's A100-80 entry resolves. Re-fit both together.
 
-  # --- b60: Intel Arc Pro B60 (oneCCL/XCCL over PCIe, 4 ranks, Step 4 calibrated) ---
+  # --- b60: Intel Arc Pro B60 (oneCCL/XCCL over PCIe, 4 ranks) ---
   - collective_floor_all_reduce_xccl_fp16_4rank_b60:
       value: 42.0
       units: us_per_transfer
@@ -10128,9 +10128,10 @@ coefficients:
       fitted: false
       scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
       sources:
-        - {kind: model, cite: "Intel Arc Pro B60 4-rank oneCCL all-reduce calibration (Step 4)", role: primary}
+        - {kind: model, cite: "Native 4-rank B60 oneCCL/XCCL all-reduce microbenchmarks (vLLM 0.33.0 XPU)", role: primary}
+        - {kind: model, cite: "Native vLLM 0.33.0 XPU B60 profiling (12 OSL=8 runs / 24 rank traces) and 90 fixed-workload (OSL=1024) serving windows across Llama-3.1-8B TP1, Qwen2.5-7B TP1, and Qwen3-32B TP4", role: supporting}
       rationale: >
-        Step 4 calibrated per-call floor for 4-rank XCCL all-reduce on Intel Arc Pro B60, excluding host launch gap priced via host_launch_per_kernel.
+        Per-call floor for 4-rank XCCL all-reduce on Intel Arc Pro B60, initialized from native 4-rank oneCCL/XCCL microbenchmarks (vLLM 0.33.0 XPU) and manually adjusted on 12 profiling runs (24 rank traces, OSL=8) and 90 fixed-workload (OSL=1024) serving windows to exclude the host launch gap priced via host_launch_per_kernel.
   - collective_transition_rate_all_reduce_xccl_fp16_4rank_b60:
       value: 17977.62928544227
       units: bytes_per_us
@@ -10138,9 +10139,9 @@ coefficients:
       fitted: false
       scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
       sources:
-        - {kind: model, cite: "Intel Arc Pro B60 4-rank oneCCL all-reduce calibration", role: primary}
+        - {kind: model, cite: "Native 4-rank B60 oneCCL/XCCL all-reduce microbenchmarks (vLLM 0.33.0 XPU)", role: primary}
       rationale: >
-        Effective transition bandwidth (~17.98 GB/s) for 4-rank XCCL all-reduce on Intel Arc Pro B60.
+        Effective transition bandwidth (~17.98 GB/s) for 4-rank XCCL all-reduce on Intel Arc Pro B60, fitted on native 4-rank oneCCL/XCCL microbenchmarks (vLLM 0.33.0 XPU).
   - collective_peak_rate_all_reduce_xccl_fp16_4rank_b60:
       value: 17977.62928544227
       units: bytes_per_us
@@ -10148,9 +10149,9 @@ coefficients:
       fitted: false
       scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
       sources:
-        - {kind: model, cite: "Intel Arc Pro B60 4-rank oneCCL all-reduce calibration", role: primary}
+        - {kind: model, cite: "Native 4-rank B60 oneCCL/XCCL all-reduce microbenchmarks (vLLM 0.33.0 XPU)", role: primary}
       rationale: >
-        Peak bandwidth (~17.98 GB/s) for 4-rank XCCL all-reduce on Intel Arc Pro B60.
+        Peak bandwidth (~17.98 GB/s) for 4-rank XCCL all-reduce on Intel Arc Pro B60, fitted on native 4-rank oneCCL/XCCL microbenchmarks (vLLM 0.33.0 XPU).
   - collective_floor_all_gather_fp16_4rank_b60:
       value: 119.8678686670835
       units: us_per_transfer
@@ -10158,9 +10159,9 @@ coefficients:
       fitted: false
       scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
       sources:
-        - {kind: model, cite: "Intel Arc Pro B60 4-rank oneCCL all-gather calibration", role: primary}
+        - {kind: model, cite: "Native 4-rank B60 oneCCL/XCCL all-gather microbenchmarks (vLLM 0.33.0 XPU)", role: primary}
       rationale: >
-        Per-call floor for 4-rank all-gather on Intel Arc Pro B60.
+        Per-call floor for 4-rank all-gather on Intel Arc Pro B60, fitted on native 4-rank oneCCL/XCCL microbenchmarks (vLLM 0.33.0 XPU).
   - collective_transition_rate_all_gather_fp16_4rank_b60:
       value: 33522.00498958224
       units: bytes_per_us
@@ -10168,9 +10169,9 @@ coefficients:
       fitted: false
       scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
       sources:
-        - {kind: model, cite: "Intel Arc Pro B60 4-rank oneCCL all-gather calibration", role: primary}
+        - {kind: model, cite: "Native 4-rank B60 oneCCL/XCCL all-gather microbenchmarks (vLLM 0.33.0 XPU)", role: primary}
       rationale: >
-        Effective transition bandwidth (~33.52 GB/s) for 4-rank all-gather on Intel Arc Pro B60.
+        Effective transition bandwidth (~33.52 GB/s) for 4-rank all-gather on Intel Arc Pro B60, fitted on native 4-rank oneCCL/XCCL microbenchmarks (vLLM 0.33.0 XPU).
   - collective_peak_rate_all_gather_fp16_4rank_b60:
       value: 33522.00498958224
       units: bytes_per_us
@@ -10178,6 +10179,6 @@ coefficients:
       fitted: false
       scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
       sources:
-        - {kind: model, cite: "Intel Arc Pro B60 4-rank oneCCL all-gather calibration", role: primary}
+        - {kind: model, cite: "Native 4-rank B60 oneCCL/XCCL all-gather microbenchmarks (vLLM 0.33.0 XPU)", role: primary}
       rationale: >
-        Peak bandwidth (~33.52 GB/s) for 4-rank all-gather on Intel Arc Pro B60.
+        Peak bandwidth (~33.52 GB/s) for 4-rank all-gather on Intel Arc Pro B60, fitted on native 4-rank oneCCL/XCCL microbenchmarks (vLLM 0.33.0 XPU).
