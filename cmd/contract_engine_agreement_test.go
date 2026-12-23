@@ -614,10 +614,10 @@ func newToTheCatalogCause(t *testing.T, engine, m string) string {
 	if len(y.Targets) > 0 {
 		served = ", served only beside its targets (model.yaml targets: " + strings.Join(y.Targets, ", ") + "),"
 	}
-	return fmt.Sprintf("%s (graph.yaml global.architecture)%s is new to the catalog in this change, and the agreement "+
-		"space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes "+
-		"the committed cases' sha256, and record.py then re-records every case's verdict at %s %s, including the "+
-		"hash-pinned configs fetched with the access token", g.Global.Architecture, served, engine, stackCommit(t, engine))
+	return fmt.Sprintf("%s (graph.yaml global.architecture)%s is new to the catalog in this change, and its agreement "+
+		"cases were not recorded with it: enrolment runs gen_cases.py over the catalog, which adds the model's own cases "+
+		"and the shared rows it takes over, and record.py --reuse records those at %s %s (scripts/onboard-regen.sh "+
+		"--linux), reusing every other verdict", g.Global.Architecture, served, engine, stackCommit(t, engine))
 }
 
 func readAgreementCauses(t *testing.T, engine string) agreementCauses {

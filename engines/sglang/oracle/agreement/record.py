@@ -17,7 +17,13 @@ The models are configuration only: the catalog's config.json, or for a model who
 the file out of the tree, the file substrate/catalog/scripts/fetch_pinned_configs.py fetched at the
 pinned revision and checked against the pinned SHA-256. A model with no configuration has no verdict.
 
-Usage: python -I oracle/agreement/record.py [--shard I/N] <sglang checkout> <cases.json> <catalog dir> <fetched dir> > verdicts.json
+A recording made with --reuse <verdicts> <cases> (a committed recording and the cases it was made over)
+copies each verdict whose inputs are unchanged: the SGLang commit, the oracle code this process loads
+(provenance harness_sha256), and the case with its chip's facts and its models' configuration hashes.
+It records the other cases, so its output is the one a full recording writes, byte for byte; the
+nightly engine-agreement job re-records every case and compares.
+
+Usage: python -I oracle/agreement/record.py [--shard I/N | --reuse <verdicts.json[.gz]> <cases.json[.gz]>] <sglang checkout> <cases.json> <catalog dir> <fetched dir> > verdicts.json
 """
 import gzip
 import hashlib
@@ -132,11 +138,58 @@ def by_chip(cases, chips, child, forkpool, run_serverargs):
     return answers
 
 
+def read_maybe_gz(path):
+    with open(path, "rb") as f:
+        b = f.read()
+    return gzip.decompress(b) if path.endswith(".gz") else b
+
+
+def harness_sha256():
+    """The oracle code this process has loaded: every module under the engine's oracle directory, by
+    path and content. A reused verdict needs the same code."""
+    root = ORACLE
+    files = sorted({os.path.realpath(m.__file__) for m in list(sys.modules.values())
+                    if getattr(m, "__file__", None) and os.path.realpath(m.__file__).startswith(root + os.sep)})
+    h = hashlib.sha256()
+    for f in files:
+        with open(f, "rb") as g:
+            h.update(os.path.relpath(f, root).encode() + b"\0" + g.read() + b"\0")
+    return h.hexdigest()
+
+
+def reusable(paths, spec, commit, harness):
+    """The verdicts of a committed recording (paths: its verdicts and its cases) that hold for spec's
+    cases, by name: those recorded at this commit by this oracle code over a case whose content, chip
+    facts and models' configuration hashes are unchanged."""
+    vb, cb = read_maybe_gz(paths[0]), read_maybe_gz(paths[1])
+    prov, old = json.loads(vb), json.loads(cb)
+    p = prov["provenance"]
+    why = None
+    if p.get("commit") != commit:
+        why = "recorded at %s, not %s" % (p.get("commit"), commit)
+    elif p.get("harness_sha256") != harness:
+        why = "recorded by other oracle code"
+    elif p.get("cases_sha256") != hashlib.sha256(cb).hexdigest():
+        why = "not recorded over the cases given with them"
+    if why:
+        print("record.py --reuse: no verdict reused, the committed ones were %s" % why, file=sys.stderr)
+        return {}
+
+    def key(doc, c):
+        return json.dumps([c, doc["chips"].get(c["chip"]), doc["models"].get(c["model"]), doc["models"].get(c.get("drafter"))], sort_keys=True)
+
+    was = {c["name"]: key(old, c) for c in old["cases"]}
+    by = {v["name"]: v for v in prov["verdicts"]}
+    return {c["name"]: by[c["name"]] for c in spec["cases"] if c["name"] in by and was.get(c["name"]) == key(spec, c)}
+
+
 def main(argv):
-    shard = None
+    shard = reuse = None
     if len(argv) == 6 and argv[0] == "--shard":
         i, n = (int(x) for x in argv[1].split("/"))
         shard, argv = (i, n), argv[2:]
+    elif len(argv) == 7 and argv[0] == "--reuse":
+        reuse, argv = argv[1:3], argv[3:]
     if len(argv) != 4:
         print(__doc__.split("Usage:", 1)[1].strip(), file=sys.stderr)
         return 2
@@ -161,6 +214,11 @@ def main(argv):
             only = set(json.load(f))
     cases = [c for k, c in enumerate(spec["cases"]) if (shard is None or k % shard[1] == shard[0])
              and c["model"] not in missing and (only is None or c["name"] in only)]
+    harness = harness_sha256()
+    kept = reusable(reuse, spec, commit, harness) if reuse else {}
+    run = [c for c in cases if c["name"] not in kept]
+    if reuse:
+        print("record.py --reuse: %d of %d verdicts reused, %d cases to record" % (len(cases) - len(run), len(cases), len(run)), file=sys.stderr)
 
     def child(case):
         run_serverargs.stub_cuda_packages()
@@ -176,7 +234,12 @@ def main(argv):
                     "refused_at": run_serverargs.refusal_site(e)}
 
     verdicts = []
-    for case, res in zip(cases, by_chip(cases, spec["chips"], child, forkpool, run_serverargs)):
+    answers = dict(zip((c["name"] for c in run), by_chip(run, spec["chips"], child, forkpool, run_serverargs)))
+    for case in cases:
+        if case["name"] in kept:
+            verdicts.append(kept[case["name"]])
+            continue
+        res = answers[case["name"]]
         if "harness_error" in res:
             print("%s: %s" % (case["name"], res["harness_error"]), file=sys.stderr)
             return 1
@@ -193,7 +256,7 @@ def main(argv):
         verdicts.append(v)
     shutil.rmtree(tmp, ignore_errors=True)
     doc = {"provenance": {"engine": "sglang", "commit": commit, "cases_sha256": hashlib.sha256(blob).hexdigest(),
-                          "no_configuration": missing},
+                          "harness_sha256": harness, "no_configuration": missing},
            "verdicts": verdicts}
     if shard is not None:
         doc["shard"] = {"index": shard[0], "of": shard[1]}

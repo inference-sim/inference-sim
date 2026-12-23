@@ -363,7 +363,9 @@ dispatches the `oracle-regen` workflow on the pushed HEAD (the same pinned Linux
 checks use), waits for it, unpacks the recorded tables into the tree and then regenerates and gates
 as above; review the diff and commit it. It needs write access to inference-sim/inference-sim and
 the branch pushed there; for a fork's branch, ask a maintainer to dispatch `oracle-regen`. `ORACLE_TABLES=attention-backends,blocksize` limits what it
-records (the agreement tables take the longest). A model whose config.json equals a catalog sibling's reuses that sibling's
+records. Agreement enrolment records only the new model's own cases and the shared rows it takes over
+(about 90 for vLLM, 55 for SGLang) and reuses every other verdict (`record.py --reuse`), so it takes
+minutes, not the hour per engine a full re-record takes. A model whose config.json equals a catalog sibling's reuses that sibling's
 attention-backend rows and needs no such recording.
 
 ## Phase 3 — registry/pricing

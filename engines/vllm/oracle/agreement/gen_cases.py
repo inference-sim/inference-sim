@@ -10,11 +10,20 @@ lists (EngineArgs.add_cli_args), and for the options whose type is a list of lit
 rather than a parser choice, that list (CacheDType, QuantizationMethods, SpeculativeMethod,
 AttentionBackendEnum).
 
-The cases are seeded all-pairs covering arrays (every value of every factor, and every pair of
-values of two factors, in at least one case; fixed seed):
+Each model's cases depend on nothing but that model, the catalog's chips and vLLM's choice lists,
+so a catalog change draws, and record.py --reuse records, only the cases of the models it touches
+(design §7.4, T1). Two seeded constructions (fixed seed) give every value of every factor, and
+every pair of values of two factors, in at least one case:
 
-  layouts   model x chip x tp x dp x ep x pp, every option at vLLM's default
-  options   model x chip x tp x dp x ep x pp x every option
+  per model   for each model, every value of every other factor beside it ("<kind>-<model>-NN")
+  shared      an all-pairs covering array over the factors other than the model ("<kind>-NNNN");
+              each row runs on one catalog model, the one that ranks highest for the row by
+              sha256(row name, model), so a new model takes only the rows it ranks highest for
+
+for two kinds, and a drafter's own cases:
+
+  layouts   chip x tp x dp x ep x pp, every option at vLLM's default
+  options   chip x tp x dp x ep x pp x every option
   drafter   for a separate drafter, each target it names x chip x speculative method x layout
 
 A case is stated in BLIS's terms (the pool's layout and its engine block) and in vLLM's (the keyword
@@ -24,6 +33,8 @@ keys are EngineArgs' own.
 
 Usage: python -I oracle/agreement/gen_cases.py <vllm checkout> <catalog dir> > oracle/agreement/cases.json
 """
+import gzip
+import hashlib
 import json
 import os
 import random
@@ -165,6 +176,58 @@ def vllm_args(layout, block, gpus_per_node):
     return args
 
 
+def singles(factors, seed):
+    """Rows that hold every value of every factor at least once: as many rows as the largest factor has
+    values, each factor's values in a seeded order, then seeded draws once a factor's values run out."""
+    rng = random.Random(seed)
+    order = {}
+    for n in factors:
+        order[n] = list(range(len(factors[n])))
+        rng.shuffle(order[n])
+    rows = []
+    for j in range(max(len(v) for v in factors.values())):
+        rows.append({n: factors[n][order[n][j] if j < len(order[n]) else rng.randrange(len(factors[n]))] for n in factors})
+    return rows
+
+
+def model_seed(kind, model):
+    """The seed of a model's own rows of a kind: its name's, so no other model moves them."""
+    return int.from_bytes(hashlib.sha256(("%d:%s:%s" % (SEED, kind, model)).encode()).digest()[:8], "big")
+
+
+def owner(row, models):
+    """The model a shared row runs on: the one that ranks highest for the row (rendezvous hashing), so
+    adding a model moves only the rows it ranks highest for, and removing one moves only its own."""
+    return max(models, key=lambda m: hashlib.sha256(("%s\0%s" % (row, m)).encode()).digest())
+
+
+def config_sha256(catalog, m):
+    """The SHA-256 of the configuration record.py gives vLLM for a model: the catalog's config.json (or
+    its .gz, decompressed), or the hash model.yaml pins for one fetched at its revision; a reused verdict
+    needs it unchanged."""
+    d = os.path.join(catalog, "models", m)
+    for name, opener in (("config.json", open), ("config.json.gz", gzip.open)):
+        if os.path.exists(os.path.join(d, name)):
+            with opener(os.path.join(d, name), "rb") as f:
+                return hashlib.sha256(f.read()).hexdigest()
+    section = None
+    with open(os.path.join(d, "model.yaml")) as f:
+        for line in f:
+            if not line.startswith(" "):
+                section = line.split(":", 1)[0]
+            elif section == "config" and line.strip().startswith("sha256:"):
+                return line.split(":", 1)[1].strip()
+    return None
+
+
+def draw(kind, factors, models, seed):
+    """The cases' rows of a kind: the shared all-pairs rows, each on its owner, then each model's own."""
+    rows = [("%s-%04d" % (kind, i), owner("%s-%04d" % (kind, i), models), r) for i, r in enumerate(covering(factors, seed))]
+    for m in models:
+        rows += [("%s-%s-%02d" % (kind, m, j), m, r) for j, r in enumerate(singles(factors, model_seed(kind, m)))]
+    return rows
+
+
 def main(argv):
     if len(argv) != 2:
         print(__doc__.split("Usage:", 1)[1].strip(), file=sys.stderr)
@@ -177,14 +240,14 @@ def main(argv):
     drafters = {d: t for d, t in drafters.items() if t}
     models = [m for m in entries if m not in drafters]
     chipfacts = chips(catalog)
-    base = {"model": models, "chip": sorted(chipfacts), **LAYOUT}
+    base = {"chip": sorted(chipfacts), **LAYOUT}
     cases = []
     for kind, factors, seed in (("layouts", base, SEED),
                                 ("options", {**base, **{o: [None] + v for o, v in choices.items()}}, SEED + 1)):
-        for i, r in enumerate(covering(factors, seed)):
+        for name, m, r in draw(kind, factors, models, seed):
             layout = {k: r[k] for k in LAYOUT}
             block = engine_block({o: r.get(o) for o in OPTIONS})
-            cases.append({"name": "%s-%04d" % (kind, i), "model": r["model"], "chip": r["chip"], "layout": layout,
+            cases.append({"name": name, "model": m, "chip": r["chip"], "layout": layout,
                           "engine": block, "args": vllm_args(layout, block, chipfacts[r["chip"]]["gpus_per_node"])})
     for d in sorted(drafters):
         factors = {"target": sorted(drafters[d]), "chip": sorted(chipfacts), "speculative_method": choices["speculative_method"], **LAYOUT}
@@ -194,7 +257,8 @@ def main(argv):
             cases.append({"name": "drafter-%s-%03d" % (d, i), "model": r["target"], "drafter": d, "chip": r["chip"],
                           "layout": layout, "engine": block, "args": vllm_args(layout, block, chipfacts[r["chip"]]["gpus_per_node"])})
     doc = {"description": __doc__.split("\n\n")[0], "seed": SEED, "choices": choices, "chips": chipfacts,
-           "models": {m: {"revision": "catalog"} for m in entries}, "drafters": drafters, "cases": cases}
+           "models": {m: {"revision": "catalog", "config_sha256": config_sha256(catalog, m)} for m in entries},
+           "drafters": drafters, "cases": cases}
     json.dump(doc, sys.stdout, sort_keys=True)
     sys.stdout.write("\n")
     return 0
