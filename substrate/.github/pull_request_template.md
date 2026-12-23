@@ -5,7 +5,7 @@
 
 ## Change class
 
-<!-- Exactly one ([DEV-12](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s8-10)). A change that is both is split. -->
+<!-- Exactly one ([DEV-12](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s8-10)). A change that is both is split. -->
 
 - [ ] Verification
 - [ ] Validation
@@ -22,11 +22,11 @@ is a rule of the design version design.lock names (X14). -->
 ## Tests
 
 <!-- Commands run and their results. For each behaviour change, the test that fails without
-it ([X13](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4-proc)). -->
+it ([X13](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s4-proc)). -->
 
 ## Evidence
 
-<!-- What [X13](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4-proc) and [VAL-6](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s9-4) require for this change, or "Not needed: no published number moves." -->
+<!-- What [X13](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s4-proc) and [VAL-6](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s9-4) require for this change, or "Not needed: no published number moves." -->
 
 ## Depends on
 
@@ -38,10 +38,10 @@ it ([X13](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design
 
 ## Checklist
 
-- [ ] [X12](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4-proc)
-- [ ] [X13](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4-proc)
-- [ ] [X14](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4-proc)
-- [ ] [X20](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4-proc)
-- [ ] [X24](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4-proc)
-- [ ] [X26](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4-proc)
+- [ ] [X12](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s4-proc)
+- [ ] [X13](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s4-proc)
+- [ ] [X14](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s4-proc)
+- [ ] [X20](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s4-proc)
+- [ ] [X24](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s4-proc)
+- [ ] [X26](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s4-proc)
 <!-- END GENERATED: design -->

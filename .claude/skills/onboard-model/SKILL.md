@@ -146,7 +146,7 @@ four. If it's in none of the four, find the earliest upstream tag or commit that
 state that exact version/commit in the gap report, even if it's unreleased/nightly, not just
 "unsupported." **Don't try to port just that model's feature in on its own** — BLIS models
 exactly one vLLM release at a time, and every ported file must name that exact release and
-commit (design [SIM-1](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s5-4), [VLM-2](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s5-2), [LIF-5](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s14-2)), so a feature outside the pin needs a full upgrade first,
+commit (design [SIM-1](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s5-4), [VLM-2](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s5-2), [LIF-5](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s14-2)), so a feature outside the pin needs a full upgrade first,
 never a selective one. This is architecture-level, not one feature of an otherwise-working
 model: there's no partial support to fall back to, so it ends onboarding for this model on this
 engine entirely (other engines or hardware targets still in scope from Step 0 are unaffected
@@ -174,7 +174,7 @@ attempt the upgrade by hand as a substitute.
   inputs (architecture, op, role, section class, whether its layer and its model run routed
   experts) no recorded model has, and `TestTheEnginesShardingRulesAreWhatTheGraphsStated` names
   each such node. A model built from recorded inputs adds none. This is genuinely engine-side
-  (what a model graph holds: [SUB-15](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s5-1)) even though
+  (what a model graph holds: [SUB-15](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s5-1)) even though
   it's triggered by a new architecture; sibling precedent (Step C) usually covers it for free
   when the new model reuses an existing architecture's node/role vocabulary — it only becomes
   real work when the deriver introduces a role nothing has emitted before (e.g. a new tower or
@@ -216,7 +216,7 @@ exactly as the "genuinely absent" case below.
 
 If that specific feature is genuinely absent at the pin: note it in the gap report, same as
 Step D's unsupported case — not yours to resolve here, and not something to bring in on its own
-(same [SIM-1](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s5-4)/VLM-2/LIF-5 reasoning as Step D: BLIS models one release at a time, so a feature
+(same [SIM-1](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s5-4)/VLM-2/LIF-5 reasoning as Step D: BLIS models one release at a time, so a feature
 outside it needs a full upgrade, not a selective port). Tell the user plainly and go no further
 on that feature — unlike Step D's case, this is one feature of an otherwise-working model, so
 the rest of the onboarding continues (see below); only on their explicit go-ahead does this
@@ -255,7 +255,7 @@ invent oracle/surface/code-path work that isn't needed.**
   that upgrade itself, and does not invoke the upgrade skill on its own — only on the user's
   explicit go-ahead does it follow Step D's upgrade-skill invocation rule. This is a hard rule,
   not a judgment call: BLIS models exactly one vLLM release at a time, and every ported
-  file must name that release and commit ([SIM-1](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s5-4), [VLM-2](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s5-2), [LIF-5](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s14-2)), so a feature from a newer
+  file must name that release and commit ([SIM-1](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s5-4), [VLM-2](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s5-2), [LIF-5](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s14-2)), so a feature from a newer
   release cannot be pulled in piecemeal no matter how small it looks.
 
 - **Yes — vLLM already has it at the pin, BLIS just hasn't modeled it in Go yet.** No version
@@ -286,10 +286,10 @@ afterthought:**
    `licence.evidence` (the URL it was read from at that exact pinned revision — the model
    card's front matter, the provider's API record, or the licence file when the card names
    none); every entry has both (`substrate/catalog/models/glm-4.6/model.yaml:7-9` is one
-   example). Checking the allow-list without recording this evidence doesn't satisfy [X8](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4).
+   example). Checking the allow-list without recording this evidence doesn't satisfy [X8](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s4).
 2. Check the licence against BLIS's allow-list (`substrate/contracts/vocab/licence.go`). If
    it's on the list, commit `config.json` as-is. **If it isn't, do not commit `config.json` at
-   all**: commit only its SHA-256 (in `model.yaml`'s `config:` block, [X12](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4-proc)).
+   all**: commit only its SHA-256 (in `model.yaml`'s `config:` block, [X12](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s4-proc)).
    `substrate/catalog/models/opt-350m/` is the real precedent: its licence
    (`LicenseRef-opt-175b`) forbids redistribution, so its directory holds only `graph.yaml` and
    `model.yaml` (`minimax-m2.7` is another). Open access on HF is not evidence that
@@ -317,7 +317,7 @@ works once a first graph already exists).
   <short-name>` from `substrate/catalog/`. This writes `graph.yaml` directly.
 - **Hash-pinned (no config.json committed):** (1) with `model.yaml` *not yet* stating
   `config: {sha256: ...}`, place the real `config.json` in the entry's directory on disk only;
-  never `git add` or commit it at any point ([X12](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s4-proc)); (2) run the same plain `--model
+  never `git add` or commit it at any point ([X12](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s4-proc)); (2) run the same plain `--model
   <short-name>` derive, which writes `graph.yaml` and records the real file's hash in its own
   `derived_from.sha256`; (3) only now add `config: {sha256: ...}` to `model.yaml` (that same
   hash) and delete the temporary `config.json` (never commit it); (4) verify with
@@ -363,7 +363,9 @@ dispatches the `oracle-regen` workflow on the pushed HEAD (the same pinned Linux
 checks use), waits for it, unpacks the recorded tables into the tree and then regenerates and gates
 as above; review the diff and commit it. It needs write access to inference-sim/inference-sim and
 the branch pushed there; for a fork's branch, ask a maintainer to dispatch `oracle-regen`. `ORACLE_TABLES=attention-backends,blocksize` limits what it
-records (the agreement tables take the longest). A model whose config.json equals a catalog sibling's reuses that sibling's
+records. Agreement enrolment records only the new model's own cases and the shared rows it takes over
+(about 90 for vLLM, 55 for SGLang) and reuses every other verdict (`record.py --reuse`), so it takes
+minutes, not the hour per engine a full re-record takes. A model whose config.json equals a catalog sibling's reuses that sibling's
 attention-backend rows and needs no such recording.
 
 ## Phase 3 — registry/pricing
@@ -377,22 +379,22 @@ calibration transitively — check this first, same "precedent first" instinct a
 the default path this skill takes without being asked.
 
 If the model introduces a primitive nothing covers — really a Phase 1 engine-gap finding
-(Step E), surfacing here: **this is a completeness gap ([VAL-2](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s9-4)), not a refusal, and not something a borrowed value can satisfy.**
+(Step E), surfacing here: **this is a completeness gap ([VAL-2](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s9-4)), not a refusal, and not something a borrowed value can satisfy.**
 Add a new entry for that exact primitive/coefficient key, scoped to the new chip or
-architecture, using one of the ranked methods [VAL-1](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s9-4) requires sources for: `roofline` (computed
+architecture, using one of the ranked methods [VAL-1](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s9-4) requires sources for: `roofline` (computed
 from catalog facts already known — FLOPs, bandwidth, the formula that justifies the number) or
 `assumed` (a written, reasoned derivation — e.g. a transfer from a sibling part's own measured
 value with an explicit ratio and justification, the way `cost-model-attention.yaml`'s
 `attention_decode_floor_swa` entry for `a100-80`/`a100-sxm` derives from that same part's own
 measured sibling rather than guessing). **Never substitute a different, unrelated primitive's
 existing value and call it an approximation** — that isn't an entry for the right key at all, so
-flagging it doesn't make it satisfy [VAL-1](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s9-4)/VAL-2. Writing a properly-justified `roofline` or
+flagging it doesn't make it satisfy [VAL-1](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s9-4)/VAL-2. Writing a properly-justified `roofline` or
 `assumed` entry is real engineering work (the precedent above runs to a full paragraph: the
 derivation, alternatives considered and rejected, and a holdout check) — treat it with the same
 weight as a large engine-side change: tell the user what's needed before doing it, not after.
 
 A genuine **refit** — recalibrating from new *measured* data, not just filling a missing entry —
-is the heavier, formal, gated process (`substrate/registry/gates/defaults.yaml` — the [VAL-6](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s9-4)
+is the heavier, formal, gated process (`substrate/registry/gates/defaults.yaml` — the [VAL-6](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s9-4)
 landing gate), and the same stop-first posture applies to a large
 engine-side change. Both are big enough that the default is to flag them, not do them
 unprompted — but neither is permanently off-limits: **if the user explicitly asks for it**, go
@@ -454,7 +456,7 @@ support-matrix.
 **Check that the accuracy dashboard can read every recipe setting BLIS models.** A modelled
 field that a run sets and the dashboard's ingest cannot place is `setting_differs`. That is a run
 fault, not a refusal: the point goes to `failed.jsonl`, and the night publishes nothing
-(accuracy-dashboard orchestrator/ingest/CONTRACT.md "Failed points", [COV-8](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s11-9); `refused_faults` and
+(accuracy-dashboard orchestrator/ingest/CONTRACT.md "Failed points", [COV-8](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s11-9); `refused_faults` and
 `PublishRefused` in orchestrator/build_summary_v2.py). The rule, the same in the
 blis-vllm-upgrade skill: every modelled field that a measured run or the catalog recipe sets gets
 its entries in that repo's orchestrator/ingest/settings.py before the catalog entry lands: a
@@ -479,7 +481,7 @@ genuinely different, not mirror images: vLLM's `.github/workflows/oracle-vllm.ym
 (`engines/sglang/oracle/README.md`). If onboarding this model changes which decision an existing
 oracle-recorded golden trace makes (not the catalog-hash byte-gate goldens from Phase 2 — a
 recorded trace's own decisions), that commit needs a `golden-reviewed: <trace>: <reason>`
-trailer on either engine ([FID-3](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s7-7): `engines/vllm/AGENTS.md`, `engines/sglang/AGENTS.md`; SGLang's
+trailer on either engine ([FID-3](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s7-7): `engines/vllm/AGENTS.md`, `engines/sglang/AGENTS.md`; SGLang's
 `oracle/check_goldens.py` enforces it), plus a "Golden changes" section in the PR body for vLLM.
 Same discipline as Phase 2's `Golden change:` statement but a different mechanism and a
 different set of files. **Done when** every job in the target engine's workflow is green
@@ -558,7 +560,7 @@ the end.
 - Starting a genuine refit (recalibrating from new measured data) without the user's explicit
   permission first.
 - Borrowing a different, unrelated primitive's existing coefficient value and calling it an
-  approximation when a new primitive/chip has no entry at all — [VAL-1](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s9-4)/VAL-2 need a new,
+  approximation when a new primitive/chip has no entry at all — [VAL-1](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s9-4)/VAL-2 need a new,
   correctly-scoped entry for that primitive (`roofline` or `assumed`, with a written rationale),
   not a mismatched one relabeled.
 - Trying to cover every published recipe variant instead of scoping to the hardware/parallelism
@@ -571,7 +573,7 @@ the end.
 - Inferring a specific feature/flag is available purely from the recipe's stated version number,
   instead of checking for it directly in the engine's source at the actual pinned commit.
 - Porting in a model's feature that needs a newer vLLM than the pin on its own, however small —
-  BLIS models exactly one release at a time ([SIM-1](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s5-4), [VLM-2](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s5-2), [LIF-5](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s14-2)), so this always routes to a
+  BLIS models exactly one release at a time ([SIM-1](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s5-4), [VLM-2](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s5-2), [LIF-5](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s14-2)), so this always routes to a
   full upgrade, never a selective port. The size-based build-vs-ask rule (Step H) only applies
   to work within the current pin.
 - Invoking the upgrade skill unprompted, or assuming it exists without checking — follow

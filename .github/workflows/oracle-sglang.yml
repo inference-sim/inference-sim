@@ -100,6 +100,8 @@ jobs:
         run: python -I oracle/test_step_runner.py
       - name: the inertness verdict fails on what it guards
         run: python -I oracle/test_inertness.py
+      - name: the agreement space covers every pair, a model moves only its own cases, and --reuse keeps only unchanged verdicts
+        run: python -I oracle/agreement/test_agreement_space.py
       - name: the ServerArgs shards partition the cases and each is compared with its own
         run: python -I oracle/test_compare_serverargs.py
       - name: the case runner keeps case order, its limit and a process per case

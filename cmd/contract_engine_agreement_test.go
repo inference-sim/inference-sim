@@ -338,7 +338,11 @@ func blisVerdict(blis, dir string, engine string, c agreementCase, gpn int, pari
 	if err != nil {
 		return false, "writing the scenario: " + err.Error(), nil
 	}
-	file := c.Name + ".yaml"
+	// A fixed-width name, not the case's: BLIS's refusal starts with the file's name, and
+	// refusalReason keeps its first 300 bytes, so a long case name ("options-<model>-NN") would cut
+	// the engine's own message short and the causes would no longer match.
+	sum := sha256.Sum256([]byte(c.Name))
+	file := "c" + hex.EncodeToString(sum[:])[:11] + ".yaml"
 	if err := os.WriteFile(filepath.Join(dir, file), []byte(doc), 0o644); err != nil {
 		return false, "writing the scenario: " + err.Error(), nil
 	}
@@ -520,8 +524,8 @@ func sortedCopy(s []string) []string {
 
 // agreementSpaceEnv names a directory holding another agreement space for each engine,
 // <dir>/<engine>/{cases.json.gz,verdicts.json.gz,known_causes.json}, that the test reads in place of
-// the committed one. internal/ratchetcheck writes the base's space there to hold the head's code to
-// the base's counts over the base's cases when a pull request re-draws the space at the pin.
+// the committed one. internal/ratchetcheck writes the base's space there to classify the base's
+// cases with the head's code when a pull request re-draws the space at the pin.
 const agreementSpaceEnv = "BLIS_AGREEMENT_SPACE"
 
 func agreementDir(engine string) string {
@@ -614,10 +618,10 @@ func newToTheCatalogCause(t *testing.T, engine, m string) string {
 	if len(y.Targets) > 0 {
 		served = ", served only beside its targets (model.yaml targets: " + strings.Join(y.Targets, ", ") + "),"
 	}
-	return fmt.Sprintf("%s (graph.yaml global.architecture)%s is new to the catalog in this change, and the agreement "+
-		"space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes "+
-		"the committed cases' sha256, and record.py then re-records every case's verdict at %s %s, including the "+
-		"hash-pinned configs fetched with the access token", g.Global.Architecture, served, engine, stackCommit(t, engine))
+	return fmt.Sprintf("%s (graph.yaml global.architecture)%s is new to the catalog in this change, and its agreement "+
+		"cases were not recorded with it: enrolment runs gen_cases.py over the catalog, which adds the model's own cases "+
+		"and the shared rows it takes over, and record.py --reuse records those at %s %s (scripts/onboard-regen.sh "+
+		"--linux), reusing every other verdict", g.Global.Architecture, served, engine, stackCommit(t, engine))
 }
 
 func readAgreementCauses(t *testing.T, engine string) agreementCauses {

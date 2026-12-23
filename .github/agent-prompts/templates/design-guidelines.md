@@ -88,7 +88,7 @@ These criteria operationalize "YAGNI" for simulation design. Example: the PR12 p
 
 ### 2.5 Randomness as First-Class Concern
 
-- Every random draw comes from a named substream (`sim.NewStream`, [DEV-6](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s8-10)).
+- Every random draw comes from a named substream (`sim.NewStream`, [DEV-6](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s8-10)).
 - New modules that introduce randomness must declare their subsystem name and justify that their random draws don't interfere with existing streams.
 - Design docs should consider whether the feature enables **common random numbers** experiments (paired comparison of two configurations using the same random stream).
 

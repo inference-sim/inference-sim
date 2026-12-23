@@ -53,7 +53,7 @@ Never use `continue` in an error path without propagating, counting, or document
 4. Test laws, not just values — invariant tests alongside golden tests *(Enforced by R7)*
 5. Refactor survival test: "Would this test still pass if the implementation were completely rewritten but the behavior preserved?"
 6. THEN clauses drive test quality — structural THEN produces structural test
-7. A law a test asserts about an engine port or the cost model, such as a monotonicity property, follows [FID-6](https://inference-sim.github.io/blis-design/v11.1.0/blis-target-design.html#s7-7). Two laws once written for the scheduler, that more KV never adds preemptions and that a larger token budget never delays the first token, are false for vLLM v0.32.0 itself; blis-vllm tests the narrower forms the upstream satisfies, and records the change in its testing notes. This repository holds no engine law test, so the rule binds the tests it takes from an engine repository.
+7. A law a test asserts about an engine port or the cost model, such as a monotonicity property, follows [FID-6](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s7-7). Two laws once written for the scheduler, that more KV never adds preemptions and that a larger token budget never delays the first token, are false for vLLM v0.32.0 itself; blis-vllm tests the narrower forms the upstream satisfies, and records the change in its testing notes. This repository holds no engine law test, so the rule binds the tests it takes from an engine repository.
 
 **Prohibited assertion patterns** (structural — break on refactor):
 - Type assertions: `policy.(*ConcreteType)`
