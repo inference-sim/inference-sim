@@ -83,7 +83,7 @@ jobs:
   # vLLM's verdicts at the pin (the engine's commit, vllm-engine-source), as for SGLang.
   verdicts-vllm:
     runs-on: ubuntu-latest
-    timeout-minutes: 150  # about 100 minutes for the 14,334 cases at the pin
+    timeout-minutes: 150  # about 100 minutes for the 14,325 cases at the pin
     defaults:
       run:
         working-directory: engines/vllm
