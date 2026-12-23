@@ -1873,10 +1873,10 @@ jobs:
   # The ratchets (each engine's oracle/agreement/known_causes.json and the two substrate lists
   # named in internal/ratchetcheck) may only fall. The tests that read them compare the code with
   # a file the pull request can edit, so this compares the files with the pull request's base.
-  # An agreement space re-drawn at the pin also recounts the base's code over every case of the
-  # base's space and holds the head's code to it (internal/ratchetcheck HoldToBase), and any new
-  # baseline checks the head's counts against the head's code (HeadCounts): up to three full
-  # agreement runs per engine.
+  # An agreement space re-drawn at the pin also classifies every case of the base's space with the
+  # base's code and the head's, and lets a case move only between gaps (internal/ratchetcheck
+  # HoldToBase), and any new baseline checks the head's counts against the head's code
+  # (HeadCounts): up to three full agreement runs per engine.
   # Pull requests only: a push or a dispatch has no base.
   ratchets:
     if: ${{ github.event_name == 'pull_request' }}

@@ -520,8 +520,8 @@ func sortedCopy(s []string) []string {
 
 // agreementSpaceEnv names a directory holding another agreement space for each engine,
 // <dir>/<engine>/{cases.json.gz,verdicts.json.gz,known_causes.json}, that the test reads in place of
-// the committed one. internal/ratchetcheck writes the base's space there to hold the head's code to
-// the base's counts over the base's cases when a pull request re-draws the space at the pin.
+// the committed one. internal/ratchetcheck writes the base's space there to classify the base's
+// cases with the head's code when a pull request re-draws the space at the pin.
 const agreementSpaceEnv = "BLIS_AGREEMENT_SPACE"
 
 func agreementDir(engine string) string {

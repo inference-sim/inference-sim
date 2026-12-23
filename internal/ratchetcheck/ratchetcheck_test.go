@@ -247,41 +247,52 @@ func TestARedrawnSpaceRebaselinesOnlyOverItsOwnCases(t *testing.T) {
 		edit(h)
 		return h
 	}
+	// What the hold gives over the base's cases: c1 moves between gaps (its cause text, say), c2
+	// leaves agreement, c3 starts what the engine refuses.
+	gapMove := [2]map[string]CaseClass{
+		{"c1": {"coverage_gap", "a"}, "c2": {"agrees", ""}},
+		{"c1": {"coverage_gap", "b"}, "c2": {"agrees", ""}},
+	}
+	leaves := [2]map[string]CaseClass{{"c2": {"agrees", ""}}, {"c2": {"coverage_gap", "a"}}}
+	defect := [2]map[string]CaseClass{{"c3": {"coverage_gap", "a"}}, {"c3": {"accepts_refused", ""}}}
 	for _, c := range []struct {
-		name string
-		head tree
-		want string // substring of the failure; "" passes
-		note string // substring of the note; "" for none
-		hold error  // what the head's agreement test over the base's space returns
-		none bool   // no hold runs
+		name    string
+		head    tree
+		want    string // substring of the failure; "" passes
+		note    string // substring of the note; "" for none
+		held    [2]map[string]CaseClass
+		holdErr error
+		none    bool // no hold runs
 	}{
-		{"vllm re-drawn at the pin", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(is)) }), "", digest(was) + " -> " + digest(is), nil, false},
-		{"sglang re-drawn at the pin", head(sglang, func(h tree) { h[sgCases] = gz(t, is); h[sgVerd] = recorded(t, sgPin, digest(is)) }), "", "pin " + sgPin, nil, false},
-		{"re-drawn, the head loosens the base's counts", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(is)) }), "could not be held to the base's counts over the base's cases: 61 cases", "", fmt.Errorf("61 cases"), false},
-		{"re-drawn, nothing holds the head", head(sglang, func(h tree) { h[sgCases] = gz(t, is); h[sgVerd] = recorded(t, sgPin, digest(is)) }), "nothing holds the head", "", nil, true},
+		{"vllm re-drawn at the pin", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(is)) }), "", digest(was) + " -> " + digest(is), gapMove, nil, false},
+		{"sglang re-drawn at the pin", head(sglang, func(h tree) { h[sgCases] = gz(t, is); h[sgVerd] = recorded(t, sgPin, digest(is)) }), "", "moved 1 between gaps", gapMove, nil, false},
+		{"re-drawn, a base case leaves agreement", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(is)) }), "c2: agreed at the base", "", leaves, nil, false},
+		{"re-drawn, a base case starts what the engine refuses", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(is)) }), "c3: BLIS starts what the engine refuses", "", defect, nil, false},
+		{"re-drawn, the sides could not be compared", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(is)) }), "could not be compared over the base's cases: no build", "", gapMove, fmt.Errorf("no build"), false},
+		{"re-drawn, nothing holds the head", head(sglang, func(h tree) { h[sgCases] = gz(t, is); h[sgVerd] = recorded(t, sgPin, digest(is)) }), "nothing holds the head", "", gapMove, nil, true},
 		{"re-drawn, 1 defect", head(vllm, func(h tree) {
 			h[vllm] = withClasses(risen, `"accepts_refused":1`)
 			h[vlCases] = gz(t, is)
 			h[verdicts] = recorded(t, oldPin, digest(is))
-		}), "1 accepts_refused cases", "", nil, false},
-		{"same cases re-recorded", head(vllm, func(h tree) { h[verdicts] = recorded(t, oldPin, digest(was)) }), "cases rose 10 -> 60", "", nil, false},
-		{"verdicts over other cases", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(was)) }), "cases rose 10 -> 60", "", nil, false},
+		}), "1 accepts_refused cases", "", gapMove, nil, false},
+		{"same cases re-recorded", head(vllm, func(h tree) { h[verdicts] = recorded(t, oldPin, digest(was)) }), "cases rose 10 -> 60", "", gapMove, nil, false},
+		{"verdicts over other cases", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(was)) }), "cases rose 10 -> 60", "", gapMove, nil, false},
 		{"re-drawn off the pin", head(sglang, func(h tree) {
 			h[sgCases] = gz(t, is)
 			h[sgVerd] = recorded(t, sgPin, digest(is))
 			h["stack.json"] = stackFile(newPin)
-		}), "cases rose 10 -> 60", "", nil, false},
+		}), "cases rose 10 -> 60", "", gapMove, nil, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ran := ""
-			HoldToBase = func(engine string, space map[string][]byte) error {
+			HoldToBase = func(engine string, space map[string][]byte) (map[string]CaseClass, map[string]CaseClass, error) {
 				ran = engine
 				for _, f := range []string{"cases.json.gz", "verdicts.json.gz", "known_causes.json"} {
 					if want := base["engines/"+engine+"/oracle/agreement/"+f]; string(space[f]) != want {
 						t.Errorf("the hold got %s %q, not the base's", f, space[f])
 					}
 				}
-				return c.hold
+				return c.held[0], c.held[1], c.holdErr
 			}
 			if c.none {
 				HoldToBase = nil

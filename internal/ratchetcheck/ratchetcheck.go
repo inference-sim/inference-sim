@@ -23,10 +23,10 @@
 //     and the cases by class;
 //   - a re-drawn space (a catalog change re-draws it) re-baselines too: when the head's cases differ
 //     from the base's, the head's verdicts were recorded at the pin over exactly those cases (their
-//     cases_sha256), the head's classes count 0 accepts_refused cases, and the head's code holds the
-//     base's code's counts over the base's own cases (HoldToBase runs the agreement test on the
-//     base's space, whose verdicts the unchanged pin keeps true), the head's counts are the new
-//     baseline;
+//     cases_sha256), the head's classes count 0 accepts_refused cases, and over the base's own cases
+//     (whose verdicts the unchanged pin keeps true) the base's and the head's code differ only in
+//     cases that move between gaps, as over an unchanged space (HoldToBase classifies every case on
+//     each side), the head's counts are the new baseline;
 //     the check says so with both cases digests and the cases by class. Either new baseline also
 //     needs every count the head commits (cases, pr_cases, classes, started) to be the head's code's
 //     over its own space (HeadCounts). Any other re-record is held to the counts;
@@ -213,11 +213,11 @@ func (sp Space) pinCommit(b []byte, ok bool) string {
 	return ""
 }
 
-// HoldToBase runs the head's agreement test for an engine over every case of another space, the base's files
-// by name (cases.json.gz, verdicts.json.gz, known_causes.json), and fails when the head loosens
-// the base's counts. The command recounts the base's code over that space first, as the base's
-// file may predate later commits, and runs go test; nil refuses every re-drawn space.
-var HoldToBase func(engine string, space map[string][]byte) error
+// HoldToBase runs the base's code and the head's code for an engine over every case of the base's
+// space, its files by name (cases.json.gz, verdicts.json.gz, known_causes.json), and returns each
+// case's class by name on each side, as CaseClasses does over an unchanged space. nil refuses every
+// re-drawn space.
+var HoldToBase func(engine string, space map[string][]byte) (base, head map[string]CaseClass, err error)
 
 // HeadCounts runs the head's agreement test for an engine over every case of the head's own
 // space, and fails unless every count the head's known_causes.json commits (cases, pr_cases,
@@ -308,13 +308,18 @@ func rebaselineOf(p string, base, head Reader, hf, bf causeFile) (bool, string, 
 		return false, "", "", err
 	}
 	if HoldToBase == nil {
-		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and nothing holds the head to the base's counts over the base's cases", p), nil
+		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and nothing holds the head to the base's code over the base's cases", p), nil
 	}
-	if err := HoldToBase(sp.Engine, map[string][]byte{"cases.json.gz": bc, "verdicts.json.gz": bv, "known_causes.json": bk}); err != nil {
-		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and the head could not be held to the base's counts over the base's cases: %v", p, err), nil
+	bcl, hcl, err := HoldToBase(sp.Engine, map[string][]byte{"cases.json.gz": bc, "verdicts.json.gz": bv, "known_causes.json": bk})
+	if err != nil {
+		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and the base's and the head's code could not be compared over the base's cases: %v", p, err), nil
 	}
-	return true, fmt.Sprintf("%s: the space was re-drawn and re-recorded at the pin %s, cases %s -> %s, with 0 %s cases: the head holds the base's counts over the base's cases, and its counts are the new baseline (%s)",
-		p, pin, was, is, defectClass, counts), "", nil
+	moved, problems := caseMoves(bcl, hcl)
+	if len(problems) > 0 {
+		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and over the base's cases the head's code moved cases not only between gaps: %s", p, listed(problems)), nil
+	}
+	return true, fmt.Sprintf("%s: the space was re-drawn and re-recorded at the pin %s, cases %s -> %s, with 0 %s cases: over the base's %d cases the head's code moved %d between gaps and no other, and its counts are the new baseline (%s)",
+		p, pin, was, is, defectClass, len(bcl), moved, counts), "", nil
 }
 
 func classString(m map[string]int) string {

@@ -23,10 +23,10 @@ const (
 // each side. nil refuses every move between causes.
 var CaseClasses func(engine string) (base, head map[string]CaseClass, err error)
 
-// caseMoves compares the base's code and the head's code case by case over one space. A case may
-// move from one gap to another (a new cause, or a count that rises), since it was a gap in the base
-// already; it may not leave agreement, start what the engine refuses, or change whether a verdict
-// is recorded. It returns how many cases moved and one problem per case that may not.
+// caseMoves compares the base's code and the head's code case by case over one space (an unchanged
+// one, or the base's when the head re-draws it). A case may move from one gap to another (a new
+// cause, or a count that rises), since it was a gap in the base already; it may not leave
+// agreement, start what the engine refuses, or change whether a verdict is recorded. It returns how many cases moved and one problem per case that may not.
 func caseMoves(base, head map[string]CaseClass) (int, []string) {
 	var problems []string
 	moved := 0
@@ -57,6 +57,15 @@ func caseMoves(base, head map[string]CaseClass) (int, []string) {
 	}
 	sort.Strings(problems)
 	return moved, problems
+}
+
+// listed prints the first 20 problems and how many more there are.
+func listed(problems []string) string {
+	const shown = 20
+	if len(problems) <= shown {
+		return fmt.Sprint(problems)
+	}
+	return fmt.Sprintf("%v; and %d more", problems[:shown], len(problems)-shown)
 }
 
 // sameSpace reports whether cause file p's space is the same at the base and the head: the same
@@ -116,13 +125,7 @@ func moves(p string, hf causeFile) (note, problem string, err error) {
 	}
 	problems = append(problems, countsOf(head, hf)...)
 	if len(problems) > 0 {
-		const shown = 20
-		more := ""
-		if len(problems) > shown {
-			more = fmt.Sprintf("; and %d more", len(problems)-shown)
-			problems = problems[:shown]
-		}
-		return "", fmt.Sprintf("%s: causes moved over an unchanged space, and not only between gaps: %v%s", p, problems, more), nil
+		return "", fmt.Sprintf("%s: causes moved over an unchanged space, and not only between gaps: %s", p, listed(problems)), nil
 	}
 	if HeadCounts == nil {
 		return "", fmt.Sprintf("%s: causes moved over an unchanged space, and nothing checks the head's counts against its code", p), nil
