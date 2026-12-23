@@ -12,6 +12,7 @@ The choice lists are the committed cases' (the generator reads them from SGLang 
 
 Usage: python -I oracle/agreement/test_agreement_space.py
 """
+import ast
 import gzip
 import hashlib
 import importlib.util
@@ -21,6 +22,7 @@ import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ORACLE = os.path.dirname(HERE)
 CATALOG = os.path.join(HERE, "..", "..", "..", "..", "substrate", "catalog")
 
 
@@ -80,6 +82,27 @@ class Space(unittest.TestCase):
             if os.path.exists(plain):
                 with open(plain, "rb") as f:
                     self.assertEqual(got, hashlib.sha256(f.read()).hexdigest(), m)
+
+
+class Harness(unittest.TestCase):
+    def test_the_hash_covers_every_oracle_module_the_harness_imports(self):
+        """harness_sha256 covers each oracle module that any hashed one imports, at the top or inside a
+        function (stubs, which the forked children import), so a change to one re-records."""
+        sys.path.insert(0, ORACLE)
+        try:
+            record.load_harness()
+        finally:
+            sys.path.remove(ORACLE)
+        files = set(record.harness_files())
+        for f in sorted(files):
+            for node in ast.walk(ast.parse(open(f).read(), f)):
+                names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                    [node.module] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else []
+                for n in names:
+                    mod = os.path.realpath(os.path.join(ORACLE, n.split(".")[0] + ".py"))
+                    if os.path.exists(mod):
+                        self.assertIn(mod, files, "%s imports %s, which harness_sha256 leaves out" % (os.path.relpath(f, ORACLE), n))
+        self.assertIn(os.path.realpath(os.path.join(ORACLE, "stubs.py")), files)
 
 
 class Reuse(unittest.TestCase):

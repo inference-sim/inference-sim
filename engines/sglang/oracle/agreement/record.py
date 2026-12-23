@@ -145,16 +145,28 @@ def read_maybe_gz(path):
     return gzip.decompress(b) if path.endswith(".gz") else b
 
 
+def load_harness():
+    """Import, in this process, every oracle module the cases run, so harness_sha256 hashes it:
+    forkpool and run_serverargs, and stubs, which only the forked children import
+    (run_serverargs.stub_cuda_packages); importing it installs nothing. Needs ORACLE on sys.path."""
+    import forkpool
+    import run_serverargs
+    import stubs  # noqa: F401
+    return forkpool, run_serverargs
+
+
+def harness_files():
+    """The oracle code this process has loaded: every module under the engine's oracle directory."""
+    return sorted({os.path.realpath(m.__file__) for m in list(sys.modules.values())
+                   if getattr(m, "__file__", None) and os.path.realpath(m.__file__).startswith(ORACLE + os.sep)})
+
+
 def harness_sha256():
-    """The oracle code this process has loaded: every module under the engine's oracle directory, by
-    path and content. A reused verdict needs the same code."""
-    root = ORACLE
-    files = sorted({os.path.realpath(m.__file__) for m in list(sys.modules.values())
-                    if getattr(m, "__file__", None) and os.path.realpath(m.__file__).startswith(root + os.sep)})
+    """harness_files by path and content. A reused verdict needs the same code."""
     h = hashlib.sha256()
-    for f in files:
+    for f in harness_files():
         with open(f, "rb") as g:
-            h.update(os.path.relpath(f, root).encode() + b"\0" + g.read() + b"\0")
+            h.update(os.path.relpath(f, ORACLE).encode() + b"\0" + g.read() + b"\0")
     return h.hexdigest()
 
 
@@ -219,8 +231,7 @@ def main(argv):
     commit = subprocess.run(["git", "-C", src, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     tmp = tempfile.mkdtemp(prefix="agreement-models-")
     missing = materialize(catalog, fetched, sorted(spec["models"]), tmp)
-    import forkpool
-    import run_serverargs
+    forkpool, run_serverargs = load_harness()
 
     only = None
     if os.environ.get("AGREEMENT_ONLY"):  # a JSON list of case names: record those alone (the per-PR subset)
