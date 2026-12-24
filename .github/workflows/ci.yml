@@ -1568,9 +1568,29 @@ jobs:
       - name: Setup Go
         uses: ./.github/actions/go-toolchain
 
+      # With a stewardship record, the approver (LIF-8) and coverage (D12) checks read the team
+      # record and the required configurations that stewardship-nightly.yml keeps on the branch
+      # stewardship-state, and judge only the spaces new against the merge base.
       - name: Every catalog entry validates
         working-directory: substrate
-        run: go run ./validate/cmd/validate-catalog catalog
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          args=()
+          if compgen -G 'catalog/stewardship/records/*.yaml' > /dev/null; then
+            git fetch -q --depth=1 origin stewardship-state
+            git show FETCH_HEAD:members.yaml > "$RUNNER_TEMP/members.yaml"
+            git show FETCH_HEAD:required.yaml > "$RUNNER_TEMP/required.yaml"
+            args+=(-members "$RUNNER_TEMP/members.yaml" -require "$RUNNER_TEMP/required.yaml")
+            if [ -n "$BASE_SHA" ]; then
+              git fetch -q --depth=1 origin "$BASE_SHA"
+              mkdir -p "$RUNNER_TEMP/base"
+              git archive "$BASE_SHA:substrate" catalog | tar -x -C "$RUNNER_TEMP/base"
+              args+=(-base "$RUNNER_TEMP/base/catalog")
+            fi
+          fi
+          go run ./validate/cmd/validate-catalog "${args[@]}" catalog
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

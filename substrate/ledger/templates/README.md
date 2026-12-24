@@ -1,4 +1,4 @@
-# Stewarding a chip: grids, attempts and the candidate gate
+# Stewarding a chip: grids, attempts, the candidate gate and support levels
 
 This guide is for a chip's steward (design LIF-8, D12, VAL-6). It starts where the ledger's
 [Stewarded sources](../../catalog/ledger/README.md#stewarded-sources) section ends: the steward
@@ -65,6 +65,12 @@ configuration, which numbers the attempt (attempts at a configuration count from
 the draw), stamps the fingerprint and pins the data; `ledger grid-status -configs catalog GRID`
 lists the configurations. A merged submission file is never changed, so each pull request adds a
 new file.
+
+The data file a measured attempt pins is one JSON document, `schemas/steward-measurement.v1.json`
+of the accuracy dashboard: `kind: StewardshipMeasurement`, the `configuration` measured, the
+`requests` the benchmark sent (`input_tokens` and `output_tokens` of each), and the client's
+`ttft_mean_ms` and `tpot_mean_ms` over them. The dashboard replays exactly those requests at the
+configuration's concurrency; a file whose hash or configuration differs is not scored.
 
 ### Attempt fields
 
@@ -143,6 +149,27 @@ passes only if the whole-run gate passes every lane. The pull request that lands
 verdict lands exactly the pre-registered values in `registry/coefficients/<SET_NAME>.yaml`;
 `ledger check-base` refuses any other.
 
+## 4. Support levels and refresh items
+
+Every night the dashboard computes a support level for each catalog chip and engine from
+`ledger support-inputs` (design COV-14), naming the release whose prices it judged: **priced**
+(the cost model prices it), **calibrated** (every selected coefficient is measured, calibrated or
+not charged), **steward-checked** (a closed release grid judging the release, with no missing
+point and no lane worse than the margin, has a band within the bound) or **validated** (independent
+anchors at `min_points` role keys within the bound; they override the steward's). A release that
+moved the chip's prices, other than entries a passing verdict landed, publishes no level above
+calibrated until a grid judges it. The stewarded band is published per chip with its interval,
+beside the headline and never in it.
+
+The stewardship nightly (`../.github/workflows/stewardship-nightly.yml`) opens one refresh item per
+chip, engine and trigger: a lane regression, a disagreement between the independent and stewarded
+bands, prices that moved, or a steward team GitHub no longer has. GitHub cannot assign an issue
+to a team, so the item carries the label `steward-refresh` and mentions the team. Its window
+closes at the second MINOR or MAJOR release cut after it opened. An item still open then stops
+the stewarded evidence counting and the release's carry-forward of the chip's values; it refuses
+no run. The nightly also records each team's members and departures on the `stewardship-state`
+branch, which the catalog check reads.
+
 ## Commands
 
 | Command | Who runs it |
@@ -155,3 +182,6 @@ verdict lands exactly the pre-registered values in `registry/coefficients/<SET_N
 | `ledger preregister -id ID -chip CHIP -engine ENGINE -out FILE SET_FILE` | the fitting template |
 | `ledger draw-grids (-release COMMIT \| -candidate ID) ...` | the release and gate jobs |
 | `ledger steward-gate -candidate ID ...` | the gate job |
+| `ledger support-inputs -release COMMIT -registry DIR ...` | the dashboard's nightly |
+| `ledger teams`, `ledger members ...`, `ledger refresh-items ...` | the stewardship nightly |
+| `ledger carry-forward ...` | the release job |

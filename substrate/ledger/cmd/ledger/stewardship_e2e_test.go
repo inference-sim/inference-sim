@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -283,6 +285,105 @@ func (s *stewardRun) times(name, at string, cuts []steward.Cut, submitted map[st
 	return s.path("scratch/" + name + ".yaml")
 }
 
+// publish runs what the scoring reads for the release's support level and stewarded band
+// (COV-14): the release grid's prospective anchor units and missing points, and the prices the
+// landing moved; then the nightly job's refresh items (LIF-9). The dashboard computes the level
+// and the band from these support inputs (accuracy-dashboard orchestrator/steward).
+func (s *stewardRun) publish(base, times string, rel *stewardship.Grid) {
+	t := s.t
+	t.Helper()
+	set, err := os.ReadFile(s.path("candidates/example-npu-vllm-step-1.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write("registry/gates/steward/sets/example-npu-vllm-step-1.yaml", string(set))
+	s.ledger("support-inputs", "-release", e2eCommit, "-registry", s.path("registry"), "-previous", filepath.Join(base, "registry"),
+		"-gates", s.gates(), "-engines", "vllm", "-times", times, "-out", s.path("scratch/support.json"), s.ledgerDir())
+	var in ledger.SupportInputs
+	raw, err := os.ReadFile(s.path("scratch/support.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		t.Fatal(err)
+	}
+	chips := map[string]ledger.ChipSupport{}
+	for _, c := range in.Chips {
+		chips[c.Chip] = c
+	}
+	npu, h100 := chips["example-npu"], chips["h100"]
+	landed := []string{"cost-model-example/example_step_overhead"}
+	if npu.Steward == nil || npu.Steward.Organization != "Example Accelerators" || !npu.Priced || npu.Calibrated.Holds ||
+		!slices.Equal(npu.Sources, []string{e2eSource}) || !slices.Equal(npu.PricesChanged, landed) || !slices.Equal(npu.StewardLanded, landed) {
+		t.Errorf("example-npu: %+v", npu)
+	}
+	if in.MinPoints != 10 || in.ErrorBoundPct != ledger.SupportErrorBoundPct {
+		t.Errorf("thresholds: %d, %v", in.MinPoints, in.ErrorBoundPct)
+	}
+	if h100.Steward != nil || len(h100.ReleaseGrids) != 0 || len(h100.PricesChanged) != 0 {
+		t.Errorf("h100, with no steward, and an entry scoped to example-npu changed: %+v", h100)
+	}
+	anchors := s.published("anchor")
+	if len(npu.ReleaseGrids) != 1 {
+		t.Fatalf("release grids: %+v", npu.ReleaseGrids)
+	}
+	g := npu.ReleaseGrids[0]
+	if g.Grid != rel.ID() || !g.Closed || !slices.Equal(missingConfigs(g.Missing), configs(rel.Configurations[2:6])) || len(g.Units) != 8 {
+		t.Errorf("release grid: closed %v, missing %v, %d units", g.Closed, g.Missing, len(g.Units))
+	}
+	for _, u := range g.Units {
+		if !anchors[u.UnitID] || u.SHA256 == "" {
+			t.Errorf("unit %s at %+v: an anchor %v, pinned %q", u.UnitID, u.Configuration, anchors[u.UnitID], u.SHA256)
+		}
+	}
+
+	// The nightly's record of the team, which the approver check reads (LIF-8).
+	if got := s.ledger("teams", s.path("catalog")); got != "example-accelerators/stewards\texample-npu\n" {
+		t.Errorf("teams: %q", got)
+	}
+	s.write("scratch/current.json", `{"example-accelerators/stewards": ["example-engineer"]}`)
+	s.ledger("members", "-current", s.path("scratch/current.json"), "-times", times, "-today", "2027-04-02", "-out", s.path("scratch/members.yaml"))
+	s.ledger("validate", "-members", s.path("scratch/members.yaml"), s.path("catalog"))
+
+	findings := s.path("scratch/findings.yaml")
+	s.writeYAML("scratch/findings.yaml", ledger.RefreshFindings{Kind: ledger.KindRefreshFindings, Findings: []ledger.Finding{
+		{Chip: "example-npu", Engine: "vllm", Trigger: "lane_regression", Detail: "grid example-npu-vllm-1 has 4 missing points"},
+		{Chip: "h100", Engine: "vllm", Trigger: "prices_moved", Detail: "no steward"}}})
+	s.write("scratch/issues.json", "[]")
+	var plan ledger.RefreshPlan
+	if err := json.Unmarshal([]byte(s.ledger("refresh-items", "-issues", s.path("scratch/issues.json"), "-times", times, "-findings", findings, s.path("catalog"))), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Open) != 1 || plan.Open[0].Chip != "example-npu" || !strings.Contains(plan.Open[0].Body, "@example-accelerators/stewards") {
+		t.Fatalf("refresh items: %+v", plan.Open)
+	}
+	issues, _ := json.Marshal([]ledger.Issue{{Number: 7, State: "OPEN", Body: plan.Open[0].Body, CreatedAt: "2027-04-02T00:00:00Z"}})
+	s.write("scratch/issues.json", string(issues))
+	if err := json.Unmarshal([]byte(s.ledger("refresh-items", "-issues", s.path("scratch/issues.json"), "-times", times, "-findings", findings, s.path("catalog"))), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Open) != 0 || len(plan.Items) != 1 || plan.Items[0].Lapsed {
+		t.Errorf("the next night: %+v", plan)
+	}
+}
+
+func configs(cs []stewardship.Configuration) []ledger.GridConfig {
+	var out []ledger.GridConfig
+	for _, c := range cs {
+		out = append(out, ledger.GridConfig{Model: c.Model, TP: c.Layout.TP, PP: c.Layout.PP, DP: c.Layout.DP, ExpertParallel: c.Layout.ExpertParallel,
+			Workload: c.Workload, Concurrency: c.Concurrency})
+	}
+	return out
+}
+
+func missingConfigs(ps []ledger.GridPoint) []ledger.GridConfig {
+	var out []ledger.GridConfig
+	for _, p := range ps {
+		out = append(out, p.Configuration)
+	}
+	return out
+}
+
 // The whole procedure on fictional data: record, space, release draw, candidate
 // pre-registration and draw, attempts (valid, failed, late, misnumbered, over the bound, of
 // another fingerprint, and missing), the deadline, the gate's verdicts, the budget, the landing
@@ -451,6 +552,9 @@ func TestStewardshipEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.ledger("check-base", baseLedger, s.ledgerDir())
+
+	// Publishing: the support inputs the dashboard's scoring reads, and the nightly's refresh items.
+	s.publish(base, times, rel)
 
 	// Grids and attempts, once merged, stay as they are.
 	s.edit(rel.ID(), "late", 0, func(a *stewardship.Attempt) { a.Number = 2 })

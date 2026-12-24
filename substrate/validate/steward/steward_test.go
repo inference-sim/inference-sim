@@ -229,3 +229,28 @@ func TestLoadAnswersForAChip(t *testing.T) {
 		t.Error("Load read records that Check refuses")
 	}
 }
+
+// A night records who left each team since the last night, on that day, and keeps every earlier
+// departure; a team the night could not read keeps its record (LIF-8).
+func TestRecordMembershipRecordsDepartures(t *testing.T) {
+	before := &Membership{Kind: "TeamMembership", Teams: []Team{
+		{Team: "example-accelerators/stewards", Members: []string{"a", "b", "c"}, Departed: []Departure{{Login: "z", Left: "2026-10-01"}}},
+		{Team: "example-other/stewards", Members: []string{"x"}}}}
+	m := RecordMembership(before, map[string][]string{"example-accelerators/stewards": {"C", "a", "d"}}, "2026-12-24")
+	team := m.Teams[0]
+	if team.Team != "example-accelerators/stewards" || strings.Join(team.Members, ",") != "C,a,d" {
+		t.Fatalf("members: %+v", team)
+	}
+	if len(team.Departed) != 2 || team.Departed[0].Login != "z" || team.Departed[1] != (Departure{Login: "b", Left: "2026-12-24"}) {
+		t.Errorf("departures: %+v", team.Departed)
+	}
+	if len(m.Teams) != 2 || m.Teams[1].Members[0] != "x" {
+		t.Errorf("an unread team: %+v", m.Teams)
+	}
+	m.Releases = []Release{{Version: "v1.2.0", Date: "2027-01-10"}, {Version: "v1.3.0", Date: "2027-02-10"}}
+	for date, want := range map[string]bool{"2027-01-11": true, "2027-02-11": false} {
+		if got, _ := m.ActsFor("example-accelerators/stewards", "b", date, 1); got != want {
+			t.Errorf("b on %s acts %v, want %v", date, got, want)
+		}
+	}
+}

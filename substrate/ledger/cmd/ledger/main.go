@@ -52,6 +52,21 @@
 //	    Draw the release grids of the active stewarded chips, or a candidate's grid (D12).
 //	ledger steward-gate -candidate ID -set FILE [-lanes FILE] -times FILE -out FILE LEDGER   (seed-holding)
 //	    Write the gate's verdict on a steward's candidate after its grid's deadline (VAL-6).
+//	ledger support-inputs -release COMMIT -registry DIR [-previous DIR] [-lowered ENGINE]... [-conformance CHIP/ENGINE=RESULT]... -times FILE [-out FILE] LEDGER
+//	    What the substrate holds for each catalog chip and engine's support level at a release
+//	    (COV-14): priced, the calibrated condition, the steward, the price changes and the
+//	    release grids with their prospective anchor units and missing points. The dashboard's
+//	    scoring computes the level and the stewarded band from it. Offline.
+//	ledger refresh-items -issues FILE -times FILE [-findings FILE]... CATALOG
+//	    The nightly job's refresh items (LIF-9): which to open, one per chip, engine and
+//	    trigger, and the window of each open one. Offline.
+//	ledger members -current FILE [-previous FILE] -times FILE -today DAY -out FILE
+//	    The TeamMembership record of the next night: the teams' members, and who left since.
+//	ledger teams CATALOG
+//	    Each active stewardship record's team and chips, for the nightly job.
+//	ledger carry-forward -issues FILE -times FILE [-gates DIR] [-coefficients DIR] CATALOG
+//	    The release's check that a chip whose release grid shows a regression carries the last
+//	    unregressed release's value for each value its steward proposed since (VAL-6, D12).
 //	ledger generate-aliases -source S -reason TEXT -out FILE BASE DIR
 //	    Generate the alias table that pairs BASE's and DIR's identities for the same records.
 //	ledger scan-roles ROOT
@@ -138,7 +153,7 @@ func (u usageError) Error() string { return u.msg }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: ledger <ingest-inferencex|ingest-configiq|configiq-assets|ingest-vllm-perf|ingest-sglang-nightly|sglang-nightly-assets|ingest-sglang-traces|supplement-records|pin-supplement|feed|check|check-generated|check-base|validate|grid-status|attempt|fit-entry|candidate-hash|preregister|draw-grids|steward-gate|generate-aliases|scan-roles|lint-workflows|release|join|partition-prep|check-report|candidate-units|measured-inferencex|aggregate|method-error|transfer-error> ...")
+		_, _ = fmt.Fprintln(stderr, "usage: ledger <ingest-inferencex|ingest-configiq|configiq-assets|ingest-vllm-perf|ingest-sglang-nightly|sglang-nightly-assets|ingest-sglang-traces|supplement-records|pin-supplement|feed|check|check-generated|check-base|validate|grid-status|attempt|fit-entry|candidate-hash|preregister|draw-grids|steward-gate|support-inputs|refresh-items|members|teams|carry-forward|generate-aliases|scan-roles|lint-workflows|release|join|partition-prep|check-report|candidate-units|measured-inferencex|aggregate|method-error|transfer-error> ...")
 		return 2
 	}
 	cmds := map[string]func([]string, io.Writer) error{
@@ -160,6 +175,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"preregister":           cmdPreregister,
 		"draw-grids":            cmdDrawGrids,
 		"steward-gate":          cmdStewardGate,
+		"support-inputs":        cmdSupportInputs,
+		"refresh-items":         cmdRefreshItems,
+		"members":               cmdMembers,
+		"teams":                 cmdTeams,
+		"carry-forward":         cmdCarryForward,
 		"generate-aliases":      cmdGenerateAliases,
 		"scan-roles":            cmdScanRoles,
 		"lint-workflows":        cmdLintWorkflows,

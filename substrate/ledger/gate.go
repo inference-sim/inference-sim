@@ -53,6 +53,30 @@ func GateMinPoints(gates string) (int, error) {
 	return n, nil
 }
 
+// GateMargin reads margin.error, the margin d of VAL-6 as a relative error, from the gate
+// defaults in gates (defaults.yaml).
+func GateMargin(gates string) (float64, error) {
+	p := filepath.Join(gates, "defaults.yaml")
+	var d map[string]any
+	if err := decodeStrictFile(p, &d); err != nil {
+		return 0, err
+	}
+	m, _ := d["margin"].(map[string]any)
+	var e float64
+	switch v := m["error"].(type) {
+	case float64:
+		e = v
+	case int:
+		e = float64(v)
+	default:
+		return 0, fmt.Errorf("%s: margin.error: %v, want a margin of 0 or more", p, m["error"])
+	}
+	if e < 0 {
+		return 0, fmt.Errorf("%s: margin.error: %v, want a margin of 0 or more", p, e)
+	}
+	return e, nil
+}
+
 // StewardCandidate is a steward's pre-registration of a candidate. Its values are the entries
 // of the coefficient set whose scope names the chip and no other hardware (CandidateEntries);
 // only their hash is committed before the grid is drawn, which fixes them first (D12).

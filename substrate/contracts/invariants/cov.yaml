@@ -78,8 +78,15 @@
       A scorer check that every scored point is an anchor unit from the release's embedded anchor list
     runs: pull_request
     status: new
+  - repo: accuracy-dashboard
+    check: >-
+      A test that a stewarded prospective anchor unit is scored only in its release grid's paired
+      supplement, never in the summary or prospective accuracy
+    runs: pull_request
+    status: ci
+    test: orchestrator/steward/test_levels.py
   review: null
-  status: new
+  status: partial
   target:
     status: ci
     milestone: 2
@@ -186,8 +193,15 @@
       A test that each published pull date is no earlier than the newest measurement it covers
     runs: pull_request
     status: new
+  - repo: accuracy-dashboard
+    check: >-
+      A test that the paired supplement scores a closed release grid's prospective anchor units once,
+      against the release it judges and the one before it, and changes no other score
+    runs: pull_request
+    status: ci
+    test: orchestrator/steward/test_levels.py
   review: null
-  status: new
+  status: partial
   target:
     status: ci
     milestone: 3
@@ -225,6 +239,13 @@
     check: A publish check that refuses a figure under the minimum count
     runs: pull_request
     status: new
+  - repo: accuracy-dashboard
+    check: >-
+      A test that the support build refuses a summary holding a stewarded point, and that the stewarded
+      band is published per chip with its interval beside the headline, which it does not change
+    runs: pull_request
+    status: ci
+    test: 'orchestrator/steward/test_levels.py; web/src/support.test.tsx'
   review: null
   status: partial
   target:
@@ -279,12 +300,29 @@
   note: >-
     Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
 - id: COV-14
-  scope: []
-  checks: []
+  scope:
+  - accuracy-dashboard
+  - blis-substrate
+  checks:
+  - repo: blis-substrate
+    check: >-
+      A test that the support inputs name every catalog chip and engine with its calibrated condition
+      (the method test), the entries a release moved, the entries a steward landed, and each release
+      grid's units and missing points
+    runs: pull_request
+    status: ci
+    test: 'ledger: TestCalibratedConditionIsTheMethodTest; ledger/cmd/ledger: TestStewardshipEndToEnd'
+    known_bad: 'ledger: TestCalibratedConditionIsTheMethodTest'
+  - repo: accuracy-dashboard
+    check: >-
+      A test that each level holds only on its condition and names the release it judged, that
+      independent anchors at min_points override the steward's, and that a release that moved a chip's
+      prices publishes no level above calibrated until a grid judges it
+    runs: pull_request
+    status: ci
+    test: orchestrator/steward/test_levels.py
   review: null
-  status: new
+  status: ci
   target:
     status: ci
-    milestone: 5
-  note: >-
-    Added with design v11.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+    milestone: null

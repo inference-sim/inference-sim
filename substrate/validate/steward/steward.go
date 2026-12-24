@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -366,6 +367,33 @@ func (m *Membership) ActsFor(team, login, date string, window int) (bool, string
 		return false, ""
 	}
 	return true, "the membership input lists no team " + team
+}
+
+// RecordMembership is the record of the next night: each team's members are now's, and a
+// login on a team's members before and not now has left it today, added to the departures
+// kept from before. GitHub reports no departure, so the record is the only source of one.
+// A team now does not list keeps its record from before. Releases are left for the caller.
+func RecordMembership(before *Membership, now map[string][]string, today string) *Membership {
+	m := &Membership{Kind: "TeamMembership", Teams: []Team{}, Releases: []Release{}}
+	old := map[string]Team{}
+	for _, t := range before.Teams {
+		old[t.Team] = t
+	}
+	for _, name := range sortedKeys(now) {
+		t := Team{Team: name, Members: append([]string{}, now[name]...), Departed: append([]Departure{}, old[name].Departed...)}
+		sort.Strings(t.Members)
+		for _, login := range old[name].Members {
+			if !slices.ContainsFunc(t.Members, func(x string) bool { return strings.EqualFold(x, login) }) {
+				t.Departed = append(t.Departed, Departure{Login: login, Left: today})
+			}
+		}
+		m.Teams = append(m.Teams, t)
+		delete(old, name)
+	}
+	for _, name := range sortedKeys(old) {
+		m.Teams = append(m.Teams, old[name])
+	}
+	return m
 }
 
 // cuts counts the MINOR and MAJOR releases cut after from and on or before to.

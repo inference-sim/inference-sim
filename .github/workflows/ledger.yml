@@ -62,6 +62,7 @@ jobs:
     environment: ledger
     permissions:
       contents: read
+      issues: read
       pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,6 +75,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
+      # While a stewarded chip's latest judged release grid shows a regression, the release carries
+      # the last unregressed release's value for each value its steward proposed since, until a
+      # refresh passes the gate; never while the chip's refresh item is past its window.
+      - name: The values a regressed stewarded chip carries (VAL-6 Reach, D12)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh issue list --repo "$GITHUB_REPOSITORY" --label steward-refresh --state all --limit 1000 \
+            --json number,state,body,createdAt > "$RUNNER_TEMP/issues.json"
+          go run ./ledger/cmd/ledger carry-forward -issues "$RUNNER_TEMP/issues.json" -times "$RUNNER_TEMP/times.json" catalog
       - name: Compute fit and anchor
         env:
           LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
