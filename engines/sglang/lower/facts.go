@@ -108,9 +108,12 @@ type archFacts struct {
 	dsa           bool
 	dsaIndexKpool *int
 	asymmetricKV  bool
-	// fp8Block is the block size of the architecture's fp8 checkpoint
-	// (quantization_config.weight_block_size), which the graph's weight_dtype does not carry.
-	fp8Block []int
+	// mixedWidths is an architecture whose checkpoints' per-node widths the lowering reads where the
+	// graph states no quantization method or block of its own: DeepSeek-V3's and GLM-5's NVFP4 routed
+	// experts beside BF16 layers (deepseek-r1-0528-fp4-v2, glm-5-nvfp4), whose config.json declares no
+	// quantization. Without it a graph of mixed node widths is refused, since its method is not read.
+	// A checkpoint that states its block (quant_block) needs no entry.
+	mixedWidths bool
 	// modelOptNotLowered is an architecture whose ModelOpt (NVFP4) checkpoint takes a path this lowering
 	// does not model, so a graph stating quant_method modelopt is refused by that cause rather than lowered
 	// as unquantized experts.
@@ -163,21 +166,18 @@ func ptr[T any](v T) *T { return &v }
 var archTable = map[string]archFacts{
 	// The dense decoder-only architectures: SGLang's resolution has no model override for them
 	// (arg_groups/model_overrides/ names none), so the oracle's cases on them are the check.
-	// Qwen3's fp8 checkpoint (Qwen/Qwen3-14B-FP8) is block-quantized: its config.json states
-	// quantization_config {quant_method: fp8, weight_block_size: [128, 128]}, the two facts
-	// run_serverargs.py model_facts reads from it.
 	"LlamaForCausalLM":      {modelType: "llama"},
 	"Qwen2ForCausalLM":      {modelType: "qwen2"},
-	"Qwen3ForCausalLM":      {modelType: "qwen3", fp8Block: []int{128, 128}},
+	"Qwen3ForCausalLM":      {modelType: "qwen3"},
 	"MistralForCausalLM":    {modelType: "mistral"},
 	"GraniteForCausalLM":    {modelType: "granite"},
-	"DeepseekV3ForCausalLM": {modelType: "deepseek_v3", asymmetricKV: true, fp8Block: []int{128, 128}},
-	"GlmMoeDsaForCausalLM":  {modelType: "glm_moe_dsa", dsa: true, dsaIndexKpool: ptr(1), fp8Block: []int{128, 128}},
+	"DeepseekV3ForCausalLM": {mixedWidths: true, modelType: "deepseek_v3", asymmetricKV: true},
+	"GlmMoeDsaForCausalLM":  {mixedWidths: true, modelType: "glm_moe_dsa", dsa: true, dsaIndexKpool: ptr(1)},
 	// DeepSeek-V4 and V4.1 (the oracle's model_facts for both are in config/testdata/serverargs.json):
 	// fp8 checkpoints with ue8m0 scales whose routed experts are 4-bit floats. V4.1 is read as V4
 	// after SGLang's config translation, with its own model_type and a [32, 32] block.
-	"DeepseekV4ForCausalLM": {modelType: "deepseek_v4", fp8Block: []int{128, 128}, scaleFmt: "ue8m0", fp4Experts: true, compressedKV: true},
-	"DeepseekV41ForCausalLM": {modelType: "deepseek_v41", translatedTo: "DeepseekV4ForCausalLM", fp8Block: []int{32, 32},
+	"DeepseekV4ForCausalLM": {mixedWidths: true, modelType: "deepseek_v4", scaleFmt: "ue8m0", fp4Experts: true, compressedKV: true},
+	"DeepseekV41ForCausalLM": {mixedWidths: true, modelType: "deepseek_v41", translatedTo: "DeepseekV4ForCausalLM",
 		scaleElements: 32, scaleFmt: "ue8m0", fp4Experts: true, textOnlyMultimodal: true, compressedKV: true},
 	// Kimi K2.5: a DeepSeek-V3 text model (MLA, routed experts) behind a MoonViT vision tower (the oracle's
 	// model_facts, cases kimik25-*). The tower's depth and width are read from the graph's encoder
@@ -189,7 +189,7 @@ var archTable = map[string]archFacts{
 	// cases minimaxm25-*).
 	// Its ModelOpt FP4 checkpoint runs the routed FlashInfer TRT-LLM experts on SM100
 	// (model_overrides/minimax_m2.py:23-28@c4af57ff), which is not lowered here.
-	"MiniMaxM2ForCausalLM": {modelType: "minimax_m2", fp8Block: []int{128, 128},
+	"MiniMaxM2ForCausalLM": {mixedWidths: true, modelType: "minimax_m2",
 		modelOptNotLowered: "a ModelOpt FP4 checkpoint of MiniMaxM2ForCausalLM (its routed TRT-LLM NVFP4 experts)"},
 	// GPT-OSS: sliding-window and full attention with learned sinks over MXFP4 experts (the oracle's
 	// model_facts, cases gptoss-*).
@@ -197,17 +197,17 @@ var archTable = map[string]archFacts{
 	// Nemotron-H: a hybrid of Mamba2 and attention layers over latent routed experts.
 	"NemotronHForCausalLM": {modelType: "nemotron_h", mlpHiddenAct: "relu2"},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
-	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128}, nestedHidden: true,
+	"Qwen3_5MoeForConditionalGeneration": {mixedWidths: true, modelType: "qwen3_5_moe", nestedHidden: true,
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},
 	// Dense Qwen3.5 (qwen3.8-27b): the same hybrid with a dense MLP; the oracle's model_facts (cases qwen35dense-*)
 	// read the vision tower as 24 layers of width 1152.
-	"Qwen3_5ForConditionalGeneration": {modelType: "qwen3_5", fp8Block: []int{128, 128}, nestedHidden: true,
+	"Qwen3_5ForConditionalGeneration": {mixedWidths: true, modelType: "qwen3_5", nestedHidden: true,
 		multimodal: true, textModelType: "qwen3_5_text", visionLayers: 24, visionHidden: 1152},
 	// Mixtral and Qwen3 MoE: grouped-query attention over routed experts, bf16 checkpoints (the oracle's model_facts,
 	// cases mixtral-* and qwen3moe-*). Mixtral has no model override (arg_groups/model_overrides/ names none); Qwen3
 	// MoE takes the Qwen3 family's (model_overrides/qwen3_moe.py:32-43@c4af57ff).
 	"MixtralForCausalLM":  {modelType: "mixtral"},
-	"Qwen3MoeForCausalLM": {modelType: "qwen3_moe", fp8Block: []int{128, 128}},
+	"Qwen3MoeForCausalLM": {mixedWidths: true, modelType: "qwen3_moe"},
 	// Laguna (models/laguna.py@c4af57ff): grouped-query attention, sliding-window on three layers of four, with a
 	// softplus output gate per head, over 256 routed experts and one shared expert, bf16 (the oracle's model_facts,
 	// cases laguna-s21-*). SGLang has no model override for it (arg_groups/model_overrides/ names none). Its
@@ -306,7 +306,11 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	// A compressed-tensors int4 graph states its method (quant_method), so its bf16 attention nodes are the
 	// method's ignore list, not an unread method; the int4 branch below decides whether its layout is one taken.
 	ctInt4 := g.Global.WeightDType == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors"
-	if t.fp8Block == nil && !ctInt4 && !mxfp4 && !modeloptMixed {
+	// A checkpoint that states its quantization block (quantization_config.weight_block_size, the
+	// graph's quant_block) is one whose method the graph reads, so its nodes of another width are the
+	// method's unquantized modules (a block-FP8 checkpoint's BF16 head), not an unread method.
+	block := g.Global.QuantBlock
+	if len(block) == 0 && !t.mixedWidths && !ctInt4 && !mxfp4 && !modeloptMixed {
 		var mixed model.DType
 		g.EachNode(func(_ string, n model.Node) {
 			if n.WeightDType != "" && n.WeightDType != g.Global.WeightDType {
@@ -329,14 +333,16 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		f.QuantMethod = &m
 	case model.DTypeBF16:
 	case model.DTypeFP8:
-		// The fp8 checkpoint of these architectures is block-quantized (the oracle's model_facts
-		// record weight_block_size); a graph that states a scale of another block is a different
-		// quant method.
-		if s := g.Global.WeightScale; t.fp8Block == nil || s != nil && s.Elements != cmp.Or(t.scaleElements, t.fp8Block[0]*t.fp8Block[1]) {
+		// A block-FP8 checkpoint states its block, the quant_weight_block_size SGLang's ModelConfig
+		// reads from quantization_config (the oracle's model_facts). An fp8 graph that states none is
+		// scaled per tensor or per channel, which this lowering does not model; one whose resident
+		// scale is not its block's (cmp.Or: DeepSeek-V4.1 holds one scale per 1 x 32 of a 32 x 32
+		// block) is a different method. Both are refused rather than given a block.
+		if s := g.Global.WeightScale; len(block) != 2 || s != nil && s.Elements != cmp.Or(t.scaleElements, block[0]*block[1]) {
 			return config.ModelFacts{}, &NotLowered{Name: "fp8 weights of another block scale", Issue: issueLower}
 		}
 		m := "fp8"
-		f.QuantMethod, f.QuantWeightBlockSize = &m, slices.Clone(t.fp8Block)
+		f.QuantMethod, f.QuantWeightBlockSize = &m, slices.Clone(block)
 	default:
 		return config.ModelFacts{}, &NotLowered{Name: "weight format " + string(g.Global.WeightDType), Issue: issueLower}
 	}

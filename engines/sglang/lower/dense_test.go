@@ -5,10 +5,12 @@ package lower
 import (
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
@@ -123,5 +125,39 @@ func TestQwen3FP8DenseGraphLowersWithItsBlockScale(t *testing.T) {
 	var nl *NotLowered
 	if _, err := ModelFactsOf(g); !errors.As(err, &nl) {
 		t.Errorf("a qwen3 fp8 graph with a 32-element scale: got %v, want NotLowered", err)
+	}
+}
+
+// The block a block-FP8 graph is lowered with is the block its checkpoint states (the graph's
+// quant_block, from quantization_config.weight_block_size), the fact SGLang's ModelConfig reads as
+// quant_weight_block_size, for every catalog fp8 graph of an architecture this lowering serves; no
+// per-architecture table restates it. The same graph without its block is refused, never given one.
+func TestAnFP8GraphIsLoweredWithTheBlockItsCheckpointStates(t *testing.T) {
+	entries, err := os.ReadDir("../../../substrate/catalog/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lowered := 0
+	for _, e := range entries {
+		g, err := contracts.LoadModelGraph("../../../substrate/catalog/models/" + e.Name() + "/graph.yaml")
+		if err != nil || g.Global.WeightDType != model.DTypeFP8 || len(g.Global.QuantBlock) == 0 {
+			continue
+		}
+		f, err := ModelFactsOf(g)
+		if err != nil {
+			continue // a graph this lowering refuses for another cause (an architecture it does not serve)
+		}
+		lowered++
+		if !reflect.DeepEqual(f.QuantWeightBlockSize, g.Global.QuantBlock) {
+			t.Errorf("%s: lowered with block %v, its checkpoint states %v", e.Name(), f.QuantWeightBlockSize, g.Global.QuantBlock)
+		}
+		g.Global.QuantBlock = nil
+		var nl *NotLowered
+		if _, err := ModelFactsOf(g); !errors.As(err, &nl) {
+			t.Errorf("%s without its block: got %v, want NotLowered", e.Name(), err)
+		}
+	}
+	if lowered < 10 {
+		t.Errorf("only %d catalog fp8 graphs lowered with a block; the law checked too few", lowered)
 	}
 }
