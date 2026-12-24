@@ -1,7 +1,8 @@
 // Command prereg checks the calibration pre-registrations under registry/gates/ (plan Table W row 18).
 //
 //	prereg check               Verify the defaults and every record against the ledger, the
-//	                           coefficient sets and the engines' code IDs, and scan the fit scripts.
+//	                           coefficient sets and the engines' code IDs, scan the fit scripts,
+//	                           and check each steward candidate's grid and verdict (D12).
 //	prereg pins SOURCE...      Print the pins block of a record that covers the sources.
 //	prereg admit ID STEP SOURCE ROLE
 //	                           Exit zero only if a fit of record ID may read SOURCE at ROLE.
@@ -44,6 +45,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		if err := r.ScanScripts(root); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if err := ledger.VerifySteward(gatesDir, "catalog"); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 1
 		}

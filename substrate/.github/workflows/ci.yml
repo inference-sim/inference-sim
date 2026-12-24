@@ -538,7 +538,7 @@ jobs:
       - run: go run ./ledger/cmd/ledger check catalog/ledger
       - run: go run ./ledger/cmd/ledger scan-roles .
       - run: go run ./ledger/cmd/ledger lint-workflows .github/workflows
-      - name: Against the ledger at the merge base (D4)
+      - name: Against the ledger at the merge base (D4, D12)
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -550,7 +550,12 @@ jobs:
             exit 0
           fi
           mkdir -p "$RUNNER_TEMP/base"
-          git archive "$base" catalog/ledger | tar -x -C "$RUNNER_TEMP/base"
+          # The stewardship files and the steward gate's verdicts, where the merge base has them.
+          paths=(catalog/ledger)
+          for p in catalog/stewardship registry/gates; do
+            if git cat-file -e "$base:$p" 2>/dev/null; then paths+=("$p"); fi
+          done
+          git archive "$base" "${paths[@]}" | tar -x -C "$RUNNER_TEMP/base"
           go run ./ledger/cmd/ledger check-base "$RUNNER_TEMP/base/catalog/ledger" catalog/ledger
 
   # Every coefficient set validates through the Go types, and the registry's derivation

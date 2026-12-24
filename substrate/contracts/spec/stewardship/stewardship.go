@@ -181,10 +181,10 @@ type Approval struct {
 
 // Configuration is one configuration a grid may draw.
 type Configuration struct {
-	Model       string
-	Layout      Layout
-	Workload    string
-	Concurrency int
+	Model       string `yaml:"model"`
+	Layout      Layout `yaml:"layout"`
+	Workload    string `yaml:"workload"`
+	Concurrency int    `yaml:"concurrency"`
 }
 
 func (c Configuration) String() string {

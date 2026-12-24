@@ -29,19 +29,38 @@
 //	    committed one byte for byte (D4).
 //	ledger check-base BASE DIR
 //	    D4's check against the ledger at the pull request's merge base, including that each
-//	    added alias table equals the generated one, and D12's: no measurement space version
-//	    at the merge base is changed or removed.
+//	    added alias table equals the generated one; D12's: no measurement space version, grid
+//	    or submission at the merge base is changed or removed; and VAL-6's: each passing steward
+//	    verdict the pull request adds lands values that hash to its pre-registration. BASE and
+//	    DIR are catalog/ledger of a substrate tree, whose registry/gates it also reads.
 //	ledger validate [-require FILE] [-members FILE] CATALOG [FILE...]
-//	    Check the stewardship records and measurement spaces of CATALOG, or only FILEs, as
-//	    validate-catalog does in CI, printing the same lines (LIF-8, D12). Offline; no secret.
+//	    Check the stewardship records, measurement spaces, grids and submitted attempts of
+//	    CATALOG, or only FILEs, as validate-catalog does in CI, printing the same lines (LIF-8,
+//	    D12). Offline; no secret.
+//	ledger grid-status [-times FILE | -configs] CATALOG [GRID...]
+//	    Each grid's deadline, its attempts by class and its missing points (D12), or with
+//	    -configs its drawn configurations. Offline.
+//	ledger attempt -grid G -source S -config C -outcome O -fingerprint FILE -image DIGEST [-data FILE -url URL] [-reason TEXT] -out FILE CATALOG
+//	    Append the next numbered attempt at C to a submission file (the reference harness's writer).
+//	ledger fit-entry -name N -value V -units U -method M -chip C -fit-units A,B [-validated M] [-rationale TEXT]
+//	    Print a registry entry fitted to fit units, with its method and cited units (D1).
+//	ledger candidate-hash -chip CHIP SET_FILE
+//	    Print the content hash of a steward's candidate values: the set's entries scoped to CHIP.
+//	ledger preregister -id ID -chip CHIP -engine ENGINE -out FILE SET_FILE
+//	    Write a steward's pre-registration of the candidate in SET_FILE (VAL-6, D12).
+//	ledger draw-grids (-release COMMIT | -candidate ID) -at TIME [-times FILE] -out DIR LEDGER   (seed-holding)
+//	    Draw the release grids of the active stewarded chips, or a candidate's grid (D12).
+//	ledger steward-gate -candidate ID -set FILE [-lanes FILE] -times FILE -out FILE LEDGER   (seed-holding)
+//	    Write the gate's verdict on a steward's candidate after its grid's deadline (VAL-6).
 //	ledger generate-aliases -source S -reason TEXT -out FILE BASE DIR
 //	    Generate the alias table that pairs BASE's and DIR's identities for the same records.
 //	ledger scan-roles ROOT
 //	    Refuse any tracked file under ROOT, other than the published lists, that assigns a role.
 //	ledger lint-workflows WORKFLOWS
 //	    D7's lint of the seed-holding workflows.
-//	ledger release -out DIR LEDGER          (seed-holding: reads LEDGER_SEED)
-//	ledger join -assign LEDGER READS...     (seed-holding with -assign: reads LEDGER_SEED)
+//	ledger release [-times FILE] -out DIR LEDGER   (seed-holding: reads LEDGER_SEED)
+//	ledger join [-assign LEDGER [-times FILE]] READS...   (seed-holding with -assign)
+//	    -times is the StewardshipTimes input that judges the attempts at drawn grids (D12).
 //	ledger partition-prep [-source S] [-require A,B] -out REPORT [-propose FILE] LEDGER READS...
 //	    The D2 join report for the move to partition version 2: which units of an anchor-only
 //	    source no consumer read under a training role. Reads no seed and assigns no role.
@@ -119,7 +138,7 @@ func (u usageError) Error() string { return u.msg }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: ledger <ingest-inferencex|ingest-configiq|configiq-assets|ingest-vllm-perf|ingest-sglang-nightly|sglang-nightly-assets|ingest-sglang-traces|supplement-records|pin-supplement|feed|check|check-generated|check-base|validate|generate-aliases|scan-roles|lint-workflows|release|join|partition-prep|check-report|candidate-units|measured-inferencex|aggregate|method-error|transfer-error> ...")
+		_, _ = fmt.Fprintln(stderr, "usage: ledger <ingest-inferencex|ingest-configiq|configiq-assets|ingest-vllm-perf|ingest-sglang-nightly|sglang-nightly-assets|ingest-sglang-traces|supplement-records|pin-supplement|feed|check|check-generated|check-base|validate|grid-status|attempt|fit-entry|candidate-hash|preregister|draw-grids|steward-gate|generate-aliases|scan-roles|lint-workflows|release|join|partition-prep|check-report|candidate-units|measured-inferencex|aggregate|method-error|transfer-error> ...")
 		return 2
 	}
 	cmds := map[string]func([]string, io.Writer) error{
@@ -134,6 +153,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"check-generated":       cmdCheckGenerated,
 		"check-base":            cmdCheckBase,
 		"validate":              cmdValidate,
+		"grid-status":           cmdGridStatus,
+		"attempt":               cmdAttempt,
+		"fit-entry":             cmdFitEntry,
+		"candidate-hash":        cmdCandidateHash,
+		"preregister":           cmdPreregister,
+		"draw-grids":            cmdDrawGrids,
+		"steward-gate":          cmdStewardGate,
 		"generate-aliases":      cmdGenerateAliases,
 		"scan-roles":            cmdScanRoles,
 		"lint-workflows":        cmdLintWorkflows,
@@ -405,8 +431,10 @@ func cmdCheckBase(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	gates := func(ledgerDir string) string { return filepath.Join(ledgerDir, "..", "..", "registry", "gates") }
 	if err := errors.Join(ledger.CheckAgainstBase(base, cand), ledger.CheckAliasesAgainstBase(base, cand),
-		steward.CheckSpacesAgainstBase(filepath.Dir(fs.Arg(0)), filepath.Dir(fs.Arg(1)))); err != nil {
+		steward.CheckSpacesAgainstBase(filepath.Dir(fs.Arg(0)), filepath.Dir(fs.Arg(1))),
+		ledger.CheckLandingsAgainstBase(gates(fs.Arg(0)), gates(fs.Arg(1)), filepath.Join(fs.Arg(1), "..", "..", "registry", "coefficients"), cand.Published[ledger.RoleFit])); err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintln(stdout, "every unit at the merge base keeps its unit_id and role key, or is aliased")
@@ -476,19 +504,15 @@ func seedFromEnv() (string, error) {
 func cmdRelease(args []string, stdout io.Writer) error {
 	fs := flags("release")
 	out := fs.String("out", "", "directory to write fit.yaml and anchor.yaml into")
-	if err := parse(fs, args, 1, "release -out DIR LEDGER"); err != nil {
+	timesPath := fs.String("times", "", "the StewardshipTimes input that judges the attempts at drawn grids")
+	if err := parse(fs, args, 1, "release [-times FILE] -out DIR LEDGER"); err != nil {
 		return err
 	}
-	l, err := ledger.Load(fs.Arg(0), roleKeys)
+	l, a, err := seedAssigner(fs.Arg(0))
 	if err != nil {
 		return err
 	}
-	seed, err := seedFromEnv()
-	if err != nil {
-		return err
-	}
-	a, err := ledger.NewAssigner(l.Config, l.Legacy, roleKeys, seed)
-	if err != nil {
+	if err := useGrids(a, l, *timesPath); err != nil {
 		return err
 	}
 	lists, err := a.Release(l.Config, l.Units)
@@ -522,8 +546,9 @@ func cmdRelease(args []string, stdout io.Writer) error {
 func cmdJoin(args []string, stdout io.Writer) error {
 	fs := flags("join")
 	assignDir := fs.String("assign", "", "ledger directory; with it, also check each read against the role the seed assigns")
+	timesPath := fs.String("times", "", "with -assign: the StewardshipTimes input that judges the attempts at drawn grids")
 	if err := fs.Parse(args); err != nil || fs.NArg() == 0 {
-		return usageError{"usage: ledger join [-assign LEDGER] READS..."}
+		return usageError{"usage: ledger join [-assign LEDGER [-times FILE]] READS..."}
 	}
 	var records []*ledger.Reads
 	for _, p := range fs.Args() {
@@ -539,16 +564,11 @@ func cmdJoin(args []string, stdout io.Writer) error {
 	}
 	var assign func(string, string) (ledger.Role, error)
 	if *assignDir != "" {
-		l, err := ledger.Load(*assignDir, roleKeys)
+		l, a, err := seedAssigner(*assignDir)
 		if err != nil {
 			return err
 		}
-		seed, err := seedFromEnv()
-		if err != nil {
-			return err
-		}
-		a, err := ledger.NewAssigner(l.Config, l.Legacy, roleKeys, seed)
-		if err != nil {
+		if err := useGrids(a, l, *timesPath); err != nil {
 			return err
 		}
 		index := map[string]*ledger.Unit{}

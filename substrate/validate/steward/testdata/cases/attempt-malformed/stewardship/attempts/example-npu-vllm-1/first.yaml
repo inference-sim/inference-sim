@@ -1,0 +1,23 @@
+# Fictional attempts.
+kind: StewardshipAttempts
+grid: example-npu-vllm-1
+source: example-accelerators-npu
+attempts:
+  - configuration: {model: tiny-llm, layout: {tp: 1, pp: 1, dp: 1}, workload: chatbot, concurrency: 1}
+    number: 1
+    outcome: failed
+    reason: the server did not start
+    fingerprint: &fp
+      firmware: "1.0"
+      driver: "2.0"
+      clocks: default
+      power: default
+      host_cpu: example server CPU
+      host_memory: 512 GiB
+      harness_commit: 0123456789abcdef0123456789abcdef01234567
+    image_digest: latest
+  - configuration: {model: tiny-llm, layout: {tp: 1, pp: 1, dp: 1}, workload: chatbot, concurrency: 1}
+    number: 2
+    outcome: measured
+    fingerprint: *fp
+    image_digest: sha256:1111111111111111111111111111111111111111111111111111111111111111

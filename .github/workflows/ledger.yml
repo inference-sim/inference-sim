@@ -1,15 +1,17 @@
 name: ledger
 
-# The data ledger's release job (design §10.2, §13.5, D7): it draws the published fit and anchor
-# lists from the ledger at main under the role seed.
+# The data ledger's release job (design §10.2, §13.5, D7, D12): it draws the published fit and
+# anchor lists from the ledger at main under the role seed, and the release grids of the
+# stewarded chips.
 #
 # The role seed lives only in the GitHub environment "ledger", whose branch policy allows only
 # main. A ledger owner created the environment and the seed (catalog/ledger/README.md); the job
 # refuses a secret whose SHA-256 is not the one ledger.yaml records, so it never draws under the
 # wrong seed.
 #
-# Scope: this file activates the release job alone. The scoring half — the candidate job and the
-# select / error / gate-nightly seed-holding jobs — stays in substrate/.github/workflows/ (inert
+# Scope: this file activates the release job alone. The scoring half — the candidate job, the
+# select / error / gate-nightly seed-holding jobs and the steward gate's gate-grid and
+# gate-steward jobs (D12, VAL-6) — stays in substrate/.github/workflows/ (inert
 # there, and covered by substrate/ledger/cmd/ledger's lint test) until its prerequisites exist on
 # this repository:
 #   - a PostgreSQL 17 service for ledger/inferencex/restore.sh (select, error, gate-nightly);
@@ -26,7 +28,7 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: "release: write the published fit and anchor lists"
+        description: "release: write the published fit and anchor lists and draw the release grids"
         type: choice
         options: [release]
         required: true
@@ -48,9 +50,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The release job (D7): computes the two published lists from the ledger at main. The release
-  # bot commits them in the release pull request; nothing here pushes. It needs no source dump —
-  # it draws roles from the committed unit list under the seed.
+  # The release job (D7, D12): computes the two published lists from the ledger at main, and
+  # draws a release grid for each active stewarded chip and engine. The release bot commits the
+  # lists and the grids (catalog/stewardship/grids) in the release pull request; nothing here
+  # pushes. It needs no source dump: it draws roles from the committed unit list and the
+  # committed attempts under the seed. The times are GitHub's (ledger/stewardship-times.sh).
   release:
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.job == 'release'
     runs-on: ubuntu-latest
@@ -58,16 +62,28 @@ jobs:
     environment: ledger
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/go-toolchain
+      - name: The release cuts and submission times GitHub records (D12)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
       - name: Compute fit and anchor
         env:
           LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
-        run: go run ./ledger/cmd/ledger release -out "$RUNNER_TEMP/published" catalog/ledger
+        run: go run ./ledger/cmd/ledger release -times "$RUNNER_TEMP/times.json" -out "$RUNNER_TEMP/published" catalog/ledger
+      - name: Draw the release grids (D12)
+        env:
+          LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
+        run: |
+          go run ./ledger/cmd/ledger draw-grids -release "$(git rev-parse HEAD)" -at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -out "$RUNNER_TEMP/published/grids" catalog/ledger
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: published

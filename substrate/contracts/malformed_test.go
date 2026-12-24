@@ -76,6 +76,8 @@ func TestEveryLoaderRefusesTheMalformedSet(t *testing.T) {
 		{"LoadKernelImplTable", ex("kernel-impl-table.json"), &kernelimpls.Table{}, func(p string) error { return ignore(LoadKernelImplTable(p)) }},
 		{"LoadStewardshipRecord", ex("stewardship-record.yaml"), &stewardship.Record{}, func(p string) error { return ignore(LoadStewardshipRecord(p)) }},
 		{"LoadMeasurementSpace", ex("measurement-space.yaml"), &stewardship.Space{}, func(p string) error { return ignore(LoadMeasurementSpace(p)) }},
+		{"LoadStewardshipGrid", ex("stewardship-grid.yaml"), &stewardship.Grid{}, func(p string) error { return ignore(LoadStewardshipGrid(p)) }},
+		{"LoadStewardshipAttempts", ex("stewardship-attempts.yaml"), &stewardship.Attempts{}, func(p string) error { return ignore(LoadStewardshipAttempts(p)) }},
 	}
 	covered := map[string]bool{"LoadBundle": true} // LoadBundle's two documents are the scenario's and the deployment's
 	for _, l := range loaders {
@@ -188,6 +190,8 @@ func TestEveryLoaderReadsEveryFieldItsExampleStates(t *testing.T) {
 		{"LoadKernelImplTable", ex("kernel-impl-table.json"), func(p string) (any, error) { return LoadKernelImplTable(p) }},
 		{"LoadStewardshipRecord", ex("stewardship-record.yaml"), func(p string) (any, error) { return LoadStewardshipRecord(p) }},
 		{"LoadMeasurementSpace", ex("measurement-space.yaml"), func(p string) (any, error) { return LoadMeasurementSpace(p) }},
+		{"LoadStewardshipGrid", ex("stewardship-grid.yaml"), func(p string) (any, error) { return LoadStewardshipGrid(p) }},
+		{"LoadStewardshipAttempts", ex("stewardship-attempts.yaml"), func(p string) (any, error) { return LoadStewardshipAttempts(p) }},
 	}
 	for _, l := range loaders {
 		t.Run(l.name, func(t *testing.T) {

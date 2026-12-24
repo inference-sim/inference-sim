@@ -1,0 +1,173 @@
+{
+  "$defs": {
+    "stewardship.Attempt": {
+      "additionalProperties": false,
+      "properties": {
+        "configuration": {
+          "$ref": "#/$defs/stewardship.Configuration"
+        },
+        "data": {
+          "$ref": "#/$defs/stewardship.Data"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/stewardship.Fingerprint"
+        },
+        "image_digest": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "outcome": {
+          "enum": [
+            "measured",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "configuration",
+        "fingerprint",
+        "image_digest",
+        "number",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "stewardship.Attempts": {
+      "additionalProperties": false,
+      "properties": {
+        "attempts": {
+          "items": {
+            "$ref": "#/$defs/stewardship.Attempt"
+          },
+          "type": "array"
+        },
+        "grid": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "StewardshipAttempts"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attempts",
+        "grid",
+        "kind",
+        "source"
+      ],
+      "type": "object"
+    },
+    "stewardship.Configuration": {
+      "additionalProperties": false,
+      "properties": {
+        "concurrency": {
+          "type": "integer"
+        },
+        "layout": {
+          "$ref": "#/$defs/stewardship.Layout"
+        },
+        "model": {
+          "type": "string"
+        },
+        "workload": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "concurrency",
+        "layout",
+        "model",
+        "workload"
+      ],
+      "type": "object"
+    },
+    "stewardship.Data": {
+      "additionalProperties": false,
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "url"
+      ],
+      "type": "object"
+    },
+    "stewardship.Fingerprint": {
+      "additionalProperties": false,
+      "properties": {
+        "clocks": {
+          "type": "string"
+        },
+        "driver": {
+          "type": "string"
+        },
+        "firmware": {
+          "type": "string"
+        },
+        "harness_commit": {
+          "type": "string"
+        },
+        "host_cpu": {
+          "type": "string"
+        },
+        "host_memory": {
+          "type": "string"
+        },
+        "power": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "clocks",
+        "driver",
+        "firmware",
+        "harness_commit",
+        "host_cpu",
+        "host_memory",
+        "power"
+      ],
+      "type": "object"
+    },
+    "stewardship.Layout": {
+      "additionalProperties": false,
+      "properties": {
+        "dp": {
+          "type": "integer"
+        },
+        "expert_parallel": {
+          "type": "boolean"
+        },
+        "pp": {
+          "type": "integer"
+        },
+        "tp": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "dp",
+        "pp",
+        "tp"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://inference-sim.github.io/blis-substrate/schema/stewardship-attempts.schema.json",
+  "$ref": "#/$defs/stewardship.Attempts",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A submission of attempts at a drawn grid (D12): each numbered attempt, measured or failed, with its environment fingerprint, engine image and the SHA-256 of the data it pins. Generated from the Go types by tools/schemagen; the Go validators are the definition.",
+  "title": "stewardship-attempts"
+}

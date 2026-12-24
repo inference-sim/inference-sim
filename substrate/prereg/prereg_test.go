@@ -451,3 +451,15 @@ func TestScanScripts(t *testing.T) {
 		}
 	})
 }
+
+// The ledger reads min_points from the gate defaults on its own; it reads the value these do.
+func TestTheLedgerReadsTheGatesMinPoints(t *testing.T) {
+	r, err := prereg.Load("../registry/gates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := ledger.GateMinPoints("../registry/gates")
+	if err != nil || n != r.Defaults.MinPoints {
+		t.Errorf("the ledger reads min_points %d (%v), the defaults say %d", n, err, r.Defaults.MinPoints)
+	}
+}

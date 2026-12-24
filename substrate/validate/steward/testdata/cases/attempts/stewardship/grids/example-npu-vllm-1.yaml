@@ -1,0 +1,15 @@
+# A fictional grid.
+kind: StewardshipGrid
+type: release
+chip: example-npu
+engine: vllm
+space_version: 1
+index: 1
+judges: 89abcdef0123456789abcdef0123456789abcdef
+drawn_at: "2026-12-10T00:00:00Z"
+deadline_not_before: "2027-02-08T00:00:00Z"
+partition_version: 1
+seed_sha256: 0c741364a9f124cb87d0364c3de4682bd45cb20707ba19dbce704bb1795fb839
+configurations:
+  - {model: tiny-llm, layout: {tp: 1, pp: 1, dp: 1}, workload: chatbot, concurrency: 1}
+  - {model: tiny-llm, layout: {tp: 1, pp: 1, dp: 1}, workload: chatbot, concurrency: 8}

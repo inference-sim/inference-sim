@@ -74,6 +74,10 @@ var documents = []document{
 		description: "A stewardship record (LIF-8): the chips a steward covers, the steward organization, the public GitHub team that acts for it, a contact and its refresh window."},
 	{name: "measurement-space", file: "measurement-space.schema.json", root: reflect.TypeOf(stewardship.Space{}),
 		description: "One version of a measurement space (D12): the configurations a grid may draw for a stewarded chip and engine, the repeat bound, the environment fingerprint and the approving maintainer."},
+	{name: "stewardship-grid", file: "stewardship-grid.schema.json", root: reflect.TypeOf(stewardship.Grid{}),
+		description: "A drawn grid (D12): the configurations of a measurement space the release or gate job drew from the partition secret, what they judge, the draw time and the earliest deadline."},
+	{name: "stewardship-attempts", file: "stewardship-attempts.schema.json", root: reflect.TypeOf(stewardship.Attempts{}),
+		description: "A submission of attempts at a drawn grid (D12): each numbered attempt, measured or failed, with its environment fingerprint, engine image and the SHA-256 of the data it pins."},
 }
 
 // special are types whose wire form is not their Go structure: each has its own
@@ -104,6 +108,8 @@ var fieldOverrides = map[string]func(any) any{
 	"deployment.Deployment.kind":        constant("Deployment"),
 	"stewardship.Record.kind":           constant(stewardship.RecordKind),
 	"stewardship.Space.kind":            constant(stewardship.SpaceKind),
+	"stewardship.Grid.kind":             constant(stewardship.GridKind),
+	"stewardship.Attempts.kind":         constant(stewardship.AttemptsKind),
 	"result.Result.metrics":             func(s any) any { return withKeys(s, metrics.IDs()) },
 	"result.Frame.metrics":              func(any) any { return map[string]any{"type": "array", "items": map[string]any{"enum": metrics.IDs()}} },
 	"pointrecord.Figure.metric":         func(any) any { return map[string]any{"type": "string", "enum": metrics.IDs()} },

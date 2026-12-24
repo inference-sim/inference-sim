@@ -23,7 +23,8 @@ name: ledger
 # The select job is started by workflow_run when a "ledger candidate" run completes;
 # workflow_run always runs this file from the default branch, so a pull request cannot change
 # these steps. The error job is started by a dispatch on main, and the release job
-# by a dispatch or the nightly schedule. The dispatch needs write access, not a person: the one
+# by a dispatch or the nightly schedule, and the steward gate's gate-grid and gate-steward jobs
+# (D12, VAL-6) by a dispatch. The dispatch needs write access, not a person: the one
 # step only a ledger owner can take is creating the seed (a release-time step, README).
 # `ledger lint-workflows` (run by ci.yml) refuses any other shape.
 #
@@ -44,12 +45,16 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: "release: write the published lists; error: reduce one candidate run's predictions on validate units"
+        description: "release: write the published lists and draw the release grids; error: reduce one candidate run's predictions on validate units; gate-grid: draw a steward candidate's grid; gate-steward: judge a steward candidate after its grid's deadline"
         type: choice
-        options: [release, error]
+        options: [release, error, gate-grid, gate-steward]
         required: true
       run_id:
         description: "for error: the id of the ledger candidate run whose predictions to reduce"
+        type: string
+        required: false
+      candidate:
+        description: "for gate-grid and gate-steward: the id of a merged steward pre-registration (registry/gates/steward/<id>.yaml)"
         type: string
         required: false
 
@@ -65,7 +70,8 @@ concurrency:
 
 jobs:
   # The release job (D7): computes the two published lists from the ledger at main. The
-  # release bot commits them in the release pull request; nothing here pushes.
+  # release bot commits them in the release pull request; nothing here pushes. It also draws
+  # the release grids (D12), which the release bot commits under catalog/stewardship/grids.
   release:
     if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.job == 'release') || github.event_name == 'schedule')
     runs-on: ubuntu-latest
@@ -73,16 +79,28 @@ jobs:
     environment: ledger
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/go-toolchain
+      - name: The release cuts and submission times GitHub records (D12)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
       - name: Compute fit and anchor
         env:
           LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
-        run: go run ./ledger/cmd/ledger release -out "$RUNNER_TEMP/published" catalog/ledger
+        run: go run ./ledger/cmd/ledger release -times "$RUNNER_TEMP/times.json" -out "$RUNNER_TEMP/published" catalog/ledger
+      - name: Draw the release grids (D12)
+        env:
+          LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
+        run: |
+          go run ./ledger/cmd/ledger draw-grids -release "$(git rev-parse HEAD)" -at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -out "$RUNNER_TEMP/published/grids" catalog/ledger
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: published
@@ -260,6 +278,85 @@ jobs:
             echo "the join failed; the detail of a record it could not read is withheld" >&2
             exit 1
           fi
+
+  # The steward gate's draw (D12, VAL-6): a candidate grid for a merged steward pre-registration,
+  # counted against the chip and engine's budget since the last release cut. The gate bot
+  # commits the grid under catalog/stewardship/grids; nothing here pushes. The candidate id is
+  # typed by whoever dispatches, so it is checked to be an id before it reaches a command.
+  gate-grid:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.job == 'gate-grid'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ledger
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go-toolchain
+      - name: The release cuts and submission times GitHub records (D12)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
+      - name: Draw the candidate's grid
+        env:
+          LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          set -euo pipefail
+          case "$CANDIDATE" in ''|*[!a-z0-9.-]*) echo "candidate must be a pre-registration id, got '$CANDIDATE'" >&2; exit 1 ;; esac
+          go run ./ledger/cmd/ledger draw-grids -candidate "$CANDIDATE" -at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -times "$RUNNER_TEMP/times.json" -out "$RUNNER_TEMP/grids" catalog/ledger
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: steward-grid
+          path: ${{ runner.temp }}/grids
+          retention-days: 7
+
+  # The steward gate's verdict (VAL-6): after the candidate grid's deadline, the candidate's set
+  # (committed by the steward at registry/gates/steward/sets/<id>.yaml) must hash to its
+  # pre-registration and cite only fit units, and a missing point fails it on every lane. The
+  # lane statistic is the whole-run gate's (accuracy-dashboard, §13.5); until that gate
+  # publishes its StewardLanes report, no lane passes and the verdict passes nothing. The gate
+  # bot commits the verdict under registry/gates/steward/verdicts; nothing here pushes.
+  gate-steward:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.job == 'gate-steward'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ledger
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go-toolchain
+      - name: The release cuts and submission times GitHub records (D12)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
+      - name: Judge the candidate
+        env:
+          LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          set -euo pipefail
+          case "$CANDIDATE" in ''|*[!a-z0-9.-]*) echo "candidate must be a pre-registration id, got '$CANDIDATE'" >&2; exit 1 ;; esac
+          mkdir -p "$RUNNER_TEMP/verdicts"
+          go run ./ledger/cmd/ledger steward-gate -candidate "$CANDIDATE" -set "registry/gates/steward/sets/$CANDIDATE.yaml" \
+            -times "$RUNNER_TEMP/times.json" -out "$RUNNER_TEMP/verdicts/$CANDIDATE.yaml" catalog/ledger
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: steward-verdict
+          path: ${{ runner.temp }}/verdicts
+          retention-days: 7
 
   # The configiq unit list regenerated from the pinned Hugging Face revision, byte for byte
   # (D4). It holds no seed and runs in no environment: the export reads third-party Parquet

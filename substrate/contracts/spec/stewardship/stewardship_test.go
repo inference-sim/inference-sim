@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -179,5 +180,105 @@ func TestFingerprintDiffers(t *testing.T) {
 	g.Driver, g.HarnessCommit = "other", strings.Repeat("cd", 20)
 	if d := f.Differs(g); !reflect.DeepEqual(d, []string{"driver", "harness_commit"}) {
 		t.Errorf("differs in %v, want driver and harness_commit", d)
+	}
+}
+
+func randomGrid(r *rand.Rand) (stewardship.Grid, stewardship.Attempts) {
+	sp := randomSpace(r)
+	drawn := time.Date(2027, 1, 1+r.Intn(28), r.Intn(24), 0, 0, 0, time.UTC)
+	g := stewardship.Grid{Kind: stewardship.GridKind, Type: stewardship.GridRelease, Chip: sp.Chip, Engine: sp.Engine, SpaceVersion: sp.Version,
+		Index: 1 + r.Intn(5), Judges: strings.Repeat("ab", 20), DrawnAt: drawn.Format(time.RFC3339),
+		DeadlineNotBefore: stewardship.NotBefore(drawn).Format(time.RFC3339), PartitionVersion: 2, SeedSHA256: strings.Repeat("0", 64),
+		Configurations: sp.Configurations()}
+	if r.Intn(2) == 0 {
+		g.Type, g.Judges, g.Candidate = stewardship.GridCandidate, strings.Repeat("cd", 32), "example-candidate"
+	}
+	a := stewardship.Attempts{Kind: stewardship.AttemptsKind, Grid: g.ID(), Source: "example-npu-data"}
+	for i, c := range g.Configurations {
+		x := stewardship.Attempt{Configuration: c, Number: 1, Outcome: stewardship.OutcomeFailed, Reason: "did not start",
+			Fingerprint: sp.Fingerprint, ImageDigest: "sha256:" + strings.Repeat("1", 64)}
+		if r.Intn(2) == 0 {
+			x.Outcome, x.Reason = stewardship.OutcomeMeasured, ""
+			x.Data = &stewardship.Data{URL: "https://data.example.com/a.json", SHA256: fmt.Sprintf("%064x", i)}
+		}
+		a.Attempts = append(a.Attempts, x)
+	}
+	return g, a
+}
+
+// Every well-formed grid and submission validates and round-trips, and every configuration
+// reads back from its printed form.
+func TestWellFormedGridsAndAttemptsRoundTrip(t *testing.T) {
+	r := rand.New(rand.NewSource(3))
+	for i := 0; i < 200; i++ {
+		g, a := randomGrid(r)
+		var gb stewardship.Grid
+		roundTrip(t, &g, &gb)
+		if p := gb.Validate(); !p.OK() {
+			t.Fatalf("a well-formed grid was refused: %s", p)
+		}
+		var ab stewardship.Attempts
+		roundTrip(t, &a, &ab)
+		if p := ab.Validate(); !p.OK() {
+			t.Fatalf("a well-formed submission was refused: %s", p)
+		}
+		for _, c := range g.Configurations {
+			if back, err := stewardship.ParseConfiguration(c.String()); err != nil || back != c {
+				t.Fatalf("%s read back as %+v (%v)", c, back, err)
+			}
+		}
+	}
+}
+
+// Every malformed grid or submission is refused naming the field.
+func TestMalformedGridsAndAttemptsAreRefusedNamingTheField(t *testing.T) {
+	grids := []struct {
+		field string
+		edit  func(*stewardship.Grid)
+	}{
+		{"kind", func(x *stewardship.Grid) { x.Kind = "Grid" }},
+		{"type", func(x *stewardship.Grid) { x.Type = "other" }},
+		{"index", func(x *stewardship.Grid) { x.Index = 0 }},
+		{"space_version", func(x *stewardship.Grid) { x.SpaceVersion = 0 }},
+		{"judges", func(x *stewardship.Grid) { x.Judges = "abc" }},
+		{"drawn_at", func(x *stewardship.Grid) { x.DrawnAt = "2027-01-04T01:00:00+01:00" }},
+		{"deadline_not_before", func(x *stewardship.Grid) { x.DeadlineNotBefore = x.DrawnAt }},
+		{"seed_sha256", func(x *stewardship.Grid) { x.SeedSHA256 = "" }},
+		{"configurations", func(x *stewardship.Grid) { x.Configurations = nil }},
+		{"configurations[1]", func(x *stewardship.Grid) { x.Configurations = append(x.Configurations[:1], x.Configurations[0]) }},
+	}
+	attempts := []struct {
+		field string
+		edit  func(*stewardship.Attempts)
+	}{
+		{"kind", func(x *stewardship.Attempts) { x.Kind = "Attempts" }},
+		{"grid", func(x *stewardship.Attempts) { x.Grid = "grid one" }},
+		{"attempts", func(x *stewardship.Attempts) { x.Attempts = nil }},
+		{"attempts[0].number", func(x *stewardship.Attempts) { x.Attempts[0].Number = 0 }},
+		{"attempts[0].outcome", func(x *stewardship.Attempts) { x.Attempts[0].Outcome = "skipped" }},
+		{"attempts[0].fingerprint.clocks", func(x *stewardship.Attempts) { x.Attempts[0].Fingerprint.Clocks = "" }},
+		{"attempts[0].image_digest", func(x *stewardship.Attempts) { x.Attempts[0].ImageDigest = "latest" }},
+		{"attempts[0].data", func(x *stewardship.Attempts) {
+			x.Attempts[0].Outcome, x.Attempts[0].Data = stewardship.OutcomeMeasured, nil
+		}},
+		{"attempts[0].reason", func(x *stewardship.Attempts) {
+			x.Attempts[0].Outcome, x.Attempts[0].Reason = stewardship.OutcomeFailed, ""
+		}},
+		{"attempts[0].data.sha256", func(x *stewardship.Attempts) {
+			x.Attempts[0].Data = &stewardship.Data{URL: "https://data.example.com/a.json", SHA256: "abc"}
+		}},
+	}
+	r := rand.New(rand.NewSource(4))
+	for i := 0; i < 20; i++ {
+		for _, c := range grids {
+			g, _ := randomGrid(r)
+			c.edit(&g)
+			requireField(t, g.Validate(), c.field)
+		}
+		for _, c := range attempts {
+			_, a := randomGrid(r)
+			c.edit(&a)
+			requireField(t, a.Validate(), c.field)
+		}
 	}
 }

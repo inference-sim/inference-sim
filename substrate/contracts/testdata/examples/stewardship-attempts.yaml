@@ -1,0 +1,25 @@
+# A steward's submission of attempts at a drawn grid (design D12):
+# catalog/stewardship/attempts/<grid>/<name>.yaml. The data URL and digests are fictional.
+kind: StewardshipAttempts
+grid: example-npu-vllm-1
+source: example-npu-data
+attempts:
+  - configuration: {model: qwen3-14b, layout: {tp: 1, pp: 1, dp: 1}, workload: chatbot, concurrency: 8}
+    number: 1
+    outcome: failed
+    reason: the server ran out of memory at start-up
+    fingerprint: &fp
+      firmware: "1.2.3"
+      driver: "4.5.6"
+      clocks: default application clocks
+      power: 700 W cap
+      host_cpu: 2x 64-core server CPU
+      host_memory: 2 TiB DDR5
+      harness_commit: 0123456789abcdef0123456789abcdef01234567
+    image_digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  - configuration: {model: qwen3-14b, layout: {tp: 1, pp: 1, dp: 1}, workload: chatbot, concurrency: 8}
+    number: 2
+    outcome: measured
+    fingerprint: *fp
+    image_digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+    data: {url: "https://data.example.com/npu/example-npu-vllm-1/tp1-c8-2.json", sha256: "2222222222222222222222222222222222222222222222222222222222222222"}

@@ -416,7 +416,12 @@ go run ./ledger/cmd/ledger validate [-require REQUIRED.yaml] [-members MEMBERS.y
 It prints the lines `validate-catalog` prints for those files. `-require` states the models and
 layouts each space must cover (the conformance scenarios and the chip's dashboard points), and
 `-members` who acts for each steward's team; both are inputs because neither is committed data.
-`ledger check-base` refuses a change to, or the removal of, a merged space version.
+`ledger check-base` refuses a change to, or the removal of, a merged space version, grid or
+submission of attempts.
+
+The drawn grids, the attempts a steward submits at them, and the pre-registration and gate of a
+steward's candidate values are in [the stewards' guide](../../ledger/templates/README.md), with
+the reference harness and fitting templates beside it.
 
 ## Other sources
 

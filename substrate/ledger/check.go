@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/inference-sim/inference-sim/substrate/validate/steward"
 )
 
 func exists(p string) bool {
@@ -30,6 +32,8 @@ type Ledger struct {
 	// Published holds the lists the release job wrote, by role: both, or none before the
 	// first release publishes them.
 	Published map[Role]*Published
+	// Stewards holds the catalog's stewardship files beside the ledger directory (D12).
+	Stewards *steward.Stewards
 }
 
 // Load reads and checks every committed file of a ledger directory. It refuses a file the
@@ -117,8 +121,10 @@ func Load(dir string, roleKeys map[string]RoleKeyFunc) (*Ledger, error) {
 			errs = append(errs, fmt.Errorf("%s: new_units_taking_side does not list exactly the units outside the table whose role key holds legacy units", FileLegacyMap))
 		}
 	}
-	if err := checkStewards(dir, l.Sources); err != nil {
+	if l.Stewards, err = steward.Load(filepath.Dir(dir)); err != nil {
 		errs = append(errs, err)
+	} else {
+		errs = append(errs, l.addGridUnits(), checkStewards(l.Stewards, l.Sources))
 	}
 	if l.Aliases, err = LoadAliases(dir); err != nil {
 		errs = append(errs, err)
@@ -130,6 +136,24 @@ func Load(dir string, roleKeys map[string]RoleKeyFunc) (*Ledger, error) {
 		return nil, err
 	}
 	return l, nil
+}
+
+// addGridUnits adds the units of the attempts measured at drawn grids to their sources' units
+// (D12): the attempt records pin the data, so they are the stewarded source's unit list for
+// grids, and no generated copy is committed.
+func (l *Ledger) addGridUnits() error {
+	gu, err := gridUnits(l.Stewards, l.Sources)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, src := range sortedKeys(gu) {
+		l.Units[src] = append(l.Units[src], gu[src]...)
+		if err := CheckMeasurementsUnique(l.Units[src]); err != nil {
+			errs = append(errs, fmt.Errorf("source %s: %w", src, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // CheckAliasesAgainstBase is the second half of D4's merge-base check: the alias tables a

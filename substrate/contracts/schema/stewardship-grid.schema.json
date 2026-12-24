@@ -1,0 +1,122 @@
+{
+  "$defs": {
+    "stewardship.Configuration": {
+      "additionalProperties": false,
+      "properties": {
+        "concurrency": {
+          "type": "integer"
+        },
+        "layout": {
+          "$ref": "#/$defs/stewardship.Layout"
+        },
+        "model": {
+          "type": "string"
+        },
+        "workload": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "concurrency",
+        "layout",
+        "model",
+        "workload"
+      ],
+      "type": "object"
+    },
+    "stewardship.Grid": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate": {
+          "type": "string"
+        },
+        "chip": {
+          "type": "string"
+        },
+        "configurations": {
+          "items": {
+            "$ref": "#/$defs/stewardship.Configuration"
+          },
+          "type": "array"
+        },
+        "deadline_not_before": {
+          "type": "string"
+        },
+        "drawn_at": {
+          "type": "string"
+        },
+        "engine": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "judges": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "StewardshipGrid"
+        },
+        "partition_version": {
+          "type": "integer"
+        },
+        "seed_sha256": {
+          "type": "string"
+        },
+        "space_version": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "release",
+            "candidate"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "chip",
+        "configurations",
+        "deadline_not_before",
+        "drawn_at",
+        "engine",
+        "index",
+        "judges",
+        "kind",
+        "partition_version",
+        "seed_sha256",
+        "space_version",
+        "type"
+      ],
+      "type": "object"
+    },
+    "stewardship.Layout": {
+      "additionalProperties": false,
+      "properties": {
+        "dp": {
+          "type": "integer"
+        },
+        "expert_parallel": {
+          "type": "boolean"
+        },
+        "pp": {
+          "type": "integer"
+        },
+        "tp": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "dp",
+        "pp",
+        "tp"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://inference-sim.github.io/blis-substrate/schema/stewardship-grid.schema.json",
+  "$ref": "#/$defs/stewardship.Grid",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A drawn grid (D12): the configurations of a measurement space the release or gate job drew from the partition secret, what they judge, the draw time and the earliest deadline. Generated from the Go types by tools/schemagen; the Go validators are the definition.",
+  "title": "stewardship-grid"
+}
