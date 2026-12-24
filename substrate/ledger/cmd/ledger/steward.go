@@ -77,6 +77,7 @@ func useGrids(a *ledger.Assigner, l *ledger.Ledger, timesPath string) error {
 func cmdDrawGrids(args []string, stdout io.Writer) error {
 	fs := flags("draw-grids")
 	release := fs.String("release", "", "the release version (vX.Y.Z) the grids judge")
+	commit := fs.String("commit", "", "for -release: the commit the release's tag names, which the job checked out")
 	drawsPath := fs.String("draws", "", "the StewardshipDraws record (absent: nothing drawn yet)")
 	candidate := fs.String("candidate", "", "the pre-registered candidate the grid judges")
 	at := fs.String("at", "", "the draw time, RFC 3339 in UTC")
@@ -84,14 +85,14 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 	issuesPath := fs.String("issues", "", "for -release: the refresh items, as refresh-items reads them; a chip whose steward lapsed two windows is drawn no grid (LIF-9)")
 	gates := fs.String("gates", "registry/gates", "the gates directory: min_points and the candidates")
 	out := fs.String("out", "", "directory to write the grids into")
-	if err := parse(fs, args, 1, "draw-grids (-release VERSION | -candidate ID) -draws FILE -at TIME [-times FILE] [-issues FILE] [-gates DIR] -out DIR LEDGER"); err != nil {
+	if err := parse(fs, args, 1, "draw-grids (-release VERSION -commit SHA | -candidate ID) -draws FILE -at TIME [-times FILE] [-issues FILE] [-gates DIR] -out DIR LEDGER"); err != nil {
 		return err
 	}
 	if (*release == "") == (*candidate == "") || *out == "" || *drawsPath == "" {
 		return usageError{"one of -release and -candidate, and -draws and -out, are required"}
 	}
-	if *release != "" && !stewardship.ReleaseVersion.MatchString(*release) {
-		return usageError{fmt.Sprintf("-release %q is not a release version vX.Y.Z", *release)}
+	if *release != "" && (!stewardship.ReleaseVersion.MatchString(*release) || len(*commit) != 40) {
+		return usageError{fmt.Sprintf("-release %q must be a release version vX.Y.Z, with -commit the 40-hex commit its tag names", *release)}
 	}
 	draws, err := steward.LoadDraws(*drawsPath)
 	if err != nil {
@@ -115,12 +116,16 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 	}
 	st := l.Stewards
 	draw := func(t stewardship.GridType, sp *stewardship.Space, judges, cand string) (*stewardship.Grid, error) {
+		c := ""
+		if t == stewardship.GridRelease {
+			c = *commit
+		}
 		index := ledger.NextIndex(st, sp.Chip, sp.Engine)
 		used, err := ledger.UsedKeys(st, sp.Chip, sp.Engine, index)
 		if err != nil {
 			return nil, err
 		}
-		return a.DrawGrid(ledger.GridDraw{Type: t, Space: sp, Index: index, Judges: judges, Candidate: cand, DrawnAt: drawnAt, Points: points}, used)
+		return a.DrawGrid(ledger.GridDraw{Type: t, Space: sp, Index: index, Judges: judges, Commit: c, Candidate: cand, DrawnAt: drawnAt, Points: points}, used)
 	}
 	var grids []*stewardship.Grid
 	if *release != "" {
@@ -338,6 +343,31 @@ func cmdCandidateHash(args []string, stdout io.Writer) error {
 	}
 	_, _ = fmt.Fprintln(stdout, h)
 	return nil
+}
+
+// cmdCandidateSet writes the coefficient set a candidate is scored with: the release's set with
+// only the chip's entries replaced by the candidate's, whose hash it checks (VAL-6, D12).
+func cmdCandidateSet(args []string, stdout io.Writer) error {
+	fs := flags("candidate-set")
+	chip := fs.String("chip", "", "the stewarded chip")
+	values := fs.String("values", "", "the pre-registered values_sha256")
+	if err := parse(fs, args, 2, "candidate-set -chip CHIP -values SHA256 RELEASE_SET_FILE CANDIDATE_SET_FILE"); err != nil {
+		return err
+	}
+	var raw [2][]byte
+	for i := range raw {
+		b, err := os.ReadFile(fs.Arg(i))
+		if err != nil {
+			return err
+		}
+		raw[i] = b
+	}
+	out, err := ledger.CandidateSet(raw[0], raw[1], *chip, *values)
+	if err != nil {
+		return err
+	}
+	_, err = stdout.Write(out)
+	return err
 }
 
 // cmdPreregister writes a steward's pre-registration for its pull request: the candidate's

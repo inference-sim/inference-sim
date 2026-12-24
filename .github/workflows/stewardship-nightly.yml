@@ -21,8 +21,9 @@ name: stewardship-nightly
 #
 # Reading a team needs a token with read:org on the steward's organization: the secret
 # STEWARD_TEAMS_TOKEN. The job fails rather than guess when it is absent or cannot read a team.
-# A ruleset lets only this workflow's bot push stewardship-state (and the ledger workflow's
-# stewardship-draws): substrate/ledger/templates/README.md, "Maintainer setup".
+# It pushes stewardship-state with the deploy key of the secret STEWARDSHIP_DEPLOY_KEY, the one
+# identity a ruleset lets push it (and the ledger workflow's stewardship-draws):
+# substrate/ledger/templates/README.md, "Maintainer setup".
 #
 # Every action is pinned by commit (X21).
 
@@ -32,7 +33,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   issues: write
 
 env:
@@ -53,9 +54,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # The push of stewardship-state uses the deploy key, the one identity the branch's ruleset
+      # lets push it; this job's token cannot.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ssh-key: ${{ secrets.STEWARDSHIP_DEPLOY_KEY }}
       - id: any
         run: if compgen -G 'catalog/stewardship/records/*.yaml' > /dev/null; then echo "records=true" >> "$GITHUB_OUTPUT"; fi
       - if: steps.any.outputs.records == 'true'
@@ -72,7 +76,12 @@ jobs:
           go build -o "$s/ledger" ./ledger/cmd/ledger
           ./ledger/stewardship-times.sh > "$s/times.json"
           state=""
-          if git fetch -q origin stewardship-state; then state=FETCH_HEAD; fi
+          rc=0; git ls-remote -q --exit-code origin refs/heads/stewardship-state > /dev/null || rc=$?
+          case $rc in
+            0) git fetch -q origin stewardship-state; state=FETCH_HEAD ;;
+            2) echo "no stewardship-state yet: the first night writes it" ;;
+            *) echo "cannot read origin's stewardship-state (git ls-remote exit $rc)"; exit 1 ;;
+          esac
           echo '{}' > "$s/current.json"
           echo '{"kind": "RefreshFindings", "findings": []}' > "$s/teams.json"
           while IFS=$'\t' read -r team chips; do

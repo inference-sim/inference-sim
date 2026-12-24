@@ -96,8 +96,9 @@ func TestGridIsAFunctionOfTheSecretAndItsInputs(t *testing.T) {
 	a := gridAssigner(t, "")
 	at := time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC)
 	for _, typ := range []stewardship.GridType{stewardship.GridRelease, stewardship.GridCandidate} {
-		d := GridDraw{Type: typ, Space: sp, Index: 1, Judges: "v1.1.0", DrawnAt: at, Points: 10}
+		d := GridDraw{Type: typ, Space: sp, Index: 1, Judges: "v1.1.0", Commit: strings.Repeat("ab", 20), DrawnAt: at, Points: 10}
 		if typ == stewardship.GridCandidate {
+			d.Commit = ""
 			d.Judges, d.Candidate = strings.Repeat("cd", 32), "example-candidate"
 		}
 		g, err := a.DrawGrid(d, nil)
@@ -184,7 +185,7 @@ func TestGridIsAFunctionOfTheSecretAndItsInputs(t *testing.T) {
 func TestVerifyGridRefusesAGridTheSecretDidNotDraw(t *testing.T) {
 	_, st := gridCatalog(t, nil)
 	a := gridAssigner(t, "")
-	d := GridDraw{Type: stewardship.GridRelease, Space: st.InForce()[0], Index: 1, Judges: "v1.1.0",
+	d := GridDraw{Type: stewardship.GridRelease, Space: st.InForce()[0], Index: 1, Judges: "v1.1.0", Commit: strings.Repeat("ab", 20),
 		DrawnAt: time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC), Points: 10}
 	g, err := a.DrawGrid(d, nil)
 	if err != nil {
@@ -249,7 +250,7 @@ func TestProspectiveUnitsKeepTheirRoleOnlyOnAGrid(t *testing.T) {
 	rel := steward.AttemptsDir + "/" + g.ID() + "/a.yaml"
 	// A grid of an earlier partition secret cannot be verified, so it judges nothing.
 	earlier, err := gridAssigner(t, "an earlier secret").DrawGrid(GridDraw{Type: stewardship.GridRelease, Space: st.InForce()[0], Index: 2,
-		Judges: "v1.2.0", DrawnAt: time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC), Points: 10}, nil)
+		Judges: "v1.2.0", Commit: strings.Repeat("ab", 20), DrawnAt: time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC), Points: 10}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

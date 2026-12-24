@@ -242,6 +242,10 @@ func cmdSealJudgments(args []string, stdout io.Writer) error {
 		if g.Type != stewardship.GridRelease || have[g.ID()] != nil {
 			continue
 		}
+		if times.Void(g) {
+			_, _ = fmt.Fprintf(stdout, "%s judges %s, which is no published release: void\n", g.ID(), g.Judges)
+			continue
+		}
 		st, err := l.Stewards.Status(g, times)
 		if err != nil {
 			return err

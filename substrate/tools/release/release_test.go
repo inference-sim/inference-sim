@@ -103,6 +103,7 @@ func env(t *testing.T, bugs map[string][]Bug) Env {
 		Passed:   func(repo, _ string) (map[string]bool, error) { return allPassed(reg, repo), nil },
 		Bugs:     func(repo string) ([]Bug, error) { return bugs[repo], nil },
 		Lint:     func(string) ([]string, error) { return nil, nil },
+		Support:  func(string) ([]byte, error) { return nil, nil },
 	}
 }
 
@@ -1130,5 +1131,31 @@ func TestNotesNamePriceMovesAndTheSupportLevels(t *testing.T) {
 	}
 	if got, _ := supportLevels(support, "v0.15.0"); len(got) != 1 || !strings.Contains(got[0], "are of v0.16.0, not v0.15.0") {
 		t.Errorf("levels of another release: %v", got)
+	}
+}
+
+// A simulator release after an earlier one is refused without the dashboard's support levels,
+// which its notes list (COV-14).
+func TestASimulatorReleaseNeedsTheSupportLevels(t *testing.T) {
+	sim := newRepo(t, simMod)
+	sim.git("tag", "v0.16.0")
+	head := sim.branch("m2/x", "sim/a.go", "package sim\n", "Change the simulator")
+	l, err := ParseStackLock([]byte("set: x\nmilestone: 1\nrepos:\n  - {repo: inference-sim, branch: m2/x, head: " + head + ", bump: minor}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, withSupport := range []bool{true, false} {
+		e := env(t, nil)
+		if !withSupport {
+			e.Support = nil
+		}
+		steps, err := Plan(e, l, map[string]string{"inference-sim": sim.dir}, "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused := strings.Contains(strings.Join(steps[0].Refusals, "\n"), "pass -support")
+		if refused == withSupport {
+			t.Errorf("with support %v: refusals %v", withSupport, steps[0].Refusals)
+		}
 	}
 }

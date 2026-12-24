@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -218,7 +219,7 @@ func (s *stewardRun) writeSet(rel, value string) {
 func (s *stewardRun) drawRelease(at string) {
 	s.t.Helper()
 	out := s.path("scratch/release")
-	s.ledger("draw-grids", "-release", e2eRelease, "-draws", s.draws, "-at", at, "-gates", s.gates(), "-out", out, s.ledgerDir())
+	s.ledger("draw-grids", "-release", e2eRelease, "-commit", e2eCommit, "-draws", s.draws, "-at", at, "-gates", s.gates(), "-out", out, s.ledgerDir())
 	s.commitGrids(out)
 }
 
@@ -369,8 +370,14 @@ func (s *stewardRun) dashboard(rel string) string {
 	}
 	s.write("scratch/data-map.json", string(m))
 	out := s.t.TempDir()
+	// The driver builds each candidate's registry with this ledger, as the nightly does.
+	bin := filepath.Join(out, "ledger")
+	if b, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		s.t.Fatalf("building the ledger: %v\n%s", err, b)
+	}
 	cmd := exec.Command("python3", filepath.Join(dash, "orchestrator", "steward", "testdata", "e2e_driver.py"), "--inputs", s.path(rel),
-		"--data", s.path("scratch/data-map.json"), "--release", e2eRelease+"="+e2eCommit, "--out", out)
+		"--data", s.path("scratch/data-map.json"), "--release", e2eRelease+"="+e2eCommit, "--out", out,
+		"--ledger", bin, "--registry", s.path("registry"), "--candidates", s.path("candidates"))
 	if b, err := cmd.CombinedOutput(); err != nil {
 		s.t.Fatalf("the dashboard's nightly: %v\n%s", err, b)
 	}
@@ -419,6 +426,19 @@ func (s *stewardRun) publish(base, times string, rel *stewardship.Grid) {
 			t.Errorf("unit %s at %+v: an anchor %v, pinned %q", u.UnitID, u.Configuration, anchors[u.UnitID], u.SHA256)
 		}
 	}
+	// Only a sealed verdict lands an entry.
+	vp := s.path("registry/gates/steward/verdicts/example-npu-vllm-step-1.yaml")
+	sealed, err := os.ReadFile(vp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write("registry/gates/steward/verdicts/example-npu-vllm-step-1.yaml", regexp.MustCompile(`(?m)^seal: .*\n`).ReplaceAllString(string(sealed), ""))
+	for _, c := range s.supportInputs(base, times, "scratch/unsealed.json").Chips {
+		if c.Chip == "example-npu" && len(c.StewardLanded) != 0 {
+			t.Errorf("an unsealed verdict landed %v", c.StewardLanded)
+		}
+	}
+	s.write("registry/gates/steward/verdicts/example-npu-vllm-step-1.yaml", string(sealed))
 	// A candidate grid's configurations are held, so its missing points are a count (COV-7).
 	if len(npu.CandidateGrids) != 2 || npu.CandidateGrids[1].Missing != 1 || npu.CandidateGrids[0].Missing != 0 {
 		t.Errorf("candidate grids: %+v", npu.CandidateGrids)
@@ -471,7 +491,7 @@ func (s *stewardRun) judge(nightly, times string) {
 		}
 	} else {
 		s.write("scratch/dashboard/data/supplemental/steward/judgments/example-npu-vllm-1.json", `{"kind": "ReleaseGridJudgment", "grid": "example-npu-vllm-1",
-"release": "`+e2eRelease+`", "previous": "`+e2ePrevious+`", "missing": 4, "lanes": [{"lane": "chip=example-npu engine=vllm", "worse": true}]}`)
+"release": "`+e2eRelease+`", "previous": "`+e2ePrevious+`", "missing": 4, "not_scored": 0, "lanes": [{"lane": "chip=example-npu engine=vllm", "worse": true}]}`)
 	}
 	s.write("scratch/issues.json", "[]")
 	carry := []string{"carry-forward", "-issues", s.path("scratch/issues.json"), "-times", times, "-draws", s.draws, "-gates", s.gates(),
@@ -576,7 +596,7 @@ func TestStewardshipEndToEnd(t *testing.T) {
 		t.Fatalf("release grid: %+v", rel)
 	}
 	// A release draws one grid per chip and engine, however often the job runs.
-	if out := s.ledger("draw-grids", "-release", e2eRelease, "-draws", s.draws, "-at", "2027-01-04T01:00:00Z", "-gates", s.gates(),
+	if out := s.ledger("draw-grids", "-release", e2eRelease, "-commit", e2eCommit, "-draws", s.draws, "-at", "2027-01-04T01:00:00Z", "-gates", s.gates(),
 		"-out", s.path("scratch/rerun"), s.ledgerDir()); !strings.Contains(out, "already has release grid example-npu-vllm-1") {
 		t.Errorf("a second release draw: %s", out)
 	}
@@ -658,6 +678,17 @@ func TestStewardshipEndToEnd(t *testing.T) {
 	// prospective anchor unit; no invalid attempt, and no training unit at a drawn key, is.
 	pub := s.path("catalog/ledger/published")
 	s.ledger("release", "-times", times, "-out", pub, s.ledgerDir())
+	// The anchor list holds stewarded units, so the release carries stewarded.yaml (D12).
+	s.ledger("check", "-release", s.ledgerDir())
+	list, err := os.ReadFile(filepath.Join(pub, "stewarded.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(pub, "stewarded.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	s.refused("the anchor list holds stewarded units", "check", "-release", s.ledgerDir())
+	s.write("catalog/ledger/published/stewarded.yaml", string(list))
 	anchors := s.published("anchor")
 	st := s.stewards()
 	gs, err := st.Status(rel, mustTimes(t, times))
@@ -701,8 +732,12 @@ func TestStewardshipEndToEnd(t *testing.T) {
 		if nightly != "" {
 			return filepath.Join(nightly, "lanes", id+".json")
 		}
+		cands, _, err := ledger.LoadSteward(s.gates())
+		if err != nil {
+			t.Fatal(err)
+		}
 		s.writeYAML("scratch/lanes-"+id+".yaml", ledger.StewardLanes{Kind: ledger.KindStewardLanes, Candidate: id,
-			Lanes: []ledger.LaneOutcome{{Lane: "chip=example-npu", Passed: true}}})
+			ValuesSHA256: cands[id].ValuesSHA256, Lanes: []ledger.LaneOutcome{{Lane: "chip=example-npu", Passed: true}}})
 		return s.path("scratch/lanes-" + id + ".yaml")
 	}
 	verdict := func(id string) *ledger.StewardVerdict {
@@ -746,8 +781,9 @@ func TestStewardshipEndToEnd(t *testing.T) {
 	// Publishing: the support inputs the dashboard's scoring reads, and the nightly's refresh items.
 	s.publish(base, times, rel)
 
-	// A steward whose refresh items stay open past two windows is inactive: the next release
-	// draws it no grid (LIF-9).
+	// A steward whose refresh items lapse two consecutive windows is inactive: the next release
+	// draws it no grid (LIF-9). The items open on 2027-04-02 and 2027-05-15, so their windows
+	// close at v1.4.0 and v1.5.0.
 	s.writeYAML("scratch/two.yaml", ledger.RefreshFindings{Kind: ledger.KindRefreshFindings, Findings: []ledger.Finding{
 		{Chip: "example-npu", Engine: "vllm", Trigger: "lane_regression", Detail: "a missing point"},
 		{Chip: "example-npu", Engine: "vllm", Trigger: "prices_moved", Detail: "an entry changed"}}})
@@ -759,14 +795,14 @@ func TestStewardshipEndToEnd(t *testing.T) {
 	}
 	var open []ledger.Issue
 	for i, o := range plan.Open {
-		open = append(open, ledger.Issue{Number: i + 1, State: "OPEN", Body: o.Body, CreatedAt: "2027-04-02T00:00:00Z"})
+		open = append(open, ledger.Issue{Number: i + 1, State: "OPEN", Body: o.Body, CreatedAt: []string{"2027-04-02T00:00:00Z", "2027-05-15T00:00:00Z"}[i]})
 	}
 	b, _ := json.Marshal(open)
 	s.write("scratch/lapsed.json", string(b))
-	later := s.times("later", "2027-06-02T00:00:00Z", append(cuts, steward.Cut{Version: "v1.3.0", At: "2027-05-01T00:00:00Z"},
-		steward.Cut{Version: "v1.4.0", At: "2027-06-01T00:00:00Z"}), nil)
-	if out := s.ledger("draw-grids", "-release", "v1.4.0", "-draws", s.draws, "-issues", s.path("scratch/lapsed.json"), "-times", later,
-		"-at", "2027-06-01T00:00:00Z", "-gates", s.gates(), "-out", s.path("scratch/lapsed"), s.ledgerDir()); len(open) != 2 ||
+	later := s.times("later", "2027-07-02T00:00:00Z", append(cuts, steward.Cut{Version: "v1.3.0", At: "2027-05-01T00:00:00Z"},
+		steward.Cut{Version: "v1.4.0", At: "2027-06-01T00:00:00Z"}, steward.Cut{Version: "v1.5.0", At: "2027-07-01T00:00:00Z"}), nil)
+	if out := s.ledger("draw-grids", "-release", "v1.5.0", "-commit", e2eCommit, "-draws", s.draws, "-issues", s.path("scratch/lapsed.json"), "-times", later,
+		"-at", "2027-07-01T00:00:00Z", "-gates", s.gates(), "-out", s.path("scratch/lapsed"), s.ledgerDir()); len(open) != 2 ||
 		!strings.Contains(out, "no release grid for example-npu vllm: its steward lapsed 2 refresh windows") {
 		t.Errorf("an inactive steward's release draw (%d items): %s", len(open), out)
 	}

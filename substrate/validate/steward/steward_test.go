@@ -335,9 +335,12 @@ func TestTheApproverIsTheGitHubReviewer(t *testing.T) {
 	in.Membership = &Membership{Kind: "TeamMembership",
 		Teams:    []Team{{Team: "example-accelerators/stewards", Members: []string{"example-engineer"}, Departed: []Departure{{Login: "example-maintainer", Left: "2026-10-01"}}}},
 		Releases: []Release{{"v1.5.0", "2026-11-10"}, {"v1.6.0", "2026-11-30"}}}
+	head := strings.Repeat("ab", 20)
 	review := func(login, state, at, perm string) Review {
-		return Review{Login: login, State: state, SubmittedAt: at, Permission: perm}
+		return Review{Login: login, State: state, SubmittedAt: at, CommitID: head, Permission: perm}
 	}
+	earlier := review("example-maintainer", "APPROVED", "2026-12-02T10:00:00Z", "write")
+	earlier.CommitID = strings.Repeat("cd", 20)
 	for _, c := range []struct {
 		name    string
 		reviews []Review
@@ -347,6 +350,7 @@ func TestTheApproverIsTheGitHubReviewer(t *testing.T) {
 		{"approved, then a comment", []Review{review("example-maintainer", "APPROVED", "2026-12-02T10:00:00Z", "maintain"),
 			review("example-maintainer", "COMMENTED", "2026-12-03T10:00:00Z", "maintain")}, ""},
 		{"no review", nil, "GitHub holds no standing APPROVED review"},
+		{"an approval of an earlier commit", []Review{earlier}, "GitHub holds no standing APPROVED review"},
 		{"another approver", []Review{review("example-other", "APPROVED", "2026-12-02T10:00:00Z", "admin")}, "GitHub holds no standing APPROVED review"},
 		{"read access only", []Review{review("example-maintainer", "APPROVED", "2026-12-02T10:00:00Z", "read")}, "GitHub holds no standing APPROVED review"},
 		{"changes requested after", []Review{review("example-maintainer", "APPROVED", "2026-12-02T10:00:00Z", "write"),
@@ -354,7 +358,7 @@ func TestTheApproverIsTheGitHubReviewer(t *testing.T) {
 		{"approved while acting for the steward", []Review{review("example-maintainer", "APPROVED", "2026-11-15T10:00:00Z", "write")},
 			"example-maintainer acts for the steward"},
 	} {
-		in.Approvals = &Approvals{Kind: ApprovalsKind, Reviews: c.reviews}
+		in.Approvals = &Approvals{Kind: ApprovalsKind, Head: head, Reviews: c.reviews}
 		files, err := Check(root, in)
 		if err != nil {
 			t.Fatal(err)

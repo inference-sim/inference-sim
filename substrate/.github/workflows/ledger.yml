@@ -72,8 +72,12 @@ permissions:
 env:
   GOTOOLCHAIN: local
 
+# A run that draws (release, gate-grid) holds the group stewardship-draws from its draw to its
+# record, so a draw always reads every grid recorded before it. GitHub keeps one run pending per
+# group and cancels an older pending one: a run canceled before it starts drew nothing (no grid
+# exists until record-draws appends it), so it is dispatched again.
 concurrency:
-  group: ledger-${{ github.event_name }}-${{ github.event.workflow_run.id || github.run_id }}
+  group: ${{ (inputs.job == 'release' || inputs.job == 'gate-grid') && 'stewardship-draws' || format('ledger-{0}-{1}', github.event_name, github.event.workflow_run.id || github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -118,7 +122,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "release must be vX.Y.Z, got '$RELEASE'" >&2; exit 1; }
-          go run ./ledger/cmd/ledger draw-grids -release "$RELEASE" -draws "$RUNNER_TEMP/draws.yaml" \
+          commit=$(git rev-parse "refs/tags/$RELEASE^{commit}")
+          [ "$commit" = "$(git rev-parse HEAD)" ] || { echo "main is at $(git rev-parse HEAD), not at $commit, which tag $RELEASE names; a release grid is drawn at its tagged commit" >&2; exit 1; }
+          go run ./ledger/cmd/ledger draw-grids -release "$RELEASE" -commit "$commit" -draws "$RUNNER_TEMP/draws.yaml" \
             -at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" -out "$RUNNER_TEMP/grids" catalog/ledger
           echo "grids=$(find "$RUNNER_TEMP/grids" -name '*.yaml' 2> /dev/null | wc -l)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -369,14 +375,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
-    concurrency:
-      group: stewardship-draws
-      cancel-in-progress: false
+      contents: read
     steps:
+      # The push uses the deploy key, the one identity the branch's ruleset lets push it; this
+      # job's token cannot.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          ssh-key: ${{ secrets.STEWARDSHIP_DEPLOY_KEY }}
       - uses: ./.github/actions/go-toolchain
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -427,6 +433,9 @@ jobs:
           git init -q "$d"
           git -C "$d" remote add origin https://github.com/inference-sim/accuracy-dashboard.git
           git -C "$d" sparse-checkout set --no-cone "/data/supplemental/steward/lanes/$CANDIDATE.json"
+          # The pinned commit must be on the dashboard's main, so no branch's output is taken.
+          git -C "$d" fetch -q --filter=tree:0 origin main
+          git -C "$d" merge-base --is-ancestor "$DASHBOARD_COMMIT" FETCH_HEAD || { echo "$DASHBOARD_COMMIT is not on accuracy-dashboard's main" >&2; exit 1; }
           git -C "$d" fetch -q --depth 1 --filter=blob:none origin "$DASHBOARD_COMMIT"
           git -C "$d" checkout -q FETCH_HEAD
           lanes=()

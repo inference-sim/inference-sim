@@ -40,7 +40,8 @@ type Env struct {
 	// requires it for every layer below before it pins to that layer's tag.
 	TagPublished func(repo, tag string) bool
 	// Support returns the dashboard's support.json for the simulator's release tag, nil when
-	// the dashboard has published none (COV-14); nil leaves the levels out of the notes.
+	// the dashboard has published none (COV-14). A simulator release with a previous one is
+	// refused without it.
 	Support func(tag string) ([]byte, error)
 }
 
@@ -188,6 +189,10 @@ func Plan(env Env, lock *StackLock, dirs map[string]string, base string) ([]Step
 			}
 		}
 		var levels []string
+		if env.Support == nil && info.Kind == KindSimulator && st.Prev != "" {
+			st.Refusals = append(st.Refusals, "the notes list each chip's support level as the dashboard scored "+st.Prev+
+				" (COV-14): pass -support, accuracy-dashboard's data/latest/support.json")
+		}
 		if env.Support != nil && info.Kind == KindSimulator && st.Prev != "" {
 			support, err := env.Support(st.Prev)
 			if err != nil {

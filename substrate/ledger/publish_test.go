@@ -98,28 +98,42 @@ func TestRefreshWindowClosesAtTheSecondMinorCut(t *testing.T) {
 
 // A steward whose items let two windows lapse, an item open past its window or one closed only
 // after it, is inactive: no item opens for it. One lapsed window, or an item closed in time, does
-// not count (LIF-9).
+// LIF-9: a steward is inactive once two consecutive windows have lapsed, a window being the
+// release cut that closes it; two items lapsing in one window are one lapse, and a window that
+// closes with no lapse resets the count.
 func TestTwoLapsedWindowsMakeTheStewardInactive(t *testing.T) {
 	st := stewardGrids(t)
-	cuts := []steward.Cut{{Version: "v1.1.0", At: "2027-02-01T00:00:00Z"}, {Version: "v1.2.0", At: "2027-03-01T00:00:00Z"}}
-	plan, _ := ledger.PlanRefresh(st, []ledger.Finding{{Chip: "example-npu", Engine: "vllm", Trigger: "fit_available"},
-		{Chip: "example-npu", Engine: "vllm", Trigger: "prices_moved"}}, nil, nil)
-	issues := asIssues(plan.Open, "2027-01-10T00:00:00Z") // each window closes at v1.2.0
+	cuts := []steward.Cut{{Version: "v1.1.0", At: "2027-02-01T00:00:00Z"}, {Version: "v1.2.0", At: "2027-03-01T00:00:00Z"},
+		{Version: "v1.3.0", At: "2027-04-01T00:00:00Z"}, {Version: "v1.4.0", At: "2027-05-01T00:00:00Z"}}
+	triggers := []string{"fit_available", "prices_moved", "unmatched_entry", "lane_regression"}
+	var findings []ledger.Finding
+	for _, tr := range triggers {
+		findings = append(findings, ledger.Finding{Chip: "example-npu", Engine: "vllm", Trigger: tr})
+	}
+	plan, _ := ledger.PlanRefresh(st, findings, nil, nil)
 	again := []ledger.Finding{{Chip: "example-npu", Engine: "vllm", Trigger: "disagreement"}}
+	// item is one refresh item: the day it opened (its window closes at the second MINOR cut
+	// after it) and the day it closed, "" while open.
+	type item struct{ opened, closed string }
 	for name, c := range map[string]struct {
-		closedAt []string // "" leaves the item open
+		items    []item
 		inactive bool
 	}{
-		"both open past the window":    {[]string{"", ""}, true},
-		"one closed late, one open":    {[]string{"2027-03-02T00:00:00Z", ""}, true},
-		"one closed in time, one open": {[]string{"2027-02-15T00:00:00Z", ""}, false},
-		"both closed in time":          {[]string{"2027-02-15T00:00:00Z", "2027-02-20T00:00:00Z"}, false},
+		// Windows closing at v1.2.0 and v1.3.0.
+		"two consecutive windows lapsed":     {[]item{{"2027-01-10", ""}, {"2027-02-10", ""}}, true},
+		"one closed late, then one open":     {[]item{{"2027-01-10", "2027-03-02"}, {"2027-02-10", ""}}, true},
+		"two lapses in one window":           {[]item{{"2027-01-10", ""}, {"2027-01-20", ""}}, false},
+		"a window in time between lapses":    {[]item{{"2027-01-10", ""}, {"2027-02-10", "2027-03-15"}, {"2027-03-10", ""}}, false},
+		"closed in time, then two lapses":    {[]item{{"2027-01-10", "2027-02-15"}, {"2027-02-10", ""}, {"2027-03-10", ""}}, true},
+		"one lapse, then one closed in time": {[]item{{"2027-01-10", ""}, {"2027-02-10", "2027-03-15"}}, false},
 	} {
-		is := append([]ledger.Issue{}, issues...)
-		for i, at := range c.closedAt {
-			if at != "" {
-				is[i].State, is[i].ClosedAt = "CLOSED", at
+		var is []ledger.Issue
+		for i, it := range c.items {
+			x := ledger.Issue{Number: i + 1, State: "OPEN", Body: plan.Open[i].Body, CreatedAt: it.opened + "T00:00:00Z"}
+			if it.closed != "" {
+				x.State, x.ClosedAt = "CLOSED", it.closed+"T00:00:00Z"
 			}
+			is = append(is, x)
 		}
 		p, err := ledger.PlanRefresh(st, again, is, cuts)
 		if err != nil {
@@ -181,7 +195,8 @@ func carryFixture(t *testing.T, missing int, extra ...stewardship.Grid) ledger.C
 	}
 	a := ledger.SealingAssigner(t)
 	in := ledger.CarryInputs{Stewards: st, Lapsed: map[string]bool{}, Seals: a,
-		Times: &steward.Times{Kind: "StewardshipTimes", At: "2027-12-01T00:00:00Z", Cuts: []steward.Cut{{Version: "v1.3.0", At: "2027-04-02T00:00:00Z"}}},
+		Times: &steward.Times{Kind: "StewardshipTimes", At: "2027-12-01T00:00:00Z", Cuts: []steward.Cut{{Version: "v1.0.0", At: "2026-12-31T00:00:00Z"},
+			{Version: "v1.2.0", At: "2027-03-31T00:00:00Z"}, {Version: "v1.3.0", At: "2027-04-02T00:00:00Z"}}},
 		Judgments: map[string]*ledger.ReleaseJudgment{
 			"example-npu-vllm-1": {Grid: "example-npu-vllm-1", Release: "v1.0.0", Previous: "v0.9.0"},
 			"example-npu-vllm-3": {Grid: "example-npu-vllm-3", Release: "v1.2.0", Previous: "v1.1.0", Missing: missing}},
@@ -239,6 +254,13 @@ func TestARegressionCarriesTheLastUnregressedValues(t *testing.T) {
 	if got := carries(carryFixture(t, 1, grid(stewardship.GridCandidate, "vllm", "2027-05-01T00:00:00Z"))); len(got) != 0 {
 		t.Errorf("a refresh that passed after the regression still carries %+v", got)
 	}
+	// A unit the dashboard could not score regresses the grid as a missing point does.
+	unscored := carryFixture(t, 0)
+	unscored.Judgments["example-npu-vllm-3"].NotScored = 1
+	reseal(t, unscored)
+	if got := carries(unscored); len(got) != 1 {
+		t.Errorf("an unscored unit: carries %+v", got)
+	}
 	// With no clean release grid, the release before the regressed one is the value carried.
 	noClean := carryFixture(t, 1)
 	noClean.Judgments["example-npu-vllm-1"].Missing = 2
@@ -262,6 +284,14 @@ func TestARegressionCarriesTheLastUnregressedValues(t *testing.T) {
 		if _, err := ledger.CarryForward(in); err == nil {
 			t.Errorf("%s: carried without refusing", name)
 		}
+	}
+	// A release grid whose version never became a published release is void: it needs no
+	// judgment, and judges nothing.
+	void := carryFixture(t, 1)
+	delete(void.Judgments, "example-npu-vllm-3")
+	void.Times.Cuts = void.Times.Cuts[:1]
+	if _, err := ledger.CarryForward(void); err != nil {
+		t.Errorf("a void release grid without a judgment: %v", err)
 	}
 
 	dir := t.TempDir()
@@ -292,6 +322,7 @@ func TestPriceChangesNameEveryPriceInput(t *testing.T) {
 			"substrate/kernel/k.go":                                   "package kernel",
 			"substrate/catalog/hardware/example-npu.yaml":             "{}",
 			"substrate/catalog/hardware/h100.yaml":                    "{}",
+			"substrate/catalog/models/m/graph.yaml":                   "{}",
 			"substrate/registry/gates/defaults.yaml":                  "min_points: 10",
 			"substrate/contracts/vocab/v.go":                          "package vocab",
 			"stack.json":                                              `{"engines": [{"kind": "vllm", "version": "0.35.0"}]}`,
@@ -323,6 +354,7 @@ func TestPriceChangesNameEveryPriceInput(t *testing.T) {
 		"the steward's entry": {map[string]string{"substrate/registry/coefficients/cost-model-example.yaml": setYAML(1200, 1)}, false, "cost-model-example/example_step_overhead", false},
 		"the cost model":      {map[string]string{"substrate/kernel/k.go": "package kernel // changed"}, false, "the cost model (substrate/kernel)", false},
 		"the hardware entry":  {map[string]string{"substrate/catalog/hardware/example-npu.yaml": "{a: 1}"}, false, "the hardware entry of example-npu", false},
+		"a model":             {map[string]string{"substrate/catalog/models/m/graph.yaml": "{a: 1}"}, false, "the catalog models", false},
 		"the gate defaults":   {map[string]string{"substrate/registry/gates/defaults.yaml": "min_points: 12"}, false, "the gate defaults", false},
 		"the vocabulary":      {map[string]string{"substrate/contracts/vocab/v.go": "package vocab // changed"}, false, "the method vocabulary, the contracts", false},
 		"the lowering":        {nil, true, "the lowering of vllm", false},

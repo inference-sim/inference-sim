@@ -105,3 +105,18 @@ func (s *Stewards) UseDraws(d *Draws) {
 		s.grids[d.Grids[i].ID()] = &d.Grids[i]
 	}
 }
+
+// Void reports whether g is a release grid whose version never became a published release (no
+// cut of t names it): its release was abandoned, so nothing judges it and it is never refused
+// for want of a judgment.
+func (t *Times) Void(g *stewardship.Grid) bool {
+	if g.Type != stewardship.GridRelease || t == nil {
+		return false
+	}
+	for _, c := range t.Cuts {
+		if c.Version == g.Judges {
+			return false
+		}
+	}
+	return true
+}

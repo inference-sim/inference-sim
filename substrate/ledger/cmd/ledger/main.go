@@ -46,9 +46,12 @@
 //	    Print a registry entry fitted to fit units, with its method and cited units (D1).
 //	ledger candidate-hash -chip CHIP SET_FILE
 //	    Print the content hash of a steward's candidate values: the set's entries scoped to CHIP.
+//	ledger candidate-set -chip CHIP -values SHA256 RELEASE_SET_FILE CANDIDATE_SET_FILE
+//	    Print the set a candidate is scored with: the release's, with only CHIP's entries the
+//	    candidate's, which must hash to SHA256 (VAL-6).
 //	ledger preregister -id ID -chip CHIP -engine ENGINE -out FILE SET_FILE
 //	    Write a steward's pre-registration of the candidate in SET_FILE (VAL-6, D12).
-//	ledger draw-grids (-release VERSION | -candidate ID) -draws FILE -at TIME [-times FILE] [-issues FILE] -out DIR LEDGER   (seed-holding)
+//	ledger draw-grids (-release VERSION -commit SHA | -candidate ID) -draws FILE -at TIME [-times FILE] [-issues FILE] -out DIR LEDGER   (seed-holding)
 //	    Draw the release grids of the active stewarded chips, or a candidate's grid (D12),
 //	    counting the grids drawn so far from the draws record.
 //	ledger record-draws -record FILE GRID...
@@ -163,7 +166,7 @@ func (u usageError) Error() string { return u.msg }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: ledger <ingest-inferencex|ingest-configiq|configiq-assets|ingest-vllm-perf|ingest-sglang-nightly|sglang-nightly-assets|ingest-sglang-traces|supplement-records|pin-supplement|feed|check|check-generated|check-base|validate|grid-status|attempt|fit-entry|candidate-hash|preregister|draw-grids|record-draws|steward-gate|support-inputs|steward-findings|seal-judgments|refresh-items|members|teams|carry-forward|generate-aliases|scan-roles|lint-workflows|release|join|partition-prep|check-report|candidate-units|measured-inferencex|aggregate|method-error|transfer-error> ...")
+		_, _ = fmt.Fprintln(stderr, "usage: ledger <ingest-inferencex|ingest-configiq|configiq-assets|ingest-vllm-perf|ingest-sglang-nightly|sglang-nightly-assets|ingest-sglang-traces|supplement-records|pin-supplement|feed|check|check-generated|check-base|validate|grid-status|attempt|fit-entry|candidate-hash|candidate-set|preregister|draw-grids|record-draws|steward-gate|support-inputs|steward-findings|seal-judgments|refresh-items|members|teams|carry-forward|generate-aliases|scan-roles|lint-workflows|release|join|partition-prep|check-report|candidate-units|measured-inferencex|aggregate|method-error|transfer-error> ...")
 		return 2
 	}
 	cmds := map[string]func([]string, io.Writer) error{
@@ -182,6 +185,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"attempt":               cmdAttempt,
 		"fit-entry":             cmdFitEntry,
 		"candidate-hash":        cmdCandidateHash,
+		"candidate-set":         cmdCandidateSet,
 		"preregister":           cmdPreregister,
 		"draw-grids":            cmdDrawGrids,
 		"record-draws":          cmdRecordDraws,
@@ -394,7 +398,7 @@ func cmdCheck(args []string, stdout io.Writer) error {
 		return err
 	}
 	if *release {
-		if err := ledger.CheckReleasable(l.Published); err != nil {
+		if err := ledger.CheckRelease(fs.Arg(0)); err != nil {
 			return fmt.Errorf("not releasable: %w", err)
 		}
 	}
@@ -564,12 +568,14 @@ func cmdRelease(args []string, stdout io.Writer) error {
 			return err
 		}
 	}
-	b, err := yamlBytes(a.Stewarded(l.Config, l.Units, lists), "# Written by the release job (design §10.2, D12). Do not edit.\n")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(*out, "stewarded.yaml"), b, 0o644); err != nil {
-		return err
+	if s := a.Stewarded(l.Config, l.Units, lists); s != nil {
+		b, err := yamlBytes(s, "# Written by the release job (design §10.2, D12). Do not edit.\n")
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(*out, "stewarded.yaml"), b, 0o644); err != nil {
+			return err
+		}
 	}
 	_, _ = fmt.Fprintf(stdout, "published %d fit and %d anchor units\n",
 		len(lists[ledger.RoleFit].Units), len(lists[ledger.RoleAnchor].Units))

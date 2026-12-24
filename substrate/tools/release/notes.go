@@ -128,7 +128,7 @@ func Notes(reg *invariants.Registry, st Step, dir string, levels []string) (stri
 // priceInputs are the paths whose change moves a price on some chip, as ledger.PriceChanges
 // reads them per chip: the coefficients, the kernel, the hardware entries, the gate defaults,
 // the method vocabulary and contracts, the engines' lowering and the engine releases.
-var priceInputs = []string{"substrate/registry/coefficients", "substrate/kernel", "substrate/catalog/hardware",
+var priceInputs = []string{"substrate/registry/coefficients", "substrate/kernel", "substrate/catalog/hardware", "substrate/catalog/models",
 	"substrate/registry/gates/defaults.yaml", "substrate/contracts", "engines", "stack.json"}
 
 // supportLevels lists each chip and engine's level from the dashboard's support.json of

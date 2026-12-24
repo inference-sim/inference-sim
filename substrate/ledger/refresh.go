@@ -54,15 +54,18 @@ type Issue struct {
 	ClosedAt  string `json:"closedAt"`
 }
 
-// LapsedToInactive is the number of lapsed windows after which a steward is inactive (LIF-9).
+// LapsedToInactive is the number of consecutive lapsed windows after which a steward is
+// inactive (LIF-9). A window is identified by the release cut that closes it; it lapsed when an
+// item of the chip in it was open at that cut or closed after it. A window that closes with no
+// lapse resets the count.
 const LapsedToInactive = 2
 
 // RefreshPlan is what the nightly job does: the items it opens, and the state of each open one.
 type RefreshPlan struct {
 	Open  []NewItem   `json:"open"`
 	Items []ItemState `json:"items"`
-	// Inactive are the stewarded chips whose record is marked inactive or whose items have let
-	// LapsedToInactive windows lapse: an item open or closed after its window closed.
+	// Inactive are the stewarded chips whose record is marked inactive or whose latest
+	// LapsedToInactive closed windows all lapsed.
 	Inactive []string `json:"inactive"`
 }
 
@@ -111,7 +114,14 @@ func marker(chip, engine, trigger string) string {
 func PlanRefresh(st *steward.Stewards, findings []Finding, issues []Issue, cuts []steward.Cut) (*RefreshPlan, error) {
 	plan := &RefreshPlan{Open: []NewItem{}, Items: []ItemState{}, Inactive: []string{}}
 	open := map[string]bool{}
-	lapsed := map[string]int{}
+	// windows holds, by chip, each closed window's cut and whether it lapsed.
+	windows := map[string]map[string]bool{}
+	window := func(chip, cut string, lapsed bool) {
+		if windows[chip] == nil {
+			windows[chip] = map[string]bool{}
+		}
+		windows[chip][cut] = windows[chip][cut] || lapsed
+	}
 	for _, is := range issues {
 		m := markerRe.FindStringSubmatch(is.Body)
 		if m == nil {
@@ -129,8 +139,8 @@ func PlanRefresh(st *steward.Stewards, findings []Finding, issues []Issue, cuts 
 		if !strings.EqualFold(is.State, "open") {
 			closed, err1 := time.Parse(time.RFC3339, is.ClosedAt)
 			at, err2 := time.Parse(time.RFC3339, c.At)
-			if closes && err1 == nil && err2 == nil && closed.After(at) {
-				lapsed[m[1]]++
+			if closes && err1 == nil && err2 == nil {
+				window(m[1], c.Version, closed.After(at))
 			}
 			continue
 		}
@@ -138,12 +148,20 @@ func PlanRefresh(st *steward.Stewards, findings []Finding, issues []Issue, cuts 
 		s := ItemState{Number: is.Number, Chip: m[1], Engine: m[2], Trigger: m[3], Opened: is.CreatedAt}
 		if closes {
 			s.ClosesAt, s.Lapsed = c.Version, true
-			lapsed[m[1]]++
+			window(m[1], c.Version, true)
 		}
 		plan.Items = append(plan.Items, s)
 	}
 	for _, chip := range sortedKeys(st.Records()) {
-		if st.Records()[chip].Inactive || lapsed[chip] >= LapsedToInactive {
+		streak := 0
+		for _, c := range cuts {
+			if l, ok := windows[chip][c.Version]; ok && l {
+				streak++
+			} else if ok {
+				streak = 0
+			}
+		}
+		if st.Records()[chip].Inactive || streak >= LapsedToInactive {
 			plan.Inactive = append(plan.Inactive, chip)
 		}
 	}

@@ -1,19 +1,19 @@
 name: stewardship-approval
 
 # The approver of a measurement space (design LIF-8, D12) is the maintainer whose standing
-# APPROVED review of the pull request GitHub holds, with write access to the repository, and is
-# judged on the day of that review: never only the name and day the steward writes in
-# approval.by and approval.date. For each space the pull request adds, this job reads the
-# reviews and each reviewer's permission from the API and runs the catalog check with them
-# (`ledger validate -approvals`). It runs again on every review, so the check passes once the
-# approver approves. A maintainer makes it a required check (substrate/ledger/templates/README.md,
-# "Maintainer setup").
+# APPROVED review of the pull request's head commit GitHub holds, with write access to the
+# repository, and is judged on the day of that review: never only the name and day the steward
+# writes in approval.by and approval.date. For each space the pull request adds, this job reads
+# the reviews and each reviewer's permission from the API and runs the catalog check with them
+# (`ledger validate -approvals`), built from the base commit so the pull request cannot change
+# the check that judges it. It runs on every pull request and every review, and passes at once
+# when no space is added, so a maintainer can make it a required check
+# (substrate/ledger/templates/README.md, "Maintainer setup").
 #
 # Every action is pinned by commit (X21).
 
 on:
   pull_request:
-    paths: ["substrate/catalog/stewardship/spaces/**"]
   pull_request_review:
     types: [submitted, dismissed]
 
@@ -55,28 +55,34 @@ jobs:
           if [ -s "$RUNNER_TEMP/new" ]; then echo "any=true" >> "$GITHUB_OUTPUT"; else echo "no new space"; fi
       - if: steps.spaces.outputs.any == 'true'
         uses: ./.github/actions/go-toolchain
-      - name: Each new space's approver approved it on GitHub (LIF-8)
+      - name: Each new space's approver approved its head commit on GitHub (LIF-8)
         if: steps.spaces.outputs.any == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
+          # The validator is the base commit's.
+          git worktree add -q --detach "$RUNNER_TEMP/basetree" "$BASE_SHA"
+          ( cd "$RUNNER_TEMP/basetree/substrate" && go build -o "$RUNNER_TEMP/ledger" ./ledger/cmd/ledger )
           r="repos/$GITHUB_REPOSITORY"
           gh api --paginate "$r/pulls/$PR/reviews" \
-            --jq '.[] | select(.submitted_at != null) | {login: .user.login, state, submitted_at}' | jq -s . > "$RUNNER_TEMP/reviews.json"
-          echo '{"kind": "SpaceApprovals", "reviews": []}' > "$RUNNER_TEMP/approvals.json"
+            --jq '.[] | select(.submitted_at != null) | {login: .user.login, state, submitted_at, commit_id}' | jq -s . > "$RUNNER_TEMP/reviews.json"
+          jq -n --arg h "$HEAD_SHA" '{kind: "SpaceApprovals", head: $h, reviews: []}' > "$RUNNER_TEMP/approvals.json"
           for login in $(jq -r '.[].login' "$RUNNER_TEMP/reviews.json" | sort -u); do
             perm=$(gh api "$r/collaborators/$login/permission" --jq .permission)
             jq --arg l "$login" --arg p "$perm" --slurpfile rs "$RUNNER_TEMP/reviews.json" \
               '.reviews += [$rs[0][] | select(.login == $l) | . + {permission: $p}]' "$RUNNER_TEMP/approvals.json" > "$RUNNER_TEMP/a"
             mv "$RUNNER_TEMP/a" "$RUNNER_TEMP/approvals.json"
           done
-          args=(-base "$RUNNER_TEMP/base/catalog" -approvals "$RUNNER_TEMP/approvals.json")
-          if git fetch -q --depth=1 origin stewardship-state && git show FETCH_HEAD:members.yaml > "$RUNNER_TEMP/members.yaml"; then
-            args+=(-members "$RUNNER_TEMP/members.yaml")
-          else
-            echo "::warning::stewardship-state holds no members.yaml yet; whether the approver acts for the steward is not judged"
-          fi
+          # Whether the approver acts for the steward is judged against the nightly's record of
+          # the team; a space with no such record is not approved.
+          rc=0; git ls-remote -q --exit-code origin refs/heads/stewardship-state > /dev/null || rc=$?
+          if [ "$rc" -ne 0 ]; then echo "stewardship-state holds no team record (git ls-remote exit $rc); the stewardship nightly writes it" >&2; exit 1; fi
+          git fetch -q --depth=1 origin stewardship-state
+          git show FETCH_HEAD:members.yaml > "$RUNNER_TEMP/members.yaml"
           mapfile -t spaces < "$RUNNER_TEMP/new"
-          go run ./ledger/cmd/ledger validate "${args[@]}" catalog "${spaces[@]}"
+          "$RUNNER_TEMP/ledger" validate -base "$RUNNER_TEMP/base/catalog" -approvals "$RUNNER_TEMP/approvals.json" \
+            -members "$RUNNER_TEMP/members.yaml" catalog "${spaces[@]}"

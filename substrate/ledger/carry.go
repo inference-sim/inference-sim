@@ -32,9 +32,12 @@ type ReleaseJudgment struct {
 	// Release is the release the grid judges, Previous the release before it.
 	Release  string `yaml:"release"`
 	Previous string `yaml:"previous"`
-	// Missing counts the grid's missing points at its deadline.
-	Missing int         `yaml:"missing"`
-	Lanes   []LaneWorse `yaml:"lanes"`
+	// Missing counts the grid's missing points at its deadline: configurations with no valid
+	// measured attempt, as the intake counts them. NotScored counts the units the dashboard
+	// could not score on either release; each is a regression, but not a missing point.
+	Missing   int         `yaml:"missing"`
+	NotScored int         `yaml:"not_scored"`
+	Lanes     []LaneWorse `yaml:"lanes"`
 	// Dashboard is the accuracy-dashboard commit the judgment was taken from, SHA256 the
 	// file's hash there, and Seal the release job's seal of the other fields: a judgment is
 	// the dashboard's output at a pinned commit, never a file a person wrote.
@@ -67,7 +70,7 @@ type LaneWorse struct {
 // Regressed reports whether the grid shows a regression: a lane worse beyond d, or a missing
 // point, which is a regression on every lane (VAL-6 Criteria).
 func (j *ReleaseJudgment) Regressed() bool {
-	if j.Missing > 0 {
+	if j.Missing > 0 || j.NotScored > 0 {
 		return true
 	}
 	for _, l := range j.Lanes {
@@ -159,7 +162,7 @@ func CarryForward(in CarryInputs) ([]Carry, error) {
 		}
 		var judged []*stewardship.Grid
 		for _, g := range gs {
-			if g.Type != stewardship.GridRelease {
+			if g.Type != stewardship.GridRelease || in.Times.Void(g) {
 				continue
 			}
 			j := in.Judgments[g.ID()]

@@ -45,6 +45,9 @@ type Grid struct {
 	// Judges is what the grid judges: the release version (vX.Y.Z) the release job is cutting,
 	// which names the release before its tag and commit exist, or the candidate's values_sha256.
 	Judges string `yaml:"judges"`
+	// Commit is the commit the release's tag names, at which a release grid is drawn; empty for
+	// a candidate grid.
+	Commit string `yaml:"commit,omitempty"`
 	// Candidate is the pre-registration a candidate grid judges; empty for a release grid.
 	Candidate string `yaml:"candidate,omitempty"`
 	// DrawnAt is when the grid was drawn, RFC 3339 in UTC.
@@ -76,6 +79,7 @@ var (
 	digest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	// ReleaseVersion is a release's version, the tag it is cut under.
 	ReleaseVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+	commitSHA      = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	gridRef        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*-[1-9][0-9]*$`)
 )
 
@@ -105,12 +109,18 @@ func (g *Grid) Validate() *validate.Problems {
 		if g.Candidate != "" {
 			p.Field("candidate", "a release grid judges no candidate")
 		}
+		if !commitSHA.MatchString(g.Commit) {
+			p.Field("commit", "%q is not the 40-hex commit the release's tag names", g.Commit)
+		}
 	case GridCandidate:
 		if !hex64.MatchString(g.Judges) {
 			p.Field("judges", "%q is not the candidate's values_sha256", g.Judges)
 		}
 		if !slug.MatchString(g.Candidate) {
 			p.Field("candidate", "%q is not a pre-registration id", g.Candidate)
+		}
+		if g.Commit != "" {
+			p.Field("commit", "a candidate grid is drawn at no release commit")
 		}
 	default:
 		p.Field("type", "%q, want %s or %s", g.Type, GridRelease, GridCandidate)
