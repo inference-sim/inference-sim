@@ -1752,3 +1752,46 @@ coefficients:
       rationale: >
         The fraction of the bf16 GEMM efficiency ramp the trtllm-gen prefill kernel reaches on gb300 at a fp8 KV cache: 0.42 against the pooled 0.38. Valid only against the ramp this registry carries (gemm_eps_max_bf16, gemm_m_half_bf16), and refitted with it. Fitted jointly with attention_prefill_floor_trtllm_gen_kv_fp8. The pair of the fp8 KV cache sweep, moved to the pinned FlashInfer 0.7.6.post1's build from the FlashInfer 0.6.13 build it was measured on (measured_on). A pool that reports the pinned build reads it at the transferred grade (VAL-8). Fitted rows span batch 1 to 256, prompt length 16 to 16384 and 1 to 96 query heads, all with no cached prefix (the sweep's step is 0 throughout), so a prefill with cached context is outside the data whatever its size; the fit_range records the span. The interval is the 2.5 and 97.5 percentiles of 200 bootstrap refits that resample rows, read on the fitter's grid (floor step 0.5 us, scale step 0.02) and widened by half a step either side, because the optimum is only located to the grid. Rows of one shape family are correlated, so it is narrower than the data would justify.
   # END trtllm-gen prefill lane
+
+  # --- b60: Intel Arc Pro B60 (XPU, GQA BF16) ---
+  - attention_prefill_floor:
+      value: 500.0
+      units: us_per_transfer
+      method: assumed
+      fitted: false
+      scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
+      sources:
+        - {kind: model, cite: "https://github.com/ai-dynamo/aisimulate/blob/77ee9fc0dbce4563fe17b25ad591a95486c8dd2c/python/aisimulate/src/aisimulate_core/systems/data/b60/attention/vllm/0.28.0/context_attention_perf.parquet", role: primary}
+        - {kind: model, cite: "Native vLLM 0.33.0 XPU B60 profiling (12 OSL=8 runs / 24 rank traces) and 90 fixed-workload (OSL=1024) serving windows across Llama-3.1-8B TP1, Qwen2.5-7B TP1, and Qwen3-32B TP4", role: supporting}
+      rationale: >
+        Baseline adapted from AISimulate b60/attention/vllm/0.28.0 context_attention_perf.parquet and manually tuned on 12 native vLLM 0.33.0 XPU profiling runs (24 rank traces, OSL=8) and 90 fixed-workload (OSL=1024) serving windows to absorb unmodeled per-layer elementwise/preparation latency without affecting decode.
+  - attention_prefill_work_scale:
+      value: 0.52
+      units: dimensionless
+      method: assumed
+      fitted: false
+      scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
+      sources:
+        - {kind: model, cite: "https://github.com/ai-dynamo/aisimulate/blob/77ee9fc0dbce4563fe17b25ad591a95486c8dd2c/python/aisimulate/src/aisimulate_core/systems/data/b60/attention/vllm/0.28.0/context_attention_perf.parquet", role: primary}
+      rationale: >
+        Effective compute scale for GQA prefill attention on Intel Arc Pro B60, adapted from AISimulate b60/attention/vllm/0.28.0 context_attention_perf.parquet without standalone vLLM 0.33.0 held-out validation.
+  - attention_decode_floor:
+      value: 8.5
+      units: us_per_transfer
+      method: assumed
+      fitted: false
+      scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
+      sources:
+        - {kind: model, cite: "https://github.com/ai-dynamo/aisimulate/blob/77ee9fc0dbce4563fe17b25ad591a95486c8dd2c/python/aisimulate/src/aisimulate_core/systems/data/b60/attention/vllm/0.28.0/generation_attention_perf.parquet", role: primary}
+      rationale: >
+        Per-layer decode attention fixed floor on Intel Arc Pro B60, adapted from AISimulate b60/attention/vllm/0.28.0 generation_attention_perf.parquet without standalone vLLM 0.33.0 held-out validation.
+  - attention_decode_rate:
+      value: 392160.0
+      units: bytes_per_us
+      method: assumed
+      fitted: false
+      scope: {hardware: [b60], tp: [1, 2, 4], nodes_spanned: [1]}
+      sources:
+        - {kind: model, cite: "https://github.com/ai-dynamo/aisimulate/blob/77ee9fc0dbce4563fe17b25ad591a95486c8dd2c/python/aisimulate/src/aisimulate_core/systems/data/b60/attention/vllm/0.28.0/generation_attention_perf.parquet", role: primary}
+      rationale: >
+        Effective KV-cache read bandwidth (~392.16 GB/s) for decode attention on Intel Arc Pro B60, adapted from AISimulate b60/attention/vllm/0.28.0 generation_attention_perf.parquet without standalone vLLM 0.33.0 held-out validation.

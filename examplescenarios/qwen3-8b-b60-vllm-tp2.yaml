@@ -1,0 +1,27 @@
+# Dense BF16 eager B60 validation scenario, with a fixed per-device KV budget.
+kind: Scenario
+name: qwen3-8b-b60-vllm-tp2
+engine: {kind: vllm}
+model: qwen3-8b
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory]
+cluster:
+  hardware: b60
+  nodes: 1
+  gpus_per_node: 2
+---
+kind: Deployment
+name: qwen3-8b-b60-vllm-tp2
+pools:
+  - role: colocated
+    nodes: 1
+    parallel: {tp: 2, pp: 1, dp: 1}
+    engine:
+      kv_cache_dtype: bfloat16
+      block_size: 64
+      max_num_batched_tokens: 2048
+      max_num_seqs: 16
+      max_model_len: 9216
+      enforce_eager: true
+      compilation_config: {cudagraph_mode: NONE}
+      enable_prefix_caching: false
+      kv_cache_memory_bytes: 13037469696

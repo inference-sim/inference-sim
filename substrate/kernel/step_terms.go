@@ -82,7 +82,11 @@ func (k *Kernel) prefillAttention(work float64, s *stepShape, kind model.Attenti
 	// not of the step's whole token count: a decode row adds no work to this kernel, so it must
 	// not make it faster (adding a one-token request to a nine-token prefill chunk lowered the
 	// step from 13256 to 13255 us on llama-3.1-70b/H200 under the step's count).
-	scale := price.Efficiency(float64(s.prefillTokens), k.epsMax, k.mHalf) * pair.scale
+	eps := k.epsMax
+	if k.chip.EffectivePlatform() == "xpu" {
+		eps = 1
+	}
+	scale := price.Efficiency(float64(s.prefillTokens), eps, k.mHalf) * pair.scale
 	return pair.floor.Seconds() +
 		work/(k.computeFLOPsPerSecond*scale)*s.smDerate, 0
 }

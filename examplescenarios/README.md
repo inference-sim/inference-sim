@@ -24,8 +24,32 @@ the file, so `blis run` needs no `--speculative-*` flag.
 | `gpt-oss-120b-h100-fp4-vllm-tp2-2node.yaml` | gpt-oss-120b (MoE), 2×H100, TP2 — cluster fixture (up to 8 instances) |
 | `glm-5-h200-3p1d-ib.yaml` | GLM-5, 4×H200, 3 prefill + 1 decode (P/D disaggregation) |
 | `deepseek-v4-pro-b300-fp4-vllm-tp4-mtp2.yaml` | DeepSeek-V4-Pro (MoE), 1×B300, TP4, nvfp4, MTP K=2 |
+| `qwen3-8b-b60-vllm-tp2.yaml` | Qwen3-8B, 2×Intel Arc Pro B60, TP2, BF16 eager |
 
 Each file's header records where its deployment came from.
+
+B60 supports aggregated vLLM Dense BF16 GQA deployments with TP1/2/4, including decoders
+with multiple layer kinds that use the supported primitives. vLLM's `block_size` sets tokens
+per KV block (default 64); the per-device `kv_cache_memory_bytes` budget and bytes per block
+determine the number of blocks. An explicit positive `kv_cache_memory_bytes` overrides the
+estimate and is used unchanged. If omitted, BLIS uses the same KV block calculation as
+other vLLM scenarios, but estimates the byte budget from driver-visible B60 memory,
+`gpu_memory_utilization` (default 0.92), model weights, and batch-dependent startup
+overheads calibrated on vLLM 0.35.0+xpu at TP1/2/4. XPU does not support extensible KV cache.
+The estimate is not a guarantee of native startup, especially near a context-fit boundary
+or outside calibration.
+
+The 64-token blocks, up to 16 requests and 2048 tokens per step, and up to 9216 context tokens
+describe the original B60 calibration settings, not simulator limits. Other settings remain
+subject to normal vLLM startup and KV capacity checks; native backend compatibility and
+prediction accuracy outside the validated settings are not established. TP2 uses the four-rank
+XCCL calibration as an approximation.
+P/D disaggregation and KV offload are not supported on B60.
+
+To reproduce a native vLLM/XPU deployment's capacity, match its model revision, TP,
+block size, batch limits, and context length. Set `kv_cache_memory_bytes` in the
+deployment pool's `engine` block to the smallest exact KV budget reported across
+the native TP ranks, not a rounded GiB value. Validate the scenario with `blis run --check`.
 
 ### Workload shapes
 

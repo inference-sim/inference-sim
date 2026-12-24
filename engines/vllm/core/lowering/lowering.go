@@ -74,6 +74,9 @@ type lowerContext struct {
 // hopper reports whether the chip is the SM90 family: the stated compute capability, or for a
 // chip that states none, no native NVFP4.
 func (c *lowerContext) hopper() bool {
+	if c.chip.EffectivePlatform() == "xpu" {
+		return false
+	}
 	if c.family > 0 {
 		return c.family == 9
 	}
@@ -103,6 +106,19 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 	if in.PoolIndex < 0 || in.PoolIndex >= len(in.Deployment.Pools) {
 		return nil, fmt.Errorf("pool index %d is outside the deployment's %d pool(s)",
 			in.PoolIndex, len(in.Deployment.Pools))
+	}
+	if in.Chip.EffectivePlatform() == "xpu" {
+		pool := in.Deployment.Pools[in.PoolIndex]
+		if pool.Role != deployment.RoleColocated || in.Deployment.StatesPDTransfer() {
+			return nil, fmt.Errorf("B60 XPU supports only aggregated deployments; P/D disaggregation is not supported")
+		}
+		if pool.Parallel.EnableExpertParallel {
+			return nil, fmt.Errorf("B60 XPU does not support expert parallelism")
+		}
+		if (in.Settings.AttentionBackend != "" && !strings.EqualFold(in.Settings.AttentionBackend, "auto")) ||
+			(in.Settings.AttentionConfigBackend != "" && !strings.EqualFold(in.Settings.AttentionConfigBackend, "auto")) {
+			return nil, fmt.Errorf("B60 XPU requires automatic attention backend selection")
+		}
 	}
 	if isNil(in.Rules) {
 		return nil, fmt.Errorf("lowering a pool needs engine rules for version %q",
@@ -295,13 +311,19 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if err := refuseBeamStartup(g, eng, pl, lay.SequenceParallelMoE); err != nil {
 		return nil, err
 	}
-	var ar []plan.Override
-	lay.CustomAllReduce, ar = customAllReduce(eng, lay, c.rackIsOneDomain, in.Rules)
-	for _, o := range ar {
-		override(o.Field, o.Requested, o.Resolved, o.Reason)
-	}
 	p.Collectives = plan.CollectivePlan{SequenceParallelMoE: lay.SequenceParallelMoE,
 		SequenceParallelModel: lay.ModelSequenceParallel}
+	if in.Chip.EffectivePlatform() == "xpu" {
+		if lay.TP > 1 {
+			p.Collectives.AllReduce = plan.AllReduceXCCL
+		}
+	} else {
+		var ar []plan.Override
+		lay.CustomAllReduce, ar = customAllReduce(eng, lay, c.rackIsOneDomain, in.Rules)
+		for _, o := range ar {
+			override(o.Field, o.Requested, o.Resolved, o.Reason)
+		}
+	}
 	targetKinds, draftKinds := g.LayerKinds, []model.LayerKind(nil)
 	if in.Draft != nil {
 		targetKinds, draftKinds = withoutSpeculatorKinds(g), c.speculatorKinds

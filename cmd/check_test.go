@@ -238,6 +238,38 @@ pools:
 	variant("collector-window", strings.Replace(string(base), "kind: Deployment\n",
 		"kind: Deployment\ncontrol_loops:\n  autoscaler:\n    interval_us: 1000000\n    collector_window_size: -1\n", 1))
 	variant("unknown-router-plugin", string(base)+"\nrouter:\n  endpoint_picker_config: router/bad.yaml\n")
+	b60Doc, err := os.ReadFile("../examplescenarios/qwen3-8b-b60-vllm-tp2.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, pool, found := strings.Cut(string(b60Doc), "\npools:\n")
+	if !found {
+		t.Fatal("B60 example is missing pools")
+	}
+	extendedB60 := strings.NewReplacer(
+		"block_size: 64", "block_size: 32",
+		"max_num_batched_tokens: 2048", "max_num_batched_tokens: 8192",
+		"max_num_seqs: 16", "max_num_seqs: 32",
+		"max_model_len: 9216", "max_model_len: 12288",
+	).Replace(string(b60Doc))
+	variant("b60-explicit-low-util", extendedB60+"      gpu_memory_utilization: 0.15\n")
+	variant("b60-insufficient-kv", strings.Replace(extendedB60, "kv_cache_memory_bytes: 13037469696", "kv_cache_memory_bytes: 67108864", 1))
+	autoB60 := strings.Replace(string(b60Doc), "      kv_cache_memory_bytes: 13037469696\n", "", 1)
+	for _, tp := range []int{1, 2, 4} {
+		config := strings.NewReplacer("gpus_per_node: 2", fmt.Sprintf("gpus_per_node: %d", tp),
+			"tp: 2,", fmt.Sprintf("tp: %d,", tp)).Replace(autoB60)
+		if tp == 4 {
+			config = strings.Replace(config, "max_num_batched_tokens: 2048", "max_num_batched_tokens: 8192", 1)
+		}
+		variant(fmt.Sprintf("b60-auto-tp%d", tp), config)
+	}
+	variant("b60-auto-insufficient", autoB60+"      gpu_memory_utilization: 0.15\n")
+	variant("b60-auto-extensible", autoB60+"      enable_extensible_kv_cache: true\n")
+	variant("b60-explicit-zero", autoB60+"      kv_cache_memory_bytes: 0\n")
+	variant("b60-pd", strings.Replace(header, "gpus_per_node: 2", "gpus_per_node: 2\n  fabric: ib-800g", 1)+
+		"\npd_transfer: {connector: NixlConnector}\npools:\n"+
+		strings.Replace(pool, "role: colocated", "role: prefill\n    gpu_placements: [{node: 0, gpu: 0}]", 1)+
+		strings.Replace(pool, "role: colocated", "role: decode\n    gpu_placements: [{node: 0, gpu: 1}]", 1))
 	if err := os.MkdirAll(filepath.Join(dir, "router"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -294,6 +326,15 @@ clients:
 		fullRuns bool   // the full run refuses with the same message
 	}{
 		{"valid", with(example, "--num-requests", "2"), 0, "", true},
+		{"B60 extended settings with explicit KV overriding low utilization", with(in("b60-explicit-low-util"), "--num-requests", "2"), 0, "", true},
+		{"B60 extended context needs enough KV capacity", with(in("b60-insufficient-kv")), 1, "max seq len (12288)", true},
+		{"B60 estimated TP1", with(in("b60-auto-tp1"), "--num-requests", "2"), 0, "", true},
+		{"B60 estimated TP2", with(in("b60-auto-tp2")), 0, "", false},
+		{"B60 estimated TP4 off-track batch", with(in("b60-auto-tp4")), 0, "", false},
+		{"B60 estimated budget cannot fit", with(in("b60-auto-insufficient")), 1, "B60 estimate:", true},
+		{"B60 refuses extensible KV", with(in("b60-auto-extensible")), 1, "only supported on CUDA and ROCm", true},
+		{"B60 refuses zero explicit budget", with(in("b60-explicit-zero")), 1, "kv_cache_memory_bytes", true},
+		{"B60 refuses P/D", with(in("b60-pd"), "--num-instances", "2", "--prefill-instances", "1", "--decode-instances", "1"), 1, "P/D disaggregation is not supported", true},
 		{"adopt: the scenario's model", with(in("unknown-model")), 1, `model "no-such-model" is not in the data in use`, true},
 		{"kernel: the memory fit", with(in("does-not-fit")), 1, "does not fit", true},
 		{"lowering: MegaMoE", with(in("megamoe-no-ep")), 1, "Kimi K3 MegaMoE requires expert parallel", true},
@@ -353,6 +394,14 @@ clients:
 				if len(r.doc.Refusals) != 0 {
 					t.Fatalf("a valid check has refusals %v", r.doc.Refusals)
 				}
+				if strings.HasPrefix(tc.name, "B60 estimated") &&
+					!strings.Contains(strings.Join(r.doc.Warnings, "\n"), "kv_cache_memory_bytes = estimated") {
+					t.Fatalf("estimated KV provenance missing from warnings: %q", r.doc.Warnings)
+				}
+				if tc.name == "B60 estimated TP4 off-track batch" &&
+					!strings.Contains(strings.Join(r.doc.Warnings, "\n"), "outside calibration track") {
+					t.Fatalf("off-track KV estimate missing from warnings: %q", r.doc.Warnings)
+				}
 			} else if len(r.doc.Refusals) != 1 || !strings.Contains(r.doc.Refusals[0], tc.refusal) {
 				t.Fatalf("refusals %q, want one containing %q", r.doc.Refusals, tc.refusal)
 			}
@@ -371,6 +420,19 @@ clients:
 					t.Fatalf("refusal\n  run:     %q\n  --check: %q", want, r.doc.Refusals[0])
 				}
 				return
+			}
+			switch tc.name {
+			case "B60 extended settings with explicit KV overriding low utilization":
+				pm := memoryOf(t, out.String())["colocated"]
+				if pm.PerGPU.KVPool != 13037469696 {
+					t.Fatalf("explicit KV pool = %d, want exactly 13037469696 bytes", pm.PerGPU.KVPool)
+				}
+			case "B60 estimated TP1":
+				pm := memoryOf(t, out.String())["colocated"]
+				if pm.PerGPU.KVPool <= 0 || pm.PerGPU.ActivationPeak <= 0 || pm.PerGPU.EngineBuffers <= 0 ||
+					pm.PerGPU.SlackBytes != 0 || pm.PerGPU.partsSum(pm.CUDAGraphInBudget) != pm.PerGPU.Budget {
+					t.Fatalf("estimated memory breakdown does not account for the budget: %+v", pm.PerGPU)
+				}
 			}
 			// The warnings are the ones the full run logs before its first step, in order: the
 			// start-up's, then the skipped-rule findings.
@@ -392,7 +454,7 @@ clients:
 					}
 				}
 			}
-			if skipped == 0 {
+			if tc.name == "valid" && skipped == 0 {
 				t.Error("non-vacuity: the scenario's run logs no skipped rule")
 			}
 		})

@@ -335,20 +335,22 @@ const (
 	AllReduceFlashInferTRTLLM AllReduceBackend = "flashinfer_trtllm"
 	// AllReduceFlashInferMNNVL is FlashInfer's all-reduce over multi-node NVLink.
 	AllReduceFlashInferMNNVL AllReduceBackend = "flashinfer_mnnvl"
+	// AllReduceXCCL is Intel's oneCCL/XCCL collective library all-reduce for XPU.
+	AllReduceXCCL AllReduceBackend = "xccl"
 )
 
 // Valid reports whether b is a known word; the unstated word is valid.
 func (b AllReduceBackend) Valid() bool {
 	switch b {
-	case AllReduceUnstated, AllReduceCustom, AllReduceNCCL, AllReduceFlashInferTRTLLM, AllReduceFlashInferMNNVL:
+	case AllReduceUnstated, AllReduceCustom, AllReduceNCCL, AllReduceFlashInferTRTLLM, AllReduceFlashInferMNNVL, AllReduceXCCL:
 		return true
 	}
 	return false
 }
 
 // UsesSMs reports whether the kernel runs on the GPU's streaming multiprocessors over peer
-// memory (every word but NCCL); it is meaningful for a stated word only.
-func (b AllReduceBackend) UsesSMs() bool { return b != AllReduceNCCL }
+// memory (every word but NCCL and XCCL); it is meaningful for a stated word only.
+func (b AllReduceBackend) UsesSMs() bool { return b != AllReduceNCCL && b != AllReduceXCCL }
 
 // DecodeContextPlan is how a decode-context-parallel group combines its partial attention and
 // stripes a sequence's KV across its ranks.

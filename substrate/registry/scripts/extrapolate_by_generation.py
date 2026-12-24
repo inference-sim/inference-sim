@@ -76,6 +76,7 @@ GENERATION = {
     "h100": "Hopper", "h200": "Hopper",
     "b200": "Blackwell", "b300": "Blackwell",
     "gb200-nvl72": "Blackwell", "gb300": "Blackwell",
+    "b60": "Battlemage",
     "a100-sxm": "Ampere", "a100-80": "Ampere",
     "l40s": "Ada",
     # GB202 (SM120, GDDR7): a Blackwell-branded die of its own, not B200 -- nothing transfers from SM100.

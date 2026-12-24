@@ -170,7 +170,8 @@ type Model struct {
 	// engine is the pool's engine block as this package decodes it, once at open: the kernel
 	// prices the settings converted from it (Inputs.Engine), and the simulator's settings and
 	// sizing read the rest (Engine).
-	engine engineconfig.Engine
+	engine    engineconfig.Engine
+	xpuMemory *kernel.MemoryBreakdown
 	// lowered is the plan the kernel prices: the pool's settings as the lowering resolved them
 	// (package lowering).
 	lowered plan.Lowered
@@ -589,6 +590,17 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	// speculative.draft_model grafted on, so the KV groups sized from it are the priced layers.
 	g := k.Graph()
 	m.graph = &g
+	if in.Chip.Name == "b60" && in.Chip.EffectivePlatform() == "xpu" {
+		if m.engine.KVCacheMemoryBytes == nil {
+			fixed, note := estimateB60Memory(&g, k.FixedBytes(), m.id.tpRanks,
+				int(low.Plan.Batch.Requests), int(low.Plan.Batch.Tokens))
+			m.xpuMemory = &fixed
+			m.assumed = append(m.assumed, "kv_cache_memory_bytes = estimated: "+note+
+				"; B60 startup profiling is approximated, not a guarantee of native fit; specify a measured kv_cache_memory_bytes to override")
+		} else {
+			m.assumed = append(m.assumed, "kv_cache_memory_bytes = stated: uses the supplied per-device budget; B60 runtime memory is not profiled")
+		}
+	}
 	m.pad.unrouted = lowering.MoESkipsPadding(m.graph, engine, m.id.capabilityMajor)
 	if in.Rules != nil {
 		m.cacheDType = in.Rules.ResolveCacheDType(architectureOf(in.Model), m.id.capabilityMajor,

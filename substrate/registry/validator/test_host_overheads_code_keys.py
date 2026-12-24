@@ -62,6 +62,22 @@ ADDED_AFTER_SNAPSHOT = {
         "the Rust frontend's rate, re-keyed by the DeepSeek-V4.1 tokenizer (design 9); the value is unchanged",
     ("host_admission_per_token", ("gb200-nvl72",), ("tokenizer:c93b11a3d64e1cd925d2264178fce1741f31bf44d20ee1f2259ea2bdd01f8282",), "measured"):
         "Ergo's per-token render cost, measured by the serving engine's render timer on GB200 NVL72 (scripts/fit_ergo_admission.py); the generic assumed entry stays for other tokenizers and parts",
+    ("host_launch_per_kernel", ("b60",), (), "assumed"):
+        "Intel Arc Pro B60 x86 host kernel launch/dispatch gap calibration",
+    ("host_admission_per_token", ("b60",), (), "not_charged"):
+        "Intel Arc Pro B60 x86 host overhead calibration",
+    ("host_admission_per_request", ("b60",), (), "not_charged"):
+        "Intel Arc Pro B60 x86 host overhead calibration",
+    ("host_output_token", ("b60",), (), "not_charged"):
+        "Intel Arc Pro B60 x86 host overhead calibration",
+    ("host_completion", ("b60",), (), "not_charged"):
+        "Intel Arc Pro B60 x86 host overhead calibration",
+    ("host_launch_eager_per_kernel", ("b60",), (), "not_charged"):
+        "Intel Arc Pro B60 x86 host overhead calibration",
+    ("host_step_per_request", ("b60",), (), "not_charged"):
+        "Intel Arc Pro B60 x86 host overhead calibration",
+    ("host_replay_graph_per_step", ("b60",), (), "not_charged"):
+        "Intel Arc Pro B60 x86 host overhead calibration",
 }
 
 
@@ -82,6 +98,14 @@ REPLACED_AFTER_SNAPSHOT = {
 # entry; scripts/emit_host_overheads_scope.py writes the key from it).
 ALL_PARTS = ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server")
 ENGINE_SCOPED = {
+    ("host_launch_per_kernel", ("b60",), "assumed"): ["vllm"],
+    ("host_admission_per_token", ("b60",), "not_charged"): ["vllm"],
+    ("host_admission_per_request", ("b60",), "not_charged"): ["vllm"],
+    ("host_output_token", ("b60",), "not_charged"): ["vllm"],
+    ("host_completion", ("b60",), "not_charged"): ["vllm"],
+    ("host_launch_eager_per_kernel", ("b60",), "not_charged"): ["vllm"],
+    ("host_step_per_request", ("b60",), "not_charged"): ["vllm"],
+    ("host_replay_graph_per_step", ("b60",), "not_charged"): ["vllm"],
     ("host_admission_per_request", ("b200", "b300", "h100", "h200"), "transferred"): ["vllm"],
     ("host_admission_per_request", ("a100-80", "a100-sxm", "l40s", "rtx6000pro-server"), "transferred"): ["vllm"],
     ("host_admission_per_request", ("gb200-nvl72", "gb300"), "assumed"): ["vllm"],

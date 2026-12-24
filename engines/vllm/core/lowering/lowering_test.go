@@ -77,6 +77,9 @@ func tryLowerOn(t *testing.T, at where, chip *hardware.Chip, s vllmsettings.Sett
 		"engine: {kind: vllm}\ncluster:\n  hardware: %s\n  fabric: ib-400g\n  nodes: %d\n%s---\n"+
 		"kind: Deployment\nname: d\npools:\n  - role: colocated\n    nodes: %d\n    parallel: {%s}\n",
 		at.model, at.chip, nodes, perNode, nodes, at.parallel)
+	if at.chip == "b60" {
+		body += "    engine: {kv_cache_memory_bytes: 2147483648}\n"
+	}
 	path := filepath.Join(t.TempDir(), "s.yaml")
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -94,6 +97,23 @@ func tryLowerOn(t *testing.T, at where, chip *hardware.Chip, s vllmsettings.Sett
 	}
 	return Lower(Input{Scenario: sc, Deployment: dep, Model: g, Draft: draftOf(graph), Chip: chip,
 		Rules: vllmrules.Lookup(rulesVersion), Settings: s})
+}
+
+func TestB60LoweringStatesXCCL(t *testing.T) {
+	for _, tp := range []int{1, 2, 4} {
+		t.Run(fmt.Sprint(tp), func(t *testing.T) {
+			got := lowered(t, where{"qwen2.5-7b-instruct", "b60", fmt.Sprintf("tp: %d, pp: 1, dp: 1", tp)},
+				vllmsettings.Settings{EnforceEager: true, BlockSize: 64})
+			want := plan.AllReduceUnstated
+			if tp > 1 {
+				want = plan.AllReduceXCCL
+			}
+			if got.Plan.Collectives.AllReduce != want || got.Reported.SMAllReduce {
+				t.Fatalf("TP%d: got collective %q, SMAllReduce=%t; want %q without CUDA SMs",
+					tp, got.Plan.Collectives.AllReduce, got.Reported.SMAllReduce, want)
+			}
+		})
+	}
 }
 
 // noted reports the value of the note the lowering recorded for a setting, and whether it did.

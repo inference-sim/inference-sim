@@ -16,7 +16,7 @@ import (
 
 // tierBefore is what the catalog's devices/storage.yaml stated for each tier before the terms
 // moved to the registry (SUB-18): read MB/s, write MB/s, base latency us. The registry entries
-// must carry exactly these on every chip, so no offload price moves; a deliberate change to one
+// must carry exactly these on every CUDA chip, so no offload price moves; a deliberate change to one
 // edits this table and says why.
 var tierBefore = map[string][3]float64{
 	"nvme_gen4":          {7000, 5000, 80},
@@ -28,13 +28,13 @@ var tierBefore = map[string][3]float64{
 	"nvme_gen4_local":    {6900, 4100, 100},
 }
 
-// tierCases builds a small model on every catalog chip with the deployment offloading to every
+// tierCases builds a small model on every CUDA chip with the deployment offloading to every
 // tier, so each kernel reads (and reports) the tier entries.
 func tierCases(t *testing.T, d *load.Data, offload bool) []perturbationCase {
 	t.Helper()
 	cases := perturbationScenarios(t, d, "llama-3.1-8b-instruct")
-	if len(cases) < len(d.Chips()) {
-		t.Fatalf("%d cases for %d chips: the model must build on every chip", len(cases), len(d.Chips()))
+	if n := len(offloadFixtureChips(t, d)); len(cases) < n {
+		t.Fatalf("%d offload cases for %d CUDA chips", len(cases), n)
 	}
 	seen := map[string]bool{}
 	var out []perturbationCase
@@ -71,7 +71,7 @@ func hostCap(t *testing.T, c perturbationCase) float64 {
 
 // SUB-18: a tier's terms are the registry's, and TierTime prices a transfer from them as it
 // priced it from the catalog's figures: max(floor, bytes / rate) per direction, the rate capped
-// at the chip's host link and divided by the queue depth. Every tier on every chip is priced at
+// at the chip's host link and divided by the queue depth. Every tier on every CUDA chip is priced at
 // the figures the catalog held (tierBefore), so no offload price moved when they moved.
 func TestTierTimeReadsTheRegistryAndPricesAsTheCatalogDid(t *testing.T) {
 	d, err := load.Embedded()
@@ -418,6 +418,10 @@ func TestEveryTierHasItsTermsOnEveryChip(t *testing.T) {
 		t.Fatalf("the catalog has %d tiers; this test's table has %d", len(devices), len(tierBefore))
 	}
 	for _, chip := range d.Chips() {
+		spec, err := d.Chip(chip)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, dev := range devices {
 			for i, name := range []string{coefficient.OffloadTierReadRate(dev.Name),
 				coefficient.OffloadTierWriteRate(dev.Name), coefficient.OffloadTierBaseLatency(dev.Name)} {
@@ -426,6 +430,12 @@ func TestEveryTierHasItsTermsOnEveryChip(t *testing.T) {
 					if e.Name == name && e.Scope.Admits(coefficient.Point{Hardware: chip}) {
 						hits = append(hits, e)
 					}
+				}
+				if spec.EffectivePlatform() != "cuda" {
+					if len(hits) != 0 {
+						t.Errorf("%s on %s: offload is unsupported, but %d entries admit it", name, chip, len(hits))
+					}
+					continue
 				}
 				if len(hits) != 1 {
 					t.Errorf("%s on %s: %d entries admit it, want exactly one", name, chip, len(hits))

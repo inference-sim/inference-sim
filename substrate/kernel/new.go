@@ -211,6 +211,9 @@ func construct(in Inputs) (*Kernel, error) {
 	if err := validateDocuments(in); err != nil {
 		return nil, err
 	}
+	if err := validateXPUPlan(in); err != nil {
+		return nil, err
+	}
 	running := runningImpls(in.Implementations)
 	// The experts kernel the plan states is the implementation the routed term's coefficients
 	// are bound to (VAL-8), where the caller reports none of its own for the primitive.
@@ -315,8 +318,9 @@ func construct(in Inputs) (*Kernel, error) {
 	coeffs, err := resolve.Load(in.Coefficients, resolve.Scope{
 		Hardware: in.Chip.Name, Model: in.Model.Name,
 		TP: layout.TP, EP: layout.ExpertWidth, NodesSpanned: layout.NodesSpanned,
-		Fabric:          fabricName,
-		Implementations: running, Operations: ops,
+		Fabric:                  fabricName,
+		RequireHardwareOrFabric: in.Chip.EffectivePlatform() == "xpu",
+		Implementations:         running, Operations: ops,
 		HostCPU:        in.Chip.HostCPU,
 		Tokenizer:      in.Tokenizer,
 		SameCheckpoint: in.SameCheckpoint,
@@ -1443,6 +1447,10 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 // (#3032). The small CUDA-context residency vLLM does hold before its snapshot is stated as
 // an assumption below rather than priced.
 func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
+	if k.chip.EffectivePlatform() == "xpu" {
+		// The vLLM XPU capacity model accounts for its own startup profile, not CUDA terms.
+		return nil
+	}
 	need := func(name string) (float64, error) {
 		v, err := c.Value(name)
 		if err != nil {
@@ -1740,13 +1748,19 @@ func (k *Kernel) liftCollectiveFloors(c *resolve.Coefficients) error {
 		keys = append(keys, collKey{Op: model.OpAllGather, Group: price.GroupPCP})
 	}
 	for _, key := range keys {
+		if k.chip.EffectivePlatform() == "xpu" {
+			width, _ := k.groupSize(key.Group)
+			if key.Op == model.OpReduceScatter || key.Op == model.OpAll2All || width <= 1 {
+				continue
+			}
+		}
 		measured := names[key.Op]
 		lane := measured
 		if key.Op == model.OpAllReduce && key.Group == price.GroupTP {
 			lane = k.allReduceLane()
 		}
 		t, err := k.collectiveTriple(c, key, lane, dtype, chip)
-		if err != nil && lane != measured {
+		if err != nil && lane != measured && k.allReduce != plan.AllReduceXCCL {
 			// The engine states a kernel no sweep measures at this width on this part. The
 			// default lane is a different kernel's figure, so it is recorded, not silent.
 			def, derr := k.collectiveTriple(c, key, measured, dtype, chip)
@@ -1955,6 +1969,11 @@ func (k *Kernel) groupWidth(
 	// Narrower than anything measured: the narrowest is the only defensible figure,
 	// and a 1-rank group does no collective the caller reaches this path for.
 	if width <= widths[0] {
+		if k.allReduce == plan.AllReduceXCCL && width < widths[0] {
+			k.assume("xccl_collective_width", fmt.Sprintf("%d ranks", widths[0]),
+				fmt.Sprintf("the %d-rank B60 pool uses the %d-rank calibration for %s",
+					width, widths[0], measured))
+		}
 		return widths[0], nil
 	}
 	// Exact hit on a width this part was swept at.
@@ -2361,6 +2380,62 @@ func validateDocuments(in Inputs) error {
 	}
 	if !enforced.OK() {
 		return fmt.Errorf("the documents do not validate:\n%w", enforced)
+	}
+	return nil
+}
+
+func validateXPUPlan(in Inputs) error {
+	if in.Chip.EffectivePlatform() != "xpu" {
+		return nil
+	}
+	p := in.Deployment.Pools[in.PoolIndex]
+	pl, low := p.Parallel, in.Lowered.Plan
+	if in.Scenario.Engine == nil || in.Scenario.Engine.Kind != "vllm" {
+		return fmt.Errorf("B60 XPU supports only the vLLM engine")
+	}
+	if p.Role != deployment.RoleColocated || in.Deployment.StatesPDTransfer() {
+		return fmt.Errorf("B60 XPU supports only aggregated deployments; P/D disaggregation is not supported")
+	}
+	if in.Chip.Name != "b60" ||
+		(pl.TP != 1 && pl.TP != 2 && pl.TP != 4) || pl.PP != 1 || pl.DP != 1 || pl.PCP > 1 || pl.DCP > 1 ||
+		low.Collectives.MoEDispatches || low.Collectives.SequenceParallelModel || in.Draft != nil ||
+		in.Deployment.StatesOffload() {
+		return fmt.Errorf("XPU pricing requires B60, TP 1/2/4, PP=DP=1, no expert or context parallelism, offload or draft")
+	}
+	if in.Model.Global.WeightDType != model.DTypeBF16 ||
+		in.Model.Speculator != nil || in.Model.Encoder != nil {
+		return fmt.Errorf("XPU pricing requires a dense BF16 decoder without a speculator or encoder")
+	}
+	if pl.TP > 1 && low.Collectives.AllReduce != plan.AllReduceXCCL {
+		return fmt.Errorf("XPU tensor parallelism requires the engine to state the XCCL collective backend")
+	}
+	var unsupported string
+	in.Model.EachNode(func(at string, n model.Node) {
+		if n.WeightDType != "" && n.WeightDType != model.DTypeBF16 {
+			unsupported = at
+			return
+		}
+		switch n.Op {
+		case model.OpGEMM, model.OpGather, model.OpElementwise, model.OpAllReduce:
+		case model.OpAttention:
+			if n.AttentionKind != model.AttentionGQA {
+				unsupported = at
+			}
+		default:
+			unsupported = at
+		}
+	})
+	if unsupported != "" {
+		return fmt.Errorf("XPU pricing has no primitive qualification for %s", unsupported)
+	}
+	if low.Graphs.Decode != plan.LaunchEager || low.Graphs.Other != plan.LaunchEager ||
+		low.Cache.ElementBytes != 2 || low.WeightFormat != "bf16" ||
+		(low.InFlight != 1 && low.InFlight != 2) ||
+		low.Microbatch || low.Drafts.Enabled() {
+		return fmt.Errorf("XPU pricing requires eager BF16 with in-flight 1/2, no microbatching or drafts")
+	}
+	if low.PageTokens <= 0 || low.Batch.Requests <= 0 || low.Batch.Tokens <= 0 || low.MaxContext <= 0 {
+		return fmt.Errorf("XPU pricing requires positive KV page size, batch limits and context length")
 	}
 	return nil
 }
