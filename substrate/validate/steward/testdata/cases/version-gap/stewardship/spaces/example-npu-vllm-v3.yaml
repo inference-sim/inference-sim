@@ -1,0 +1,22 @@
+# A fictional measurement space.
+kind: MeasurementSpace
+chip: example-npu
+engine: vllm
+version: 3
+sets:
+  - models: [tiny-llm]
+    layouts: [{tp: 1, pp: 1, dp: 1}]
+    workloads: [chatbot]
+    concurrencies: [1, 8]
+repeats: 3
+fingerprint:
+  firmware: "1.0"
+  driver: "2.0"
+  clocks: default
+  power: default
+  host_cpu: example server CPU
+  host_memory: 512 GiB
+  harness_commit: 0123456789abcdef0123456789abcdef01234567
+approval:
+  by: example-maintainer
+  date: "2026-12-01"

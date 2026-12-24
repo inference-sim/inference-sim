@@ -58,6 +58,9 @@ func Load(dir string, roleKeys map[string]RoleKeyFunc) (*Ledger, error) {
 			continue
 		}
 		rk, ok := roleKeys[src.ID]
+		if src.Stewarded != nil {
+			rk, ok = StewardedRoleKey(src.Stewarded.Chip), true
+		}
 		if !ok {
 			errs = append(errs, fmt.Errorf("source %q has a unit list but no role-key rule in this build", src.ID))
 			continue
@@ -113,6 +116,9 @@ func Load(dir string, roleKeys map[string]RoleKeyFunc) (*Ledger, error) {
 		if fmt.Sprint(got) != fmt.Sprint(l.Legacy.NewUnitsTakingSide) {
 			errs = append(errs, fmt.Errorf("%s: new_units_taking_side does not list exactly the units outside the table whose role key holds legacy units", FileLegacyMap))
 		}
+	}
+	if err := checkStewards(dir, l.Sources); err != nil {
+		errs = append(errs, err)
 	}
 	if l.Aliases, err = LoadAliases(dir); err != nil {
 		errs = append(errs, err)

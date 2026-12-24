@@ -10,8 +10,9 @@ import (
 // earlier design and is still read as it was written.
 const RoleHoldersFrom = 2
 
-// HeldSources are the only sources that have a held cut-point from RoleHoldersFrom: InferenceX
-// alone is held out, for the whole-run gate (D9). Every other source is training data or an
+// HeldSources are the only independent sources that have a held cut-point from
+// RoleHoldersFrom: InferenceX alone is held out, for the whole-run gate (D9). A stewarded
+// source may have one too (D12). Every other source is training data or an
 // anchor.
 var HeldSources = []string{"inferencex"}
 
@@ -48,11 +49,14 @@ func (c *Config) checkRoleHolders() []error {
 	}
 	for _, src := range sortedKeys(c.Rules) {
 		r := c.Rules[src]
+		// A stewarded source may draw held and anchor: such a unit takes no role unless it is
+		// prospective (D12, Assigner.Role).
+		_, stewarded := c.stewarded[src]
 		for i, p := range r.CutPoints {
-			if p.Role == RoleHeld && !contains(HeldSources, src) {
+			if p.Role == RoleHeld && !stewarded && !contains(HeldSources, src) {
 				errs = append(errs, fmt.Errorf("rules.%s.cut_points[%d].role: held; from partition version %d only %v has a held cut-point", src, i, RoleHoldersFrom, HeldSources))
 			}
-			if p.Role == RoleAnchor && !contains(AnchorSources, src) {
+			if p.Role == RoleAnchor && !stewarded && !contains(AnchorSources, src) {
 				errs = append(errs, fmt.Errorf("rules.%s.cut_points[%d].role: anchor; from partition version %d only %v have an anchor cut-point", src, i, RoleHoldersFrom, AnchorSources))
 			}
 		}

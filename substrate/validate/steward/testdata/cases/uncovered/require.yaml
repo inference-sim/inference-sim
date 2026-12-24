@@ -1,0 +1,5 @@
+kind: RequiredConfigurations
+requirements:
+  - {chip: example-npu, engine: vllm, model: tiny-llm, layout: {tp: 1, pp: 1, dp: 1}, from: conformance scenario tiny-llm-example-npu-tp1}
+  - {chip: example-npu, engine: vllm, model: tiny-llm, layout: {tp: 2, pp: 1, dp: 1}, from: a dashboard point}
+  - {chip: example-npu, engine: sglang, model: tiny-llm, layout: {tp: 4, pp: 1, dp: 1}, from: another engine's scenario}

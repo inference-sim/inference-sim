@@ -1,0 +1,221 @@
+package steward
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Cases are the fixtures under testdata/cases, each an overlay of a catalog, with what Check
+// must refuse in it. ledger's differential test reads the same fixtures.
+var cases = map[string][]string{
+	"ok":                nil,
+	"unknown-chip":      {`stewardship/records/example.yaml: error: chips[0]: "no-such-chip" is not a catalog chip`},
+	"two-records":       {`stewardship/records/b.yaml: error: chips[0]: "example-npu" is also in stewardship/records/a.yaml`},
+	"unstewarded-space": {`stewardship/spaces/h100-vllm-v1.yaml: error: chip: "h100" is in no stewardship record`},
+	"version-gap":       {`stewardship/spaces/example-npu-vllm-v3.yaml: error: version: chip example-npu and engine vllm have no space version 2`},
+	"misnamed":          {`stewardship/spaces/example-npu-vllm-v2.yaml: error: version: the file is example-npu-vllm-v2.yaml; version 1 of chip example-npu and engine vllm is example-npu-vllm-v1.yaml`},
+	"undecodable":       {`stewardship/spaces/example-npu-vllm-v1.yaml: stewardship/spaces/example-npu-vllm-v1.yaml: yaml: unmarshal errors`},
+	"malformed": {`stewardship/records/example.yaml: error: team: "" is not a GitHub team`,
+		`stewardship/spaces/example-npu-vllm-v1.yaml: `},
+	"unknown-model": {`error: sets[0].models[0]: "no-such-model" is not a catalog model`,
+		`error: sets[0].workloads[0]: "no-such-workload" is not a catalog workload`},
+	"uncovered": {`stewardship/spaces/example-npu-vllm-v1.yaml: error: sets: no configuration runs tiny-llm on tp2-pp1-dp1, which a dashboard point requires`},
+	"steward-approved": {`stewardship/spaces/example-npu-vllm-v1.yaml: error: approval.by: example-former-member acts for the steward ` +
+		`(left example-accelerators/stewards on 2026-10-01, 1 MINOR or MAJOR release(s) before, within the 1-release refresh window)`},
+}
+
+// fixture builds a catalog: the validator's fixture catalog, a fictional chip example-npu, and
+// the case's overlay. It returns the root and the case's inputs.
+func fixture(t *testing.T, name string) (string, Inputs) {
+	t.Helper()
+	root := t.TempDir()
+	copyTree(t, filepath.Join("..", "cmd", "validate-catalog", "testdata", "catalog-ok"), root)
+	chip, err := os.ReadFile(filepath.Join(root, "hardware", "h100.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "hardware", "example-npu.yaml"), chip, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join("testdata", "cases", name)
+	copyTree(t, filepath.Join(dir, "stewardship"), filepath.Join(root, "stewardship"))
+	req, mem := filepath.Join(dir, "require.yaml"), filepath.Join(dir, "members.yaml")
+	if _, err := os.Stat(req); err != nil {
+		req = ""
+	}
+	if _, err := os.Stat(mem); err != nil {
+		mem = ""
+	}
+	in, err := LoadInputs(req, mem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, in
+}
+
+func copyTree(t *testing.T, from, to string) {
+	t.Helper()
+	err := filepath.Walk(from, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(from, p)
+		if info.IsDir() {
+			return os.MkdirAll(filepath.Join(to, rel), 0o755)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(to, rel), b, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func lines(files []File) string {
+	var out []string
+	for _, f := range files {
+		out = append(out, f.Lines()...)
+	}
+	return strings.Join(out, "\n")
+}
+
+// Each fixture is refused naming the file and the field, or, for ok, passes.
+func TestCheckRefusesEachCaseNamingTheField(t *testing.T) {
+	for name, want := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, in := fixture(t, name)
+			files, err := Check(root, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := lines(files)
+			if want == nil && got != "" {
+				t.Fatalf("a well-formed stewardship was refused:\n%s", got)
+			}
+			for _, w := range want {
+				if !strings.Contains(got, w) {
+					t.Errorf("no line holds %q:\n%s", w, got)
+				}
+			}
+		})
+	}
+}
+
+// Without the inputs, coverage and the approver are not judged: the input is what states them.
+func TestInputsAreWhatCoverageAndTheApproverAreCheckedAgainst(t *testing.T) {
+	for _, name := range []string{"uncovered", "steward-approved"} {
+		root, _ := fixture(t, name)
+		files, err := Check(root, Inputs{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lines(files); got != "" {
+			t.Errorf("%s with no inputs: %s", name, got)
+		}
+	}
+}
+
+// LIF-8 is judged when a space merges: against a merge base that holds the space, a later
+// member of the team does not refuse it; a space new against the base is still judged.
+func TestTheApproverIsJudgedOnlyForSpacesNewAgainstTheBase(t *testing.T) {
+	root, in := fixture(t, "steward-approved")
+	in.Base = root
+	files, err := Check(root, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(files); got != "" {
+		t.Errorf("a merged space was judged again: %s", got)
+	}
+	in.Base, _ = fixture(t, "ok")
+	if err := os.Remove(filepath.Join(in.Base, SpacesDir, "example-npu-vllm-v1.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	files, err = Check(root, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(files); !strings.Contains(got, "approval.by: example-former-member acts for the steward") {
+		t.Errorf("a space new against the base was not judged: %q", got)
+	}
+}
+
+// LIF-8: a person acts for a steward while on its team and for one refresh window after
+// leaving it; a window of W releases closes at the (W+1)-th MINOR or MAJOR cut (LIF-9).
+func TestActsFor(t *testing.T) {
+	m := &Membership{Kind: "TeamMembership",
+		Teams:    []Team{{Team: "o/t", Members: []string{"now"}, Departed: []Departure{{Login: "left", Left: "2026-01-10"}}}},
+		Releases: []Release{{"v1.1.0", "2026-02-01"}, {"v1.1.1", "2026-02-15"}, {"v1.2.0", "2026-03-01"}, {"v2.0.0", "2026-04-01"}}}
+	for _, c := range []struct {
+		login, date string
+		window      int
+		acts        bool
+	}{
+		{"now", "2027-01-01", 1, true},
+		{"NOW", "2027-01-01", 1, true},
+		{"left", "2026-01-01", 1, true},  // before leaving
+		{"left", "2026-02-20", 1, true},  // one cut since; a patch does not count
+		{"left", "2026-03-01", 1, false}, // the second cut closes a one-release window
+		{"left", "2026-03-01", 2, true},
+		{"left", "2026-04-01", 2, false},
+		{"stranger", "2026-01-01", 1, false},
+	} {
+		if got, why := m.ActsFor("o/t", c.login, c.date, c.window); got != c.acts {
+			t.Errorf("%s on %s, window %d: acts %v (%s), want %v", c.login, c.date, c.window, got, why, c.acts)
+		}
+	}
+	if acts, _ := m.ActsFor("o/other", "stranger", "2026-01-01", 1); !acts {
+		t.Error("an approver was cleared against a team the input does not list")
+	}
+}
+
+// D12: a merged space version is never changed or removed; a new version may be added.
+func TestCheckSpacesAgainstBase(t *testing.T) {
+	base, _ := fixture(t, "version-gap")
+	cand, _ := fixture(t, "version-gap")
+	if err := CheckSpacesAgainstBase(base, cand); err != nil {
+		t.Fatalf("an unchanged tree was refused: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(cand, SpacesDir, "example-npu-vllm-v2.yaml"), []byte("added\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckSpacesAgainstBase(base, cand); err != nil {
+		t.Errorf("adding a version was refused: %v", err)
+	}
+	v1 := filepath.Join(cand, SpacesDir, "example-npu-vllm-v1.yaml")
+	if err := os.WriteFile(v1, []byte("changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(cand, SpacesDir, "example-npu-vllm-v3.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	err := CheckSpacesAgainstBase(base, cand)
+	if err == nil || !strings.Contains(err.Error(), "example-npu-vllm-v1.yaml: changed") || !strings.Contains(err.Error(), "example-npu-vllm-v3.yaml: removed") {
+		t.Errorf("a changed and a removed version: %v", err)
+	}
+}
+
+// Load answers, for a chip, which record covers it and so whether its steward is active.
+func TestLoadAnswersForAChip(t *testing.T) {
+	root, _ := fixture(t, "ok")
+	s, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok := s.Steward("example-npu")
+	if !ok || r.Organization != "Example Accelerators" || r.Team != "example-accelerators/stewards" || r.RefreshWindowReleases != 1 || r.Inactive {
+		t.Errorf("example-npu: %+v, %v", r, ok)
+	}
+	if _, ok := s.Steward("h100"); ok {
+		t.Error("an unstewarded chip has a steward")
+	}
+	bad, _ := fixture(t, "two-records")
+	if _, err := Load(bad); err == nil {
+		t.Error("Load read records that Check refuses")
+	}
+}

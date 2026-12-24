@@ -1,0 +1,10 @@
+kind: TeamMembership
+teams:
+  - team: example-accelerators/stewards
+    members: [example-engineer]
+    departed:
+      - {login: example-former-member, left: "2026-10-01"}
+releases:
+  - {version: v1.4.0, date: "2026-09-15"}
+  - {version: v1.5.0, date: "2026-11-10"}
+  - {version: v1.5.1, date: "2026-11-20"}
