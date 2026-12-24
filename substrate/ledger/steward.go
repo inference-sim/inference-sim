@@ -23,14 +23,17 @@ type Stewarded struct {
 const ReasonNotProspective = "a stewarded unit whose key draws held or anchor and that was not measured on a drawn grid takes no role (D12)"
 
 // stewardedKeyFields are a stewarded unit's identifying fields that make its role key: the
-// configuration of its measurement space it was measured at (stewardship.Configuration).
-var stewardedKeyFields = []string{"chip", "engine", "model", "tp", "pp", "dp", "expert_parallel", "workload", "concurrency"}
+// deployment of its measurement space it was measured at (stewardship.Configuration without
+// its concurrency). A deployment's concurrencies are near-copies and share one role (§10.2,
+// T-D2), as InferenceX and configiq leave concurrency out of their keys.
+var stewardedKeyFields = []string{"chip", "engine", "model", "tp", "pp", "dp", "expert_parallel", "workload"}
 
 // SpaceRoleKey is the role key of a configuration of a chip and engine's measurement space:
-// the role key a unit measured at it carries.
+// the role key a unit measured at it carries. It leaves out the concurrency, so every
+// concurrency of one deployment has one key.
 func SpaceRoleKey(chip, engine string, c stewardship.Configuration) map[string]any {
 	return map[string]any{"chip": chip, "engine": engine, "model": c.Model, "tp": c.Layout.TP, "pp": c.Layout.PP,
-		"dp": c.Layout.DP, "expert_parallel": c.Layout.ExpertParallel, "workload": c.Workload, "concurrency": c.Concurrency}
+		"dp": c.Layout.DP, "expert_parallel": c.Layout.ExpertParallel, "workload": c.Workload}
 }
 
 // KeyedConfiguration is a configuration of a space and the identifier of its role key.
@@ -54,7 +57,7 @@ func SpaceRoleKeys(s *stewardship.Space) ([]KeyedConfiguration, error) {
 }
 
 // StewardedRoleKey is the role-key rule of the stewarded sources of chip: a unit's role key is
-// its configuration, read from its identity, and a unit of another chip is refused.
+// its deployment, read from its identity, and a unit of another chip is refused.
 func StewardedRoleKey(chip string) RoleKeyFunc {
 	return func(identity map[string]any) (map[string]any, error) {
 		rk := map[string]any{}

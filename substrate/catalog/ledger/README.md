@@ -402,7 +402,8 @@ that holds a steward's measurements states `stewarded: {chip: <chip>}`. `ledger 
 it unless a record covers the chip, its licence is one of the open licences
 `vocab.StewardableLicences` lists with no restriction, and it is none of the independent sources
 above. Every source stewarded for one chip is one source for roles: a unit's role key is its
-configuration in the space (`ledger.SpaceRoleKey`), which names no source, and the sources
+deployment in the space, its configuration without the concurrency (`ledger.SpaceRoleKey`), so a
+deployment's concurrencies share one role as near-copies; the key names no source, and the sources
 share one rule in `ledger.yaml`. That rule may hold held and anchor cut-points, but a unit whose
 key draws either takes no role until it is measured on a drawn grid; `ledger release` counts
 those units. No stewardship record, space or stewarded source is committed yet.

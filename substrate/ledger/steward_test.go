@@ -43,11 +43,11 @@ func assigner(t *testing.T, c *Config) *Assigner {
 	return a
 }
 
-// stewardedUnit is the n-th measurement of a steward on example-npu at concurrency c, read back
-// from JSON as a unit list is.
-func stewardedUnit(t *testing.T, n, c int) Unit {
+// stewardedUnit is the n-th measurement of a steward on example-npu at tensor parallelism tp
+// and concurrency c, read back from JSON as a unit list is.
+func stewardedUnit(t *testing.T, n, tp, c int) Unit {
 	t.Helper()
-	raw, _ := json.Marshal(map[string]any{"chip": "example-npu", "engine": "vllm", "model": "m", "tp": 1, "pp": 1, "dp": 1,
+	raw, _ := json.Marshal(map[string]any{"chip": "example-npu", "engine": "vllm", "model": "m", "tp": tp, "pp": 1, "dp": 1,
 		"expert_parallel": false, "workload": "chatbot", "concurrency": c, "record": n})
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.UseNumber()
@@ -85,7 +85,7 @@ func TestStewardedSourcesAreOneSourceForRoles(t *testing.T) {
 	split := map[string][]Unit{"s": {testUnit(1, 1), testUnit(2, 2)}}
 	for i := 0; i < 300; i++ {
 		src := []string{"acme-a", "acme-b"}[i%2]
-		split[src] = append(split[src], stewardedUnit(t, i, i/3))
+		split[src] = append(split[src], stewardedUnit(t, i, i/3, 1))
 	}
 	want := rolesOf(t, assigner(t, stewardedConfig("acme-a", "acme-b")), split)
 
@@ -124,7 +124,7 @@ func TestStewardedHeldOutDrawsTakeNoRoleAndAreCounted(t *testing.T) {
 	a := assigner(t, stewardedConfig("acme-a"))
 	var units []Unit
 	for i := 0; i < 400; i++ {
-		units = append(units, stewardedUnit(t, i, i))
+		units = append(units, stewardedUnit(t, i, i, 1))
 	}
 	wantLeft := 0
 	seen := map[Role]bool{}
@@ -177,7 +177,7 @@ func TestSpaceRoleKeysAreTheUnitsRoleKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, k := range keys {
-		u := stewardedUnit(t, 7, k.Configuration.Concurrency)
+		u := stewardedUnit(t, 7, 1, k.Configuration.Concurrency)
 		if u.RoleKey != k.RoleKey {
 			t.Errorf("configuration %s: space key %s, unit key %s", k.Configuration, k.RoleKey, u.RoleKey)
 		}
@@ -185,8 +185,45 @@ func TestSpaceRoleKeysAreTheUnitsRoleKeys(t *testing.T) {
 			t.Errorf("configuration %d is at concurrency %d, want %d", i, k.Configuration.Concurrency, want)
 		}
 	}
-	if _, err := StewardedRoleKey("other-npu")(stewardedUnit(t, 1, 1).Identity); err == nil {
+	if _, err := StewardedRoleKey("other-npu")(stewardedUnit(t, 1, 1, 1).Identity); err == nil {
 		t.Error("a unit of another chip was given a role key")
+	}
+}
+
+// §10.2, T-D2: a deployment's concurrencies are near-copies, so they share one role key and
+// one role, and its sweep is never split between fitting and judging the fit.
+func TestADeploymentsConcurrenciesShareOneRole(t *testing.T) {
+	a := assigner(t, stewardedConfig("acme-a"))
+	s := &stewardship.Space{Chip: "example-npu", Engine: "vllm", Sets: []stewardship.Set{{
+		Models: []string{"m"}, Layouts: []stewardship.Layout{{TP: 1, PP: 1, DP: 1}}, Workloads: []string{"chatbot"}, Concurrencies: []int{1, 2, 4, 8, 16, 32, 64, 128}}}}
+	keys, err := SpaceRoleKeys(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for tp := 1; tp <= 40; tp++ {
+		var roles []Role
+		for _, c := range s.Sets[0].Concurrencies {
+			u := stewardedUnit(t, tp*1000+c, tp, c)
+			if tp == 1 && u.RoleKey != keys[0].RoleKey {
+				t.Fatalf("concurrency %d: unit key %s, space key %s", c, u.RoleKey, keys[0].RoleKey)
+			}
+			r, err := a.Role("acme-a", &u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			roles = append(roles, r)
+		}
+		for i, r := range roles {
+			if r != roles[0] {
+				t.Errorf("tp %d: concurrency %d took %s, concurrency %d took %s", tp, s.Sets[0].Concurrencies[i], r, s.Sets[0].Concurrencies[0], roles[0])
+				break
+			}
+		}
+	}
+	for _, k := range keys[1:] {
+		if k.RoleKey != keys[0].RoleKey {
+			t.Errorf("configuration %s has key %s, not the deployment's %s", k.Configuration, k.RoleKey, keys[0].RoleKey)
+		}
 	}
 }
 
