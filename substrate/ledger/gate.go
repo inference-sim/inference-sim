@@ -65,7 +65,7 @@ type StewardCandidate struct {
 	ValuesSHA256 string `yaml:"values_sha256"`
 }
 
-// StewardLanes is the whole-run gate's VAL-6 judgement of a candidate on its grid's units,
+// StewardLanes is the whole-run gate's VAL-6 judgment of a candidate on its grid's units,
 // one outcome per lane. The criteria and their statistic are the whole-run gate's (defaults.yaml).
 type StewardLanes struct {
 	Kind      string        `yaml:"kind"`
@@ -252,7 +252,7 @@ func JudgeCandidate(c *StewardCandidate, set *coefficient.Set, fit *Published, s
 		Deadline: st.Deadline.Format(time.RFC3339), Missing: len(st.Missing), Lanes: []LaneOutcome{}}
 	if lanes != nil {
 		if lanes.Kind != KindStewardLanes || lanes.Candidate != c.ID || len(lanes.Lanes) == 0 {
-			return nil, fmt.Errorf("%s: the lanes input is not the whole-run gate's judgement of this candidate", c.ID)
+			return nil, fmt.Errorf("%s: the lanes input is not the whole-run gate's judgment of this candidate", c.ID)
 		}
 		v.Lanes = append(v.Lanes, lanes.Lanes...)
 	}

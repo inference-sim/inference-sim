@@ -18,8 +18,8 @@ import (
 )
 
 // The digest of the published lists `ledger release` writes for noopLedger,
-// computed by the release command of the merge base (#3199 PR 1).
-const noopReleaseSHA256 = "4c6c040761e5d317bcfec7c2cd75ef04ec94fd121251399b12733e147c4a2327"
+// computed by the release command of #3199 PR 1 at 9a46963c4, before grids.
+const noopReleaseSHA256 = "e611ab0b895833b8b456c41b48ffa073cb9905c7965e4e0e4d629106213f816d"
 
 // noopLedger writes a ledger with a plain source and a stewarded source, its stewardship
 // record and space, and no grid: what every ledger is until a steward's first grid is drawn.
@@ -52,7 +52,7 @@ func noopLedger(t *testing.T) string {
 	put("catalog/hardware/example-npu.yaml", chip)
 	put("catalog/stewardship/records/example.yaml", []byte("kind: StewardshipRecord\norganization: Example Accelerators\n"+
 		"team: example-accelerators/stewards\ncontact: stewards@example.com\nchips: [example-npu]\nrefresh_window_releases: 1\n"))
-	put("catalog/stewardship/spaces/example-npu-vllm-v1.yaml", []byte(fmt.Sprintf(e2eSpace, "1, 2, 4, 8")))
+	put("catalog/stewardship/spaces/example-npu-vllm-v1.yaml", []byte(fmt.Sprintf(e2eSpace, e2eLayouts(4))))
 
 	raw, _ := hex.DecodeString(e2eSeed)
 	sum := sha256.Sum256(raw)
@@ -100,8 +100,8 @@ func noopLedger(t *testing.T) string {
 	})
 	units(e2eSource, 1000, func(i int) (map[string]any, map[string]any) {
 		rk := ledger.SpaceRoleKey("example-npu", "vllm", stewardship.Configuration{Model: "tiny-llm",
-			Layout: stewardship.Layout{TP: 1 + i%2, PP: 1, DP: 1}, Workload: "chatbot", Concurrency: 1 + i})
-		id := map[string]any{"record": i}
+			Layout: stewardship.Layout{TP: 1 + i%2, PP: 1, DP: 1 + i/2}, Workload: "chatbot", Concurrency: 1})
+		id := map[string]any{"record": i, "concurrency": 1}
 		for k, v := range rk {
 			id[k] = v
 		}

@@ -16,14 +16,16 @@ func cmdValidate(args []string, stdout io.Writer) error {
 	fs := flags("validate")
 	require := fs.String("require", "", "a RequiredConfigurations file: what each measurement space must cover")
 	members := fs.String("members", "", "a TeamMembership file: who acts for each steward's team")
+	base := fs.String("base", "", "the catalog at the merge base: only spaces new against it have their approver judged")
 	if err := fs.Parse(args); err != nil || fs.NArg() < 1 {
-		return usageError{"usage: ledger validate [-require FILE] [-members FILE] CATALOG [FILE...]"}
+		return usageError{"usage: ledger validate [-require FILE] [-members FILE] [-base DIR] CATALOG [FILE...]"}
 	}
 	root := fs.Arg(0)
 	in, err := steward.LoadInputs(*require, *members)
 	if err != nil {
 		return err
 	}
+	in.Base = *base
 	files, err := steward.Check(root, in)
 	if err != nil {
 		return err

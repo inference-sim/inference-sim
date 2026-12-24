@@ -69,11 +69,12 @@ func (a *Assigner) stewardRule(chip string) (CutPoints, bool) {
 // the space grows by a new version (D12).
 var ErrSpaceTooSmall = errors.New("too few unused keys")
 
-// DrawGrid draws a grid from d.Space: d.Points configurations whose keys draw the role the
+// DrawGrid draws a grid from d.Space: d.Points deployments (role keys) that draw the role the
 // grid's type requires (anchor for a release grid, held for a candidate grid) and are not in
 // used, the role keys earlier grids drew, so a key judges once. Among those it takes the keys
-// with the smallest HMAC under the draw's substream. The grid is published, so it holds only the
-// drawn configurations; no other key's role can be read from it.
+// with the smallest HMAC under the draw's substream, and for each the concurrency whose
+// configuration has the smallest. The grid is published, so it holds only the drawn
+// configurations; no other key's role can be read from it.
 func (a *Assigner) DrawGrid(d GridDraw, used map[string]bool) (*stewardship.Grid, error) {
 	cp, ok := a.stewardRule(d.Space.Chip)
 	if !ok {
@@ -88,38 +89,54 @@ func (a *Assigner) DrawGrid(d GridDraw, used map[string]bool) (*stewardship.Grid
 		return nil, err
 	}
 	want := gridRole(d.Type)
-	type cand struct {
+	// pick holds, by eligible role key, the configuration drawn for it and its order.
+	type drawn struct {
 		at    int
 		order string
 	}
-	var eligible []cand
+	pick := map[string]drawn{}
+	roles := map[string]Role{}
 	for i, k := range keys {
-		msg, err := Canonical(SpaceRoleKey(d.Space.Chip, d.Space.Engine, k.Configuration))
-		if err != nil {
-			return nil, err
+		if used[k.RoleKey] {
+			continue
 		}
-		r, err := cp.Role(a.seed.Draw(msg))
-		if err != nil {
-			return nil, err
+		r, ok := roles[k.RoleKey]
+		if !ok {
+			msg, err := Canonical(SpaceRoleKey(d.Space.Chip, d.Space.Engine, k.Configuration))
+			if err != nil {
+				return nil, err
+			}
+			if r, err = cp.Role(a.seed.Draw(msg)); err != nil {
+				return nil, err
+			}
+			roles[k.RoleKey] = r
 		}
-		if r == want && !used[k.RoleKey] {
-			eligible = append(eligible, cand{i, sub.mac(k.RoleKey)})
+		if r != want {
+			continue
+		}
+		order := sub.mac(k.Configuration.String())
+		if p, seen := pick[k.RoleKey]; !seen || order < p.order {
+			pick[k.RoleKey] = drawn{i, order}
 		}
 	}
-	if len(eligible) < d.Points {
-		return nil, fmt.Errorf("space %s-%s-v%d: %d unused configurations, %d needed: %w; a new space version grows it (D12)",
-			d.Space.Chip, d.Space.Engine, d.Space.Version, len(eligible), d.Points, ErrSpaceTooSmall)
+	if len(pick) < d.Points {
+		return nil, fmt.Errorf("space %s-%s-v%d: %d unused deployments, %d needed: %w; a new space version grows it (D12)",
+			d.Space.Chip, d.Space.Engine, d.Space.Version, len(pick), d.Points, ErrSpaceTooSmall)
 	}
-	sort.Slice(eligible, func(i, j int) bool { return eligible[i].order < eligible[j].order })
-	eligible = eligible[:d.Points]
-	sort.Slice(eligible, func(i, j int) bool { return eligible[i].at < eligible[j].at })
-	drawn := d.DrawnAt.UTC()
+	rks := sortedKeys(pick)
+	sort.Slice(rks, func(i, j int) bool { return sub.mac(rks[i]) < sub.mac(rks[j]) })
+	var at []int
+	for _, rk := range rks[:d.Points] {
+		at = append(at, pick[rk].at)
+	}
+	sort.Ints(at)
+	t := d.DrawnAt.UTC()
 	g := &stewardship.Grid{Kind: stewardship.GridKind, Type: d.Type, Chip: d.Space.Chip, Engine: d.Space.Engine,
 		SpaceVersion: d.Space.Version, Index: d.Index, Judges: d.Judges, Candidate: d.Candidate,
-		DrawnAt: drawn.Format(time.RFC3339), DeadlineNotBefore: stewardship.NotBefore(drawn).Format(time.RFC3339),
+		DrawnAt: t.Format(time.RFC3339), DeadlineNotBefore: stewardship.NotBefore(t).Format(time.RFC3339),
 		PartitionVersion: a.partitionVersion, SeedSHA256: a.seedSHA256}
-	for _, e := range eligible {
-		g.Configurations = append(g.Configurations, keys[e.at].Configuration)
+	for _, i := range at {
+		g.Configurations = append(g.Configurations, keys[i].Configuration)
 	}
 	return g, nil
 }
@@ -223,13 +240,13 @@ func (a *Assigner) UseGrids(st *steward.Stewards, times *steward.Times) error {
 
 // GridUnit is the unit a measured attempt is: its identity is the configuration with the grid
 // and the attempt's place among the submissions, so its role key is the configuration's
-// (StewardedRoleKey); its one measurement is the data the attempt pins.
+// deployment (StewardedRoleKey); its one measurement is the data the attempt pins.
 func GridUnit(g *stewardship.Grid, rel string, entry int, x *stewardship.Attempt) (Unit, error) {
 	if x.Data == nil {
 		return Unit{}, fmt.Errorf("%s: attempts[%d] measured no data", rel, entry)
 	}
 	rk := SpaceRoleKey(g.Chip, g.Engine, x.Configuration)
-	identity := map[string]any{"grid": g.ID(), "submission": rel, "entry": entry}
+	identity := map[string]any{"grid": g.ID(), "submission": rel, "entry": entry, "concurrency": x.Configuration.Concurrency}
 	for k, v := range rk {
 		identity[k] = v
 	}

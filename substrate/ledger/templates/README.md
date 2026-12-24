@@ -22,8 +22,10 @@ which the steward measures. Nobody chooses it, and nothing about it can be known
   draws one grid for it. Its configurations are held: they judge the candidate and no fit reads
   them.
 
-Each draw takes `min_points` configurations (`registry/gates/defaults.yaml`) whose role keys draw
-the grid's role and that no earlier grid of the chip and engine drew, so a key judges once. The
+Each draw takes `min_points` deployments (`registry/gates/defaults.yaml`) whose role keys draw
+the grid's role and that no earlier grid of the chip and engine drew, so a key judges once, and
+for each one concurrency of the space, drawn with it. A deployment is a configuration without
+its concurrency: every concurrency of one shares its role key. The
 job's bot commits the grid under `catalog/stewardship/grids/<chip>-<engine>-<index>.yaml`; a
 merged grid is never edited, and every job that holds the secret draws it again and refuses it
 if it differs. A space too small for a draw is reported and grows by a new space version.

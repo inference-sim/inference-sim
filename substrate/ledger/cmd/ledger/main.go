@@ -33,7 +33,7 @@
 //	    or submission at the merge base is changed or removed; and VAL-6's: each passing steward
 //	    verdict the pull request adds lands values that hash to its pre-registration. BASE and
 //	    DIR are catalog/ledger of a substrate tree, whose registry/gates it also reads.
-//	ledger validate [-require FILE] [-members FILE] CATALOG [FILE...]
+//	ledger validate [-require FILE] [-members FILE] [-base DIR] CATALOG [FILE...]
 //	    Check the stewardship records, measurement spaces, grids and submitted attempts of
 //	    CATALOG, or only FILEs, as validate-catalog does in CI, printing the same lines (LIF-8,
 //	    D12). Offline; no secret.

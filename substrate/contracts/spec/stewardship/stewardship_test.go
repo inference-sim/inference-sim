@@ -255,6 +255,7 @@ func TestMalformedGridsAndAttemptsAreRefusedNamingTheField(t *testing.T) {
 		{"grid", func(x *stewardship.Attempts) { x.Grid = "grid one" }},
 		{"attempts", func(x *stewardship.Attempts) { x.Attempts = nil }},
 		{"attempts[0].number", func(x *stewardship.Attempts) { x.Attempts[0].Number = 0 }},
+		{"attempts[0].configuration.concurrency", func(x *stewardship.Attempts) { x.Attempts[0].Configuration.Concurrency = 0 }},
 		{"attempts[0].outcome", func(x *stewardship.Attempts) { x.Attempts[0].Outcome = "skipped" }},
 		{"attempts[0].fingerprint.clocks", func(x *stewardship.Attempts) { x.Attempts[0].Fingerprint.Clocks = "" }},
 		{"attempts[0].image_digest", func(x *stewardship.Attempts) { x.Attempts[0].ImageDigest = "latest" }},

@@ -195,6 +195,9 @@ func (a *Attempts) Validate() *validate.Problems {
 		if x.Number < 1 {
 			p.Field(at+".number", "%d, want 1 or more", x.Number)
 		}
+		if x.Configuration.Concurrency < 1 {
+			p.Field(at+".configuration.concurrency", "required: the concurrency the attempt ran at")
+		}
 		for _, kv := range x.Fingerprint.fields() {
 			if kv[1] == "" {
 				p.Field(at+".fingerprint."+kv[0], "required")

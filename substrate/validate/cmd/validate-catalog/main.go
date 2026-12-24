@@ -51,8 +51,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(io.Discard)
 	require := flags.String("require", "", "a RequiredConfigurations file: what each measurement space must cover")
 	members := flags.String("members", "", "a TeamMembership file: who acts for each steward's team")
+	base := flags.String("base", "", "the catalog at the merge base: only spaces new against it have their approver judged")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 1 {
-		_, _ = fmt.Fprintln(stderr, "usage: validate-catalog [-require FILE] [-members FILE] <blis-catalog root>")
+		_, _ = fmt.Fprintln(stderr, "usage: validate-catalog [-require FILE] [-members FILE] [-base DIR] <blis-catalog root>")
 		return 2
 	}
 	in, err := steward.LoadInputs(*require, *members)
@@ -60,6 +61,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
+	in.Base = *base
 	root := flags.Arg(0)
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		_, _ = fmt.Fprintf(stderr, "%s: catalog root does not exist or is not a directory\n", root)

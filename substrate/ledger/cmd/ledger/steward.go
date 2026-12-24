@@ -181,7 +181,7 @@ func cmdStewardGate(args []string, stdout io.Writer) error {
 	fs := flags("steward-gate")
 	candidate := fs.String("candidate", "", "the pre-registered candidate")
 	setPath := fs.String("set", "", "the coefficient set file that holds the candidate's values")
-	lanesPath := fs.String("lanes", "", "the whole-run gate's StewardLanes judgement of the candidate")
+	lanesPath := fs.String("lanes", "", "the whole-run gate's StewardLanes judgment of the candidate")
 	timesPath := fs.String("times", "", "the StewardshipTimes input")
 	gates := fs.String("gates", "registry/gates", "the gates directory")
 	out := fs.String("out", "", "the verdict file to write")

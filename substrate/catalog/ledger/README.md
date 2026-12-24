@@ -402,7 +402,8 @@ that holds a steward's measurements states `stewarded: {chip: <chip>}`. `ledger 
 it unless a record covers the chip, its licence is one of the open licences
 `vocab.StewardableLicences` lists with no restriction, and it is none of the independent sources
 above. Every source stewarded for one chip is one source for roles: a unit's role key is its
-configuration in the space (`ledger.SpaceRoleKey`), which names no source, and the sources
+deployment in the space, its configuration without the concurrency (`ledger.SpaceRoleKey`), so a
+deployment's concurrencies share one role as near-copies; the key names no source, and the sources
 share one rule in `ledger.yaml`. That rule may hold held and anchor cut-points, but a unit whose
 key draws either takes no role until it is measured on a drawn grid; `ledger release` counts
 those units. No stewardship record, space or stewarded source is committed yet.
@@ -410,12 +411,14 @@ those units. No stewardship record, space or stewarded source is committed yet.
 A steward checks its record and spaces offline, with no secret, exactly as CI does:
 
 ```bash
-go run ./ledger/cmd/ledger validate [-require REQUIRED.yaml] [-members MEMBERS.yaml] catalog [FILE...]
+go run ./ledger/cmd/ledger validate [-require REQUIRED.yaml] [-members MEMBERS.yaml] [-base BASE/catalog] catalog [FILE...]
 ```
 
 It prints the lines `validate-catalog` prints for those files. `-require` states the models and
 layouts each space must cover (the conformance scenarios and the chip's dashboard points), and
 `-members` who acts for each steward's team; both are inputs because neither is committed data.
+`-base` names the catalog at the merge base: only a space it does not hold has its approver
+judged, so a merged space is not refused when its approver later joins the steward's team.
 `ledger check-base` refuses a change to, or the removal of, a merged space version, grid or
 submission of attempts.
 

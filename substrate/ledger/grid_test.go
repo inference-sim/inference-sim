@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ import (
 var gridFingerprint = stewardship.Fingerprint{Firmware: "1", Driver: "2", Clocks: "c", Power: "p", HostCPU: "h", HostMemory: "m", HarnessCommit: strings.Repeat("ab", 20)}
 
 // gridCatalog writes a catalog root with a steward for example-npu, a space of 200
-// configurations, and the given files; it returns the root and the loaded stewardship.
+// deployments at three concurrencies, and the given files; it returns the root and the loaded stewardship.
 func gridCatalog(t *testing.T, files map[string]any) (string, *steward.Stewards) {
 	t.Helper()
 	root := t.TempDir()
@@ -43,11 +44,7 @@ func gridCatalog(t *testing.T, files map[string]any) (string, *steward.Stewards)
 	put("workloads/chatbot.yaml", []byte("{}\n"))
 	put(steward.RecordsDir+"/example.yaml", stewardship.Record{Kind: stewardship.RecordKind, Organization: "Example Accelerators",
 		Team: "example-accelerators/stewards", Contact: "stewards@example.com", Chips: []string{"example-npu"}, RefreshWindowReleases: 1})
-	var cs []int
-	for c := 1; c <= 100; c++ {
-		cs = append(cs, c)
-	}
-	put(steward.SpacesDir+"/example-npu-vllm-v1.yaml", gridSpace(cs))
+	put(steward.SpacesDir+"/example-npu-vllm-v1.yaml", gridSpace([]int{1, 8, 64}))
 	for rel, v := range files {
 		put(rel, v)
 	}
@@ -58,10 +55,14 @@ func gridCatalog(t *testing.T, files map[string]any) (string, *steward.Stewards)
 	return root, st
 }
 
+// gridSpace is a space of 200 deployments, each at the given concurrencies.
 func gridSpace(concurrencies []int) stewardship.Space {
+	var layouts []stewardship.Layout
+	for dp := 1; dp <= 100; dp++ {
+		layouts = append(layouts, stewardship.Layout{TP: 1, PP: 1, DP: dp}, stewardship.Layout{TP: 2, PP: 1, DP: dp})
+	}
 	return stewardship.Space{Kind: stewardship.SpaceKind, Chip: "example-npu", Engine: "vllm", Version: 1, Repeats: 2,
-		Sets: []stewardship.Set{{Models: []string{"m"}, Layouts: []stewardship.Layout{{TP: 1, PP: 1, DP: 1}, {TP: 2, PP: 1, DP: 1}},
-			Workloads: []string{"chatbot"}, Concurrencies: concurrencies}},
+		Sets:        []stewardship.Set{{Models: []string{"m"}, Layouts: layouts, Workloads: []string{"chatbot"}, Concurrencies: concurrencies}},
 		Fingerprint: gridFingerprint, Approval: stewardship.Approval{By: "example-maintainer", Date: "2026-12-01"}}
 }
 
@@ -110,10 +111,16 @@ func TestGridIsAFunctionOfTheSecretAndItsInputs(t *testing.T) {
 		if len(g.Configurations) != 10 || !g.Validate().OK() {
 			t.Fatalf("%s grid: %d configurations, %s", typ, len(g.Configurations), g.Validate())
 		}
+		deployments := map[string]bool{}
 		for _, c := range g.Configurations {
 			if r := roleOf(t, a, c); r != gridRole(typ) {
 				t.Fatalf("%s grid drew %s, whose key draws %s", typ, c, r)
 			}
+			id, _ := ID(SpaceRoleKey("example-npu", "vllm", c))
+			deployments[id] = true
+		}
+		if len(deployments) != 10 {
+			t.Fatalf("%s grid: 10 configurations of %d deployments; each point is a deployment", typ, len(deployments))
 		}
 		used := map[string]bool{}
 		for _, c := range g.Configurations[:5] {
@@ -129,6 +136,15 @@ func TestGridIsAFunctionOfTheSecretAndItsInputs(t *testing.T) {
 				t.Fatalf("a draw picked %s, which an earlier grid drew", c)
 			}
 		}
+		deploymentsOf := func(g *stewardship.Grid) string {
+			var ids []string
+			for _, c := range g.Configurations[:10] {
+				id, _ := ID(SpaceRoleKey("example-npu", "vllm", c))
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			return fmt.Sprint(ids)
+		}
 		for name, edit := range map[string]func(*GridDraw){
 			"index":  func(d *GridDraw) { d.Index = 2 },
 			"judges": func(d *GridDraw) { d.Judges = strings.Repeat("ef", len(d.Judges)/2) },
@@ -139,8 +155,8 @@ func TestGridIsAFunctionOfTheSecretAndItsInputs(t *testing.T) {
 			e := d
 			edit(&e)
 			other, _ := a.DrawGrid(e, nil)
-			if fmt.Sprint(other.Configurations[:10]) == fmt.Sprint(g.Configurations) {
-				t.Errorf("%s grid: a different %s drew the same configurations", typ, name)
+			if deploymentsOf(other) == deploymentsOf(g) {
+				t.Errorf("%s grid: a different %s drew the same deployments", typ, name)
 			}
 		}
 		// The order among eligible keys is secret too, or the grid would show which keys
@@ -242,13 +258,40 @@ func TestProspectiveUnitsKeepTheirRoleOnlyOnAGrid(t *testing.T) {
 		if r, err := a.Role("acme-a", &u); err != nil || r != w {
 			t.Errorf("attempt %d: role %q (%v), want %q", i, r, err, w)
 		}
-		training := stewardedUnit(t, 1000+i, 0)
-		training.Identity["concurrency"], training.Identity["tp"] = g.Configurations[i].Concurrency, g.Configurations[i].Layout.TP
+		// Another concurrency of the drawn deployment is the same key.
+		c := g.Configurations[i]
+		training := stewardedUnit(t, 1000+i, c.Layout.TP, c.Concurrency+1)
+		training.Identity["dp"] = c.Layout.DP
 		rk, _ := StewardedRoleKey("example-npu")(training.Identity)
 		training.UnitID, _ = ID(training.Identity)
 		training.RoleKey, _ = ID(rk)
 		if r, _ := a.Role("acme-a", &training); r != RoleNone {
 			t.Errorf("a unit off the grid at drawn key %d took %s", i, r)
 		}
+	}
+}
+
+// A stewarded unit is a measurement at one concurrency of a deployment: its identity states
+// every field of its key and its concurrency, and one missing is refused naming it. A grid
+// unit states them all.
+func TestAStewardedUnitStatesItsConcurrency(t *testing.T) {
+	key := StewardedRoleKey("example-npu")
+	for _, f := range append(append([]string{}, stewardedKeyFields...), "concurrency") {
+		u := stewardedUnit(t, 1, 1, 8)
+		delete(u.Identity, f)
+		if _, err := key(u.Identity); err == nil || !strings.HasSuffix(err.Error(), "has no "+f) {
+			t.Errorf("an identity with no %s: %v", f, err)
+		}
+	}
+	c := stewardship.Configuration{Model: "m", Layout: stewardship.Layout{TP: 1, PP: 1, DP: 1}, Workload: "chatbot", Concurrency: 8}
+	g := &stewardship.Grid{Chip: "example-npu", Engine: "vllm", Index: 1, Configurations: []stewardship.Configuration{c}}
+	u, err := GridUnit(g, "a.yaml", 0, &stewardship.Attempt{Configuration: c, Data: &stewardship.Data{SHA256: strings.Repeat("1", 64)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rk, err := key(u.Identity); err != nil || u.Identity["concurrency"] != 8 {
+		t.Errorf("a grid unit's identity %v (%v)", u.Identity, err)
+	} else if id, _ := ID(rk); id != u.RoleKey {
+		t.Error("a grid unit's role key is not its deployment's")
 	}
 }

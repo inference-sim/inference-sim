@@ -9,9 +9,9 @@ name: ledger
 # refuses a secret whose SHA-256 is not the one ledger.yaml records, so it never draws under the
 # wrong seed.
 #
-# Scope: this file activates the release job alone. The scoring half — the candidate job, the
+# Scope: this file activates the release job alone. The scoring half (the candidate job, the
 # select / error / gate-nightly seed-holding jobs and the steward gate's gate-grid and
-# gate-steward jobs (D12, VAL-6) — stays in substrate/.github/workflows/ (inert
+# gate-steward jobs, D12 and VAL-6) stays in substrate/.github/workflows/ (inert
 # there, and covered by substrate/ledger/cmd/ledger's lint test) until its prerequisites exist on
 # this repository:
 #   - a PostgreSQL 17 service for ledger/inferencex/restore.sh (select, error, gate-nightly);

@@ -98,11 +98,11 @@ func PrepareAnchorSource(source string, units []Unit, records []*Reads, require 
 
 // ProposeNextPartition is the ledger.yaml a maintainer reviews for the next partition version,
 // from the current one: the next number and the same seed record, InferenceX unchanged, every
-// other source with a held cut-point moved to training roles, and the anchor-only sources set
-// to anchor with the units the report leaves out. It is a proposal for a pull request; it
+// other source with a held cut-point moved to training roles, the stewarded sources unchanged
+// (D12), and the anchor-only sources set to anchor with the units the report leaves out. It is a proposal for a pull request; it
 // writes no real version, and the version it describes is drawn by the same secret as this one.
 func ProposeNextPartition(cur *Config, reports map[string]*PrepReport) (*Config, error) {
-	next := &Config{Kind: cur.Kind, PartitionVersion: cur.PartitionVersion + 1, Seed: cur.Seed, Rules: map[string]SourceRule{}}
+	next := &Config{Kind: cur.Kind, PartitionVersion: cur.PartitionVersion + 1, Seed: cur.Seed, Rules: map[string]SourceRule{}, stewarded: cur.stewarded}
 	for src, r := range cur.Rules {
 		next.Rules[src] = SourceRule{CutPoints: append(CutPoints(nil), r.CutPoints...), Legacy: r.Legacy, LeftOut: r.LeftOut}
 	}
@@ -110,6 +110,7 @@ func ProposeNextPartition(cur *Config, reports map[string]*PrepReport) (*Config,
 		r := next.Rules[src]
 		switch {
 		case contains(HeldSources, src):
+		case next.stewarded[src] != "":
 		case contains(AnchorOnlySources, src):
 			rep := reports[src]
 			if rep == nil {

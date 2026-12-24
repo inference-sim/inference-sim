@@ -88,21 +88,29 @@ func (s *stewardRun) stewards() *steward.Stewards {
 	return st
 }
 
-// e2eSpace is the steward's space: 120 configurations, enough for a release grid and two
-// candidate grids of min_points (10) each.
+// e2eSpace is a steward's space of the deployments e2eLayouts gives, at two concurrencies.
 const e2eSpace = `kind: MeasurementSpace
 chip: example-npu
 engine: vllm
 version: 1
 sets:
   - models: [tiny-llm]
-    layouts: [{tp: 1, pp: 1, dp: 1}, {tp: 2, pp: 1, dp: 1}]
+    layouts: [%s]
     workloads: [chatbot]
-    concurrencies: [%s]
+    concurrencies: [1, 8]
 repeats: 3
 fingerprint: {firmware: "1.0", driver: "2.0", clocks: default, power: default, host_cpu: example server CPU, host_memory: 512 GiB, harness_commit: 0123456789abcdef0123456789abcdef01234567}
 approval: {by: example-maintainer, date: "2026-12-01"}
 `
+
+// e2eLayouts is the layouts at tp 1 and 2 and dp 1 to n, as the space writes them.
+func e2eLayouts(n int) string {
+	var ls []string
+	for dp := 1; dp <= n; dp++ {
+		ls = append(ls, fmt.Sprintf("{tp: 1, pp: 1, dp: %d}, {tp: 2, pp: 1, dp: %d}", dp, dp))
+	}
+	return strings.Join(ls, ", ")
+}
 
 const e2eFingerprint = `{firmware: "1.0", driver: "2.0", clocks: default, power: default, host_cpu: example server CPU, host_memory: 512 GiB, harness_commit: 0123456789abcdef0123456789abcdef01234567}`
 
@@ -121,11 +129,8 @@ func newStewardRun(t *testing.T) *stewardRun {
 	s.write("catalog/hardware/example-npu.yaml", string(chip))
 	s.write("catalog/stewardship/records/example.yaml", "kind: StewardshipRecord\norganization: Example Accelerators\n"+
 		"team: example-accelerators/stewards\ncontact: stewards@example.com\nchips: [example-npu]\nrefresh_window_releases: 1\n")
-	var cs []string
-	for c := 1; c <= 60; c++ {
-		cs = append(cs, fmt.Sprint(c))
-	}
-	s.write("catalog/stewardship/spaces/example-npu-vllm-v1.yaml", fmt.Sprintf(e2eSpace, strings.Join(cs, ", ")))
+	// 120 deployments: enough for a release grid and two candidate grids of min_points (10).
+	s.write("catalog/stewardship/spaces/example-npu-vllm-v1.yaml", fmt.Sprintf(e2eSpace, e2eLayouts(60)))
 
 	raw, _ := hex.DecodeString(e2eSeed)
 	sum := sha256.Sum256(raw)
@@ -151,7 +156,7 @@ func newStewardRun(t *testing.T) *stewardRun {
 	for i, c := range sp.Configurations() {
 		id := ledger.SpaceRoleKey("example-npu", "vllm", c)
 		rk, _ := ledger.ID(id)
-		id["record"] = i
+		id["record"], id["concurrency"] = i, c.Concurrency
 		uid, _ := ledger.ID(id)
 		units = append(units, ledger.Unit{UnitID: uid, RoleKey: rk, Identity: id, Measurements: []ledger.Measurement{{Record: fmt.Sprint(i),
 			Measured: fmt.Sprintf("%064x", i+1), Duplicates: []string{}, Merged: []ledger.MergedRecord{}, Recorded: map[string]any{}}}})
@@ -311,13 +316,14 @@ func TestStewardshipEndToEnd(t *testing.T) {
 	if candA.Type != stewardship.GridCandidate || candA.Candidate != "example-npu-vllm-step-1" || len(candB.Configurations) != 10 {
 		t.Fatalf("candidate grids: %+v %+v", candA, candB)
 	}
-	seen := map[stewardship.Configuration]bool{}
+	seen := map[string]bool{}
 	for _, g := range []*stewardship.Grid{rel, candA, candB} {
 		for _, c := range g.Configurations {
-			if seen[c] {
-				t.Fatalf("configuration %s is drawn on two grids; a key judges once", c)
+			rk, _ := ledger.ID(ledger.SpaceRoleKey("example-npu", "vllm", c))
+			if seen[rk] {
+				t.Fatalf("the deployment of %s is drawn twice; a key judges once", c)
 			}
-			seen[c] = true
+			seen[rk] = true
 		}
 	}
 
