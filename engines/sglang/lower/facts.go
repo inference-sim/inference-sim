@@ -163,9 +163,12 @@ func ptr[T any](v T) *T { return &v }
 var archTable = map[string]archFacts{
 	// The dense decoder-only architectures: SGLang's resolution has no model override for them
 	// (arg_groups/model_overrides/ names none), so the oracle's cases on them are the check.
+	// Qwen3's fp8 checkpoint (Qwen/Qwen3-14B-FP8) is block-quantized: its config.json states
+	// quantization_config {quant_method: fp8, weight_block_size: [128, 128]}, the two facts
+	// run_serverargs.py model_facts reads from it.
 	"LlamaForCausalLM":      {modelType: "llama"},
 	"Qwen2ForCausalLM":      {modelType: "qwen2"},
-	"Qwen3ForCausalLM":      {modelType: "qwen3"},
+	"Qwen3ForCausalLM":      {modelType: "qwen3", fp8Block: []int{128, 128}},
 	"MistralForCausalLM":    {modelType: "mistral"},
 	"GraniteForCausalLM":    {modelType: "granite"},
 	"DeepseekV3ForCausalLM": {modelType: "deepseek_v3", asymmetricKV: true, fp8Block: []int{128, 128}},

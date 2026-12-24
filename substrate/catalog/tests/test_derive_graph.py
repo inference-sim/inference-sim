@@ -1728,6 +1728,12 @@ EXPECTED_IDENTICAL = {
         "scorers and their projections per forward pass — so grouping it here would "
         "assert away the very distinction the indexer-frequency derivation exists to "
         "capture",
+    frozenset({"qwen3-14b", "qwen3-14b-fp8"}):
+        "one checkpoint geometry under two weight widths: Qwen/Qwen3-14B-FP8 is the block-FP8 "
+        "quantization of Qwen/Qwen3-14B, whose config.json is the sibling's plus "
+        "quantization_config (fp8, e4m3, 128 x 128 blocks). The signature reads neither the "
+        "single global weight width nor the global weight_scale, so the two collide as "
+        "glm-5.3-mxfp4 and glm-5.3 do, while the kernel prices fp8 at its width",
     frozenset({"glm-5", "glm-5.1-fp8"}):
         "one checkpoint geometry: GLM-5.1-FP8 is a post-trained GLM-5-FP8 whose config.json "
         "differs from GLM-5-FP8's only in transformers_version",
@@ -7066,7 +7072,7 @@ def test_the_graphs_that_state_a_scale_are_the_block_scaled_ones():
     assert {n for n, sc in scaled.items() if sc == block} == {
         "deepseek-r1-0528", "deepseek-v3", "glm-5", "glm-5.1-fp8", "glm-5.2-fp8", "glm-5.3", "glm-5.3-flash",
         "longcat-flash-lite-fp8", "mimo-v2-flash", "mimo-v2.5", "minimax-m2.5", "minimax-m2.7",
-        "mistral-large-3-675b-instruct-2512", "mistral-large-4-1t-a52b", "qwen3.5-397b-a17b-fp8", "qwen3.8-flash-next-fp8"}
+        "mistral-large-3-675b-instruct-2512", "mistral-large-4-1t-a52b", "qwen3-14b-fp8", "qwen3.5-397b-a17b-fp8", "qwen3.8-flash-next-fp8"}
     assert {n for n, sc in scaled.items() if sc != block} == {
         "minimax-m3-mxfp8", "minimax-m3-nvfp4", "minimax-m3.1-flash", "minimax-m3.1-flash-dspark",
         "deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"}
