@@ -410,12 +410,14 @@ those units. No stewardship record, space or stewarded source is committed yet.
 A steward checks its record and spaces offline, with no secret, exactly as CI does:
 
 ```bash
-go run ./ledger/cmd/ledger validate [-require REQUIRED.yaml] [-members MEMBERS.yaml] catalog [FILE...]
+go run ./ledger/cmd/ledger validate [-require REQUIRED.yaml] [-members MEMBERS.yaml] [-base BASE/catalog] catalog [FILE...]
 ```
 
 It prints the lines `validate-catalog` prints for those files. `-require` states the models and
 layouts each space must cover (the conformance scenarios and the chip's dashboard points), and
 `-members` who acts for each steward's team; both are inputs because neither is committed data.
+`-base` names the catalog at the merge base: only a space it does not hold has its approver
+judged, so a merged space is not refused when its approver later joins the steward's team.
 `ledger check-base` refuses a change to, or the removal of, a merged space version.
 
 ## Other sources

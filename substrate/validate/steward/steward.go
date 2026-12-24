@@ -41,6 +41,10 @@ type Inputs struct {
 	// Membership resolves who acts for each steward's team. Team membership is not committed
 	// data, so the caller states it.
 	Membership *Membership
+	// Base is the catalog root at the pull request's merge base. When set, only the spaces it
+	// does not hold have their approver judged: a merged space cannot change (D12), so it is
+	// not judged again against members who joined the team after it merged.
+	Base string
 }
 
 // File is one stewardship file's outcome.
@@ -150,9 +154,9 @@ func Check(root string, in Inputs) ([]File, error) {
 				}
 			}
 		}
-		if rec != nil && in.Membership != nil {
+		if rec != nil && in.Membership != nil && !merged(in.Base, rel) {
 			if acts, why := in.Membership.ActsFor(rec.Team, s.Approval.By, s.Approval.Date, rec.RefreshWindowReleases); acts {
-				f.Problems.Field("approval.by", "%s acts for the steward (%s); a maintainer who does not act for the steward approves the space (LIF-8)", s.Approval.By, why)
+				f.Problems.Field("approval.by", "%s acts for the steward (%s), so cannot approve its space (LIF-8)", s.Approval.By, why)
 			}
 		}
 		key := s.Chip + "/" + s.Engine
@@ -191,6 +195,15 @@ func parse[T any](root, rel string, decode func(string, []byte) (T, error)) (T, 
 		return zero, err
 	}
 	return decode(rel, b)
+}
+
+// merged reports whether the catalog at base holds rel; with no base, nothing is merged.
+func merged(base, rel string) bool {
+	if base == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(base, filepath.FromSlash(rel)))
+	return err == nil
 }
 
 // firstGap returns the first of 1, 2, ... missing from the versions, or 0 when none is

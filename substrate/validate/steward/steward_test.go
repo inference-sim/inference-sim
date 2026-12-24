@@ -120,6 +120,31 @@ func TestInputsAreWhatCoverageAndTheApproverAreCheckedAgainst(t *testing.T) {
 	}
 }
 
+// LIF-8 is judged when a space merges: against a merge base that holds the space, a later
+// member of the team does not refuse it; a space new against the base is still judged.
+func TestTheApproverIsJudgedOnlyForSpacesNewAgainstTheBase(t *testing.T) {
+	root, in := fixture(t, "steward-approved")
+	in.Base = root
+	files, err := Check(root, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(files); got != "" {
+		t.Errorf("a merged space was judged again: %s", got)
+	}
+	in.Base, _ = fixture(t, "ok")
+	if err := os.Remove(filepath.Join(in.Base, SpacesDir, "example-npu-vllm-v1.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	files, err = Check(root, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(files); !strings.Contains(got, "approval.by: example-former-member acts for the steward") {
+		t.Errorf("a space new against the base was not judged: %q", got)
+	}
+}
+
 // LIF-8: a person acts for a steward while on its team and for one refresh window after
 // leaving it; a window of W releases closes at the (W+1)-th MINOR or MAJOR cut (LIF-9).
 func TestActsFor(t *testing.T) {

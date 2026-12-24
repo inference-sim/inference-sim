@@ -31,7 +31,7 @@
 //	    D4's check against the ledger at the pull request's merge base, including that each
 //	    added alias table equals the generated one, and D12's: no measurement space version
 //	    at the merge base is changed or removed.
-//	ledger validate [-require FILE] [-members FILE] CATALOG [FILE...]
+//	ledger validate [-require FILE] [-members FILE] [-base DIR] CATALOG [FILE...]
 //	    Check the stewardship records and measurement spaces of CATALOG, or only FILEs, as
 //	    validate-catalog does in CI, printing the same lines (LIF-8, D12). Offline; no secret.
 //	ledger generate-aliases -source S -reason TEXT -out FILE BASE DIR
