@@ -6524,6 +6524,7 @@
   "mistral-large-3-675b-instruct-2512-nvfp4",
   "mistral-large-4-1t-a52b",
   "mistral-large-4-1t-a52b-nvfp4",
+  "qwen3-14b-fp8",
   "sarvam-105b"
  ],
  "started": [
@@ -6730,5 +6731,8 @@
   "cause_is_blis_gap": 468,
   "coverage_gap": 4270,
   "no_recorded_verdict": 622
+ },
+ "unenrolled_causes": {
+  "qwen3-14b-fp8": "Qwen3ForCausalLM (graph.yaml global.architecture) is new to the catalog in this change, and its agreement cases were not recorded with it: enrolment runs gen_cases.py over the catalog, which adds the model's own cases and the shared rows it takes over, and record.py --reuse records those at vllm 3b3ffc977c2acdaebfd3b02ac61ad88584266408 (scripts/onboard-regen.sh --linux), reusing every other verdict"
  }
 }

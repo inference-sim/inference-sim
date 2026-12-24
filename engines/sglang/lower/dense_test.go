@@ -4,6 +4,7 @@ package lower
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -90,5 +91,37 @@ func TestFP8DenseGraphIsRefused(t *testing.T) {
 	var nl *NotLowered
 	if !errors.As(err, &nl) {
 		t.Errorf("an fp8 dense graph: got %v, want NotLowered", err)
+	}
+}
+
+// Qwen3's fp8 checkpoint (qwen3-14b-fp8) states quant_method fp8 with 128 x 128 weight blocks in its
+// config.json, so its graph lowers with those two facts, the ones SGLang's ModelConfig reads from
+// quantization_config (oracle/run_serverargs.py model_facts), on every chip and tensor-parallel
+// width. A graph of the same architecture with a scale of another block is still refused.
+func TestQwen3FP8DenseGraphLowersWithItsBlockScale(t *testing.T) {
+	f, err := ModelFactsOf(catalogGraph(t, "qwen3-14b-fp8"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.QuantMethod == nil || *f.QuantMethod != "fp8" || fmt.Sprint(f.QuantWeightBlockSize) != "[128 128]" {
+		t.Errorf("qwen3-14b-fp8 facts %+v, want fp8 with 128 x 128 blocks", f)
+	}
+	for _, c := range []struct{ name, cc string }{
+		{"h100", "9.0"}, {"h200", "9.0"}, {"b200", "10.0"}, {"b300", "10.3"}, {"gb200-nvl72", "10.0"}, {"gb300", "10.3"},
+	} {
+		for _, tp := range []int{1, 2, 4, 8} {
+			in := PoolInput{Deployment: pool(t, tp, "{}\n"), Model: catalogGraph(t, "qwen3-14b-fp8"), Chip: bareChip(c.name, c.cc)}
+			if _, err := Pool(in); err != nil {
+				t.Errorf("qwen3-14b-fp8 on %s at tp %d: %v", c.name, tp, err)
+			}
+		}
+	}
+	g := catalogGraph(t, "qwen3-14b-fp8")
+	s := *g.Global.WeightScale
+	s.Elements = 32
+	g.Global.WeightScale = &s
+	var nl *NotLowered
+	if _, err := ModelFactsOf(g); !errors.As(err, &nl) {
+		t.Errorf("a qwen3 fp8 graph with a 32-element scale: got %v, want NotLowered", err)
 	}
 }

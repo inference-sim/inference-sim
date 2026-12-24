@@ -1,0 +1,11 @@
+name: qwen3-14b-fp8
+# Qwen3-14B-FP8: the official FP8 checkpoint of qwen3-14b (same config.json apart from its
+# quantization_config: fp8 e4m3, 128x128 weight blocks, dynamic activation scales).
+source:
+  provider: huggingface
+  repo: Qwen/Qwen3-14B-FP8
+  revision: 9a283b4a5efbc09ce247e0ae5b02b744739e525a
+  retrieved: 2026-12-23
+licence:
+  id: Apache-2.0
+  evidence: https://huggingface.co/Qwen/Qwen3-14B-FP8/raw/9a283b4a5efbc09ce247e0ae5b02b744739e525a/README.md

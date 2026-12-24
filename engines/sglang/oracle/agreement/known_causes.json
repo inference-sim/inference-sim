@@ -1091,7 +1091,8 @@
   "ergo-dspark",
   "kimi-k3-dspark",
   "kimi-k3.1-dspark",
-  "muse-spark-open-dspark"
+  "muse-spark-open-dspark",
+  "qwen3-14b-fp8"
  ],
  "started": [
   "layouts-0015",
@@ -1218,6 +1219,7 @@
   "no_recorded_verdict": 726
  },
  "unenrolled_causes": {
-  "ergo-dspark": "a separate drafter served only beside its targets (model.yaml targets: ergo, ergo-mxfp8, ergo-bf16), none of which SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d loads: transformers 5.19.0 refuses model_type ergo (transformers/models/auto/configuration_auto.py:429-432; no SGLang config class, python/sglang/srt/hf_transformers/common.py:122)"
+  "ergo-dspark": "a separate drafter served only beside its targets (model.yaml targets: ergo, ergo-mxfp8, ergo-bf16), none of which SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d loads: transformers 5.19.0 refuses model_type ergo (transformers/models/auto/configuration_auto.py:429-432; no SGLang config class, python/sglang/srt/hf_transformers/common.py:122)",
+  "qwen3-14b-fp8": "Qwen3ForCausalLM (graph.yaml global.architecture) is new to the catalog in this change, and its agreement cases were not recorded with it: enrolment runs gen_cases.py over the catalog, which adds the model's own cases and the shared rows it takes over, and record.py --reuse records those at sglang c4af57ff93f301846fa1da4c31f8523c08c7510d (scripts/onboard-regen.sh --linux), reusing every other verdict"
  }
 }
