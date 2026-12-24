@@ -34,13 +34,14 @@ func gridRole(t stewardship.GridType) Role {
 }
 
 // substream is the named substream of the partition secret a grid is drawn from (X6, DEV-6):
-// HMAC-SHA-256 keyed by the secret over the canonical JSON of the draw's every input, so two
-// draws share no randomness, a grid is reproducible from the secret and its inputs, and a
-// grid file whose inputs were edited does not verify.
+// HMAC-SHA-256 keyed by the secret over the canonical JSON of what the grid is (its type,
+// space version and index) and what it judges, so two grids share no randomness and a grid is
+// reproducible from the secret and the release commit or candidate hash (D12). The draw time
+// is not in it: a job dispatched again for the same grid draws the same configurations.
 func (s Seed) substream(d GridDraw) (Seed, error) {
 	name, err := Canonical(map[string]any{"purpose": "stewardship-grid", "type": string(d.Type), "chip": d.Space.Chip,
 		"engine": d.Space.Engine, "space_version": d.Space.Version, "index": d.Index, "judges": d.Judges,
-		"candidate": d.Candidate, "drawn_at": d.DrawnAt.UTC().Format(time.RFC3339), "points": d.Points})
+		"candidate": d.Candidate})
 	if err != nil {
 		return Seed{}, err
 	}

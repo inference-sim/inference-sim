@@ -148,8 +148,6 @@ func TestGridIsAFunctionOfTheSecretAndItsInputs(t *testing.T) {
 		for name, edit := range map[string]func(*GridDraw){
 			"index":  func(d *GridDraw) { d.Index = 2 },
 			"judges": func(d *GridDraw) { d.Judges = strings.Repeat("ef", len(d.Judges)/2) },
-			"time":   func(d *GridDraw) { d.DrawnAt = d.DrawnAt.Add(time.Second) },
-			"points": func(d *GridDraw) { d.Points = 11 },
 			"space":  func(d *GridDraw) { v2 := *d.Space; v2.Version = 2; d.Space = &v2 },
 		} {
 			e := d
@@ -158,6 +156,12 @@ func TestGridIsAFunctionOfTheSecretAndItsInputs(t *testing.T) {
 			if deploymentsOf(other) == deploymentsOf(g) {
 				t.Errorf("%s grid: a different %s drew the same deployments", typ, name)
 			}
+		}
+		// A job dispatched again for the same grid, later, draws the same configurations.
+		later := d
+		later.DrawnAt = d.DrawnAt.Add(36 * time.Hour)
+		if again, _ := a.DrawGrid(later, nil); fmt.Sprint(again.Configurations) != fmt.Sprint(g.Configurations) {
+			t.Errorf("%s grid: a draw at another time drew other configurations", typ)
 		}
 		// The order among eligible keys is secret too, or the grid would show which keys
 		// before its last were not eligible.
@@ -189,10 +193,7 @@ func TestVerifyGridRefusesAGridTheSecretDidNotDraw(t *testing.T) {
 		"none":      func(*stewardship.Grid) {},
 		"truncated": func(g *stewardship.Grid) { g.Configurations = g.Configurations[:9] },
 		"swapped":   func(g *stewardship.Grid) { g.Configurations[0].Layout.TP = 3 - g.Configurations[0].Layout.TP },
-		"later": func(g *stewardship.Grid) {
-			g.DrawnAt, g.DeadlineNotBefore = "2027-01-05T00:00:00Z", "2027-03-06T00:00:00Z"
-		},
-		"judges": func(g *stewardship.Grid) { g.Judges = strings.Repeat("cd", 20) },
+		"judges":    func(g *stewardship.Grid) { g.Judges = strings.Repeat("cd", 20) },
 	} {
 		e := *g
 		e.Configurations = append([]stewardship.Configuration(nil), g.Configurations...)

@@ -95,7 +95,9 @@ jobs:
         env:
           LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
         run: go run ./ledger/cmd/ledger release -times "$RUNNER_TEMP/times.json" -out "$RUNNER_TEMP/published" catalog/ledger
+      # D12 draws a release grid at each release cut, so the nightly dry run draws none.
       - name: Draw the release grids (D12)
+        if: github.event_name == 'workflow_dispatch'
         env:
           LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
         run: |
@@ -227,12 +229,18 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/go-toolchain
+      - name: The release cuts and submission times GitHub records (D12)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
       - name: Regenerate the InferenceX units from the pinned dump (D4)
         run: |
           set -euo pipefail
@@ -273,7 +281,7 @@ jobs:
           # The join's own message names a file or an artifact when a record does not decode,
           # and which record failed is not for the log of a job that holds the seed. Only the
           # outcomes it counts are shown.
-          if ! go run ./ledger/cmd/ledger join -assign catalog/ledger "${files[@]}" 2>"$RUNNER_TEMP/join.err"; then
+          if ! go run ./ledger/cmd/ledger join -assign catalog/ledger -times "$RUNNER_TEMP/times.json" "${files[@]}" 2>"$RUNNER_TEMP/join.err"; then
             sed -n -E '/units read under two roles|records hold no read/p' "$RUNNER_TEMP/join.err" >&2
             echo "the join failed; the detail of a record it could not read is withheld" >&2
             exit 1

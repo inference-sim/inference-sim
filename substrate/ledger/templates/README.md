@@ -84,8 +84,9 @@ new file.
 
 ### When an attempt is submitted
 
-An attempt's submission time is the `merged_at` time GitHub records for the pull request whose
-merge first added its file to `main`. Nothing the submitter writes is read: not a commit date,
+An attempt's submission time is the `merged_at` time GitHub records for the newest pull request
+whose merge changed its file on `main`, so an attempt appended to a merged file takes the later
+time. Nothing the submitter writes is read: not a commit date,
 not when the pull request was opened. A pull request opened before the deadline and merged after
 it is late. The jobs build the times from the GitHub API (`ledger/stewardship-times.sh`), never
 from a file a pull request changes.

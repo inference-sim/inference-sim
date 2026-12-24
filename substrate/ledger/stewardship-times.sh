@@ -2,8 +2,9 @@
 # Prints the StewardshipTimes input (design D12) from what GitHub records, never from anything
 # a submitter writes: each release cut is a published, non-prerelease vX.Y.Z release of this
 # repository at its published_at time, and a submission's time is the merged_at time of the
-# pull request whose merge first added the file to main. A pull request opened early and merged
-# after the deadline is late; a commit date, which the submitter sets, is never read.
+# newest pull request whose merge changed the file on main, so an attempt appended to a merged
+# file takes the later time. A pull request opened early and merged after the deadline is
+# late; a commit date, which the submitter sets, is never read.
 #
 # Run by the seed-holding jobs at main, with full history (fetch-depth 0), from the substrate
 # directory; GH_TOKEN reads the API.
@@ -15,11 +16,11 @@ cuts=$(gh api --paginate "repos/$repo/releases?per_page=100" \
 subs='[]'
 while IFS= read -r f; do
   [ -n "$f" ] || continue
-  sha=$(git log --diff-filter=A --format=%H -- "$f" | tail -n 1)
+  sha=$(git log -1 --format=%H -- "$f")
   merged=$(gh api "repos/$repo/commits/$sha/pulls" \
-    --jq '[.[] | select(.base.ref == "main" and .merged_at != null) | .merged_at] | sort | .[0] // empty')
+    --jq '[.[] | select(.base.ref == "main" and .merged_at != null) | .merged_at] | sort | .[-1] // empty')
   if [ -z "$merged" ]; then
-    echo "$f: no merged pull request to main added it, so it has no submission time" >&2
+    echo "$f: no merged pull request to main made its last change, so it has no submission time" >&2
     exit 1
   fi
   subs=$(jq --arg f "${f#catalog/}" --arg at "$merged" '. + [{file: $f, at: $at}]' <<< "$subs")
