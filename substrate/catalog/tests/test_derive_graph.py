@@ -8119,9 +8119,10 @@ def test_m3_nvfp4_graph_charges_the_weights_the_checkpoint_stores():
 
 def test_m3_nvfp4_graph_differs_from_the_mxfp8_one_in_the_expert_widths_only():
     a, b = graph_of(MODELS / "minimax-m3-mxfp8"), graph_of(M3_NVFP4)
-    # The checkpoints declare different methods (global.quant_method, a fact of each); every other
-    # global is the same.
-    drop = lambda g: {k: v for k, v in g.items() if k != "quant_method"}
+    # The checkpoints declare different methods and blocks (global.quant_method and quant_block,
+    # facts of each: the MXFP8 one states its [1, 32] block, the NVFP4 one none); every other global
+    # is the same.
+    drop = lambda g: {k: v for k, v in g.items() if k not in ("quant_method", "quant_block")}
     assert drop(a["global"]) == drop(b["global"]) and a["head"] == b["head"] and a["stack"] == b["stack"]
     assert a["embedding"] == b["embedding"] and a["speculator"] == b["speculator"]
     ka, kb = {k["id"]: k for k in a["layer_kinds"]}, {k["id"]: k for k in b["layer_kinds"]}

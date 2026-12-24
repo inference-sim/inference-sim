@@ -11837,6 +11837,26 @@ def declared_quant_method(cfg: dict[str, Any], raw: dict[str, Any]) -> str:
     return method.strip().lower() if isinstance(method, str) else ""
 
 
+def declared_quant_block(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> list[int] | None:
+    """The checkpoint's own quantization_config.weight_block_size, or None.
+
+    A fact of the checkpoint, as quant_method is: the [rows, columns] of weight elements one stored
+    scale covers. SGLang's ModelConfig reads it from quantization_config as its
+    quant_weight_block_size, and its block-FP8 layout is keyed on it, so an engine reads it from the
+    graph rather than from a per-architecture table. It is the
+    checkpoint's block, not the resident scale layout (weight_scale), which an engine may expand at
+    load."""
+    quant = raw.get("quantization_config") or cfg.get("quantization_config") or {}
+    block = quant.get("weight_block_size") if isinstance(quant, dict) else None
+    if block is None:
+        return None
+    if (not isinstance(block, list) or len(block) != 2
+            or not all(isinstance(b, int) and not isinstance(b, bool) and b > 0 for b in block)):
+        raise DeriveError(f"{model}: quantization_config.weight_block_size {block!r} is not two "
+                          f"positive sizes")
+    return list(block)
+
+
 # The configuration keys an engine reads a context length from: SGLang's CONTEXT_LENGTH_KEYS
 # (srt/hf_transformers/common.py:679-691@c4af57ff) and vLLM's possible_keys
 # (transformers_utils/model_arch_config_convertor.py:401-431@3b3ffc97). The catalog records whichever
@@ -12265,6 +12285,9 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
     declared = declared_quant_method(cfg, raw)
     if declared:
         graph["global"]["quant_method"] = declared
+    block = declared_quant_block(cfg, raw, model)
+    if block:
+        graph["global"]["quant_block"] = block
 
     # A config that nests its text shapes beside another tower describes more than
     # this graph prices, and the graph says so rather than leaving a reader to find out
