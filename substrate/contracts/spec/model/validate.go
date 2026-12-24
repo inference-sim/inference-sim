@@ -87,6 +87,9 @@ func (g *Graph) validateGlobal(p *validate.Problems) {
 		p.Field("global.weight_dtype", "%q is not a recognized dtype", g.Global.WeightDType)
 	}
 	validateWeightScale(p, "global.weight_scale", g.Global.WeightScale)
+	if b := g.Global.QuantBlock; b != nil && (len(b) != 2 || b[0] < 1 || b[1] < 1) {
+		p.Field("global.quant_block", "must be two positive sizes, [rows, columns]; got %v", b)
+	}
 	if g.Global.ContextWindow < 0 {
 		p.Field("global.context_window", "must not be negative")
 	}
