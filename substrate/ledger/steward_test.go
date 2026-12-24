@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/stewardship"
+	"github.com/inference-sim/inference-sim/substrate/validate/steward"
 )
 
 // allRoles draws every role: a stewarded source may hold held and anchor cut-points (D9, D12).
@@ -291,16 +292,22 @@ func TestStewardedSourceNeedsARecord(t *testing.T) {
 	write("hardware/example-npu.yaml", "{}\n")
 	srcs := goodSources()
 	srcs.Sources[0].Stewarded = &Stewarded{Chip: "example-npu"}
-	dir := filepath.Join(root, "ledger")
-	if err := checkStewards(dir, srcs); err == nil || !strings.Contains(err.Error(), "no record under stewardship/records covers") {
+	check := func(srcs *Sources) error {
+		st, err := steward.Load(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return checkStewards(st, srcs)
+	}
+	if err := check(srcs); err == nil || !strings.Contains(err.Error(), "no record under stewardship/records covers") {
 		t.Errorf("a stewarded source with no record was not refused: %v", err)
 	}
 	write("stewardship/records/example.yaml", "kind: StewardshipRecord\norganization: Example Accelerators\n"+
 		"team: example-accelerators/stewards\ncontact: stewards@example.com\nchips: [example-npu]\nrefresh_window_releases: 1\n")
-	if err := checkStewards(dir, srcs); err != nil {
+	if err := check(srcs); err != nil {
 		t.Errorf("a stewarded source whose chip has a record was refused: %v", err)
 	}
-	if err := checkStewards(dir, goodSources()); err != nil {
+	if err := check(goodSources()); err != nil {
 		t.Errorf("a ledger with no stewarded source read the records: %v", err)
 	}
 }

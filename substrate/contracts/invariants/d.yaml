@@ -283,26 +283,34 @@
       the space version then in force, that its configuration is one the draw produced, and that no draw
       picks a key that already has a prospective unit
     runs: pull_request
-    status: new
+    status: ci
+    test: 'ledger: TestVerifyGridRefusesAGridTheSecretDidNotDraw'
+    known_bad: 'ledger: TestVerifyGridRefusesAGridTheSecretDidNotDraw'
   - repo: blis-substrate
     check: >-
       A test that a draw is reproducible from the partition secret and the release commit or candidate
       hash, and unknown without the secret
     runs: pull_request
-    status: new
+    status: ci
+    test: 'ledger: TestGridIsAFunctionOfTheSecretAndItsInputs'
+    known_bad: 'ledger: TestGridIsAFunctionOfTheSecretAndItsInputs'
   - repo: blis-substrate
     check: >-
       An ingest check that every attempt carries its number, its image digest and a fingerprint equal to
       the space's, that the numbers have no gap and stay within the bound, and that an invalid attempt
       takes no role
     runs: pull_request
-    status: new
+    status: ci
+    test: 'steward: TestStatusClassifiesEveryAttempt; ledger: TestProspectiveUnitsKeepTheirRoleOnlyOnAGrid'
+    known_bad: 'validate/steward: TestStatusClassifiesEveryAttempt'
   - repo: blis-substrate
     check: >-
       A test that a candidate grid with one missing point fails the gate and counts against the budget,
       and that the gate job refuses a third candidate grid for a chip and engine between two release cuts
     runs: pull_request
-    status: new
+    status: ci
+    test: 'ledger/cmd/ledger: TestStewardshipEndToEnd'
+    known_bad: 'ledger: TestCandidateGridBudget'
   - repo: blis-substrate
     check: >-
       A test that a release grid with a missing point shows a regression and supports no level above

@@ -25,10 +25,13 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/stewardship"
 )
 
-// The catalog directories of the records and the spaces, relative to the catalog root.
+// The catalog directories of the stewardship files, relative to the catalog root. A submission
+// of attempts is AttemptsDir/<grid id>/<name>.yaml.
 const (
-	RecordsDir = "stewardship/records"
-	SpacesDir  = "stewardship/spaces"
+	RecordsDir  = "stewardship/records"
+	SpacesDir   = "stewardship/spaces"
+	GridsDir    = "stewardship/grids"
+	AttemptsDir = "stewardship/attempts"
 )
 
 // Inputs are what Check reads besides the catalog. Each is optional: when absent, its check
@@ -73,28 +76,33 @@ func (f File) Lines() []string {
 // OK reports whether the file passes.
 func (f File) OK() bool { return f.Err == nil && f.Problems.OK() }
 
-// Check checks every record and space under root, in path order. The error is for a directory
+// Check checks every stewardship file under root, in path order. The error is for a directory
 // that could not be read.
 func Check(root string, in Inputs) ([]File, error) {
+	files, _, err := check(root, in)
+	return files, err
+}
+
+func check(root string, in Inputs) ([]File, *Stewards, error) {
 	chips, err := stems(filepath.Join(root, "hardware"), false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	models, err := stems(filepath.Join(root, "models"), true)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	workloads, err := stems(filepath.Join(root, "workloads"), false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	recordPaths, err := yamlFiles(root, RecordsDir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	spacePaths, err := yamlFiles(root, SpacesDir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var out []File
 	owner := map[string]string{}
@@ -182,8 +190,25 @@ func Check(root string, in Inputs) ([]File, error) {
 		}
 	}
 	out = append(out, loaded...)
+	st := &Stewards{byChip: records, spaces: map[string][]*stewardship.Space{}, grids: map[string]*stewardship.Grid{}}
+	for _, sp := range spaces {
+		key := sp.Chip + "/" + sp.Engine
+		st.spaces[key] = append(st.spaces[key], sp)
+	}
+	for _, vs := range st.spaces {
+		sort.Slice(vs, func(i, j int) bool { return vs[i].Version < vs[j].Version })
+	}
+	gf, err := checkGrids(root, st)
+	if err != nil {
+		return nil, nil, err
+	}
+	af, err := checkAttempts(root, st)
+	if err != nil {
+		return nil, nil, err
+	}
+	out = append(append(out, gf...), af...)
 	sort.Slice(out, func(i, j int) bool { return out[i].Rel < out[j].Rel })
-	return out, nil
+	return out, st, nil
 }
 
 // parse reads root/rel and decodes it, naming it by rel, so the refusal reads the same from
@@ -221,17 +246,28 @@ func firstGap(vs []int) int {
 	return 0
 }
 
-// Stewards answers, for a chip, which record covers it. The nightly check that each record's
-// team still exists, which opens a refresh item when it does not (LIF-9), needs the network and
-// so reads the records through Load in the nightly job, not here.
+// Stewards is a catalog's stewardship files: which record covers each chip, the versions of each
+// chip and engine's space, the drawn grids and the submitted attempts. The nightly check that
+// each record's team still exists, which opens a refresh item when it does not (LIF-9), needs
+// the network and so reads the records through Load in the nightly job, not here.
 type Stewards struct {
 	byChip map[string]*stewardship.Record
+	// spaces holds each chip and engine's versions, by "<chip>/<engine>", in version order.
+	spaces map[string][]*stewardship.Space
+	grids  map[string]*stewardship.Grid
+	// Submissions are the submissions of attempts, in path order.
+	Submissions []Submission
 }
 
-// Load reads the records under root, refusing any stewardship file that fails Check without
-// inputs.
+// Submission is one file of attempts and its path relative to the catalog root.
+type Submission struct {
+	Rel      string
+	Attempts *stewardship.Attempts
+}
+
+// Load reads the stewardship files under root, refusing any that fails Check without inputs.
 func Load(root string) (*Stewards, error) {
-	files, err := Check(root, Inputs{})
+	files, st, err := check(root, Inputs{})
 	if err != nil {
 		return nil, err
 	}
@@ -244,20 +280,7 @@ func Load(root string) (*Stewards, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	s := &Stewards{byChip: map[string]*stewardship.Record{}}
-	for _, f := range files {
-		if !strings.HasPrefix(f.Rel, RecordsDir+"/") {
-			continue
-		}
-		r, err := parse(root, f.Rel, contracts.ParseStewardshipRecord)
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range r.Chips {
-			s.byChip[c] = r
-		}
-	}
-	return s, nil
+	return st, nil
 }
 
 // Steward returns the record that covers chip, if any. Its steward is active unless the
@@ -472,12 +495,29 @@ func yamlFiles(root, rel string) ([]string, error) {
 }
 
 // CheckSpacesAgainstBase is D12's check against the catalog at the pull request's merge base:
-// a space version, once merged, is never changed or removed. A change is a new version, which
-// applies only to grids drawn after it merges.
+// a space version, a drawn grid or a submission of attempts, once merged, is never changed or
+// removed. A change to a space is a new version, which applies only to grids drawn after it
+// merges; a grid and its attempts are a record of what happened.
 func CheckSpacesAgainstBase(baseRoot, root string) error {
 	base, err := yamlFiles(baseRoot, SpacesDir)
 	if err != nil {
 		return err
+	}
+	grids, err := yamlFiles(baseRoot, GridsDir)
+	if err != nil {
+		return err
+	}
+	base = append(base, grids...)
+	dirs, err := os.ReadDir(filepath.Join(baseRoot, filepath.FromSlash(AttemptsDir)))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	for _, d := range dirs {
+		rels, err := yamlFiles(baseRoot, AttemptsDir+"/"+d.Name())
+		if err != nil {
+			return err
+		}
+		base = append(base, rels...)
 	}
 	var errs []error
 	for _, rel := range base {
@@ -488,11 +528,11 @@ func CheckSpacesAgainstBase(baseRoot, root string) error {
 		c, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			errs = append(errs, fmt.Errorf("%s: removed; a merged space version stays (D12)", rel))
+			errs = append(errs, fmt.Errorf("%s: removed; a merged stewardship file stays (D12)", rel))
 		case err != nil:
 			return err
 		case !bytes.Equal(b, c):
-			errs = append(errs, fmt.Errorf("%s: changed; a change to a space is a new version (D12)", rel))
+			errs = append(errs, fmt.Errorf("%s: changed; a merged stewardship file is never changed, and a change to a space is a new version (D12)", rel))
 		}
 	}
 	return errors.Join(errs...)

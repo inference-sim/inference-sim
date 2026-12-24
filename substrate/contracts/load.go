@@ -240,6 +240,35 @@ func ParseMeasurementSpace(path string, data []byte) (*stewardship.Space, error)
 	return &s, nil
 }
 
+// LoadStewardshipGrid reads a drawn grid (D12). It does not validate; call Validate.
+func LoadStewardshipGrid(path string) (*stewardship.Grid, error) {
+	return loadFile(path, ParseStewardshipGrid)
+}
+
+// ParseStewardshipGrid decodes a drawn grid from data.
+func ParseStewardshipGrid(path string, data []byte) (*stewardship.Grid, error) {
+	var g stewardship.Grid
+	if err := decodeStrictBytes(path, data, &g); err != nil {
+		return nil, err
+	}
+	return &g, nil
+}
+
+// LoadStewardshipAttempts reads a submission of attempts at a grid (D12). It does not
+// validate; call Validate.
+func LoadStewardshipAttempts(path string) (*stewardship.Attempts, error) {
+	return loadFile(path, ParseStewardshipAttempts)
+}
+
+// ParseStewardshipAttempts decodes a submission of attempts from data.
+func ParseStewardshipAttempts(path string, data []byte) (*stewardship.Attempts, error) {
+	var a stewardship.Attempts
+	if err := decodeStrictBytes(path, data, &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
 // LoadCoefficientSet reads a coefficient set from blis-registry.
 func LoadCoefficientSet(path string) (*coefficient.Set, error) {
 	return loadFile(path, ParseCoefficientSet)

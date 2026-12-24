@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"github.com/inference-sim/inference-sim/substrate/validate/steward"
 )
 
 // Assigner computes roles. It exists only where the seed does: in the release, select, error
@@ -20,6 +22,10 @@ type Assigner struct {
 	sides map[string]Side
 	// stewarded gives the chip of each stewarded source (D12).
 	stewarded map[string]string
+	// prospective holds the prospective units, which keep the role their key draws (UseGrids).
+	prospective      map[string]bool
+	partitionVersion int
+	seedSHA256       string
 }
 
 // RoleKeyFunc returns the role key of a unit's identity, for one source.
@@ -36,7 +42,8 @@ func NewAssigner(cfg *Config, legacy *LegacyMap, roleKeys map[string]RoleKeyFunc
 	if err != nil {
 		return nil, err
 	}
-	a := &Assigner{seed: seed, rules: cfg.Rules, roleKeys: roleKeys, legacy: legacy, sides: map[string]Side{}, stewarded: cfg.stewarded}
+	a := &Assigner{seed: seed, rules: cfg.Rules, roleKeys: roleKeys, legacy: legacy, sides: map[string]Side{}, stewarded: cfg.stewarded,
+		partitionVersion: cfg.PartitionVersion, seedSHA256: cfg.Seed.SHA256}
 	if legacy != nil {
 		for rk, side := range legacy.RoleKeySides {
 			a.sides[rk] = side
@@ -61,7 +68,8 @@ func (a *Assigner) LegacySide(source string, u *Unit) (Side, bool) {
 
 // Role returns a unit's role, or RoleNone for a unit its rule leaves out. A unit on a legacy side keeps that side, and the draw chooses
 // within it with the side's cut-point. Any other unit is drawn with the source's cut-points. A
-// stewarded source's unit whose key draws held or anchor takes no role (ReasonNotProspective).
+// stewarded source's unit whose key draws held or anchor keeps that role only if it is
+// prospective (UseGrids), and otherwise takes none (ReasonNotProspective).
 func (a *Assigner) Role(source string, u *Unit) (Role, error) {
 	r, _, err := a.assign(source, u)
 	return r, err
@@ -106,8 +114,7 @@ func (a *Assigner) assign(source string, u *Unit) (Role, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	// No grid is drawn yet (D12), so no stewarded unit is prospective.
-	if _, stewarded := a.stewarded[source]; stewarded && (r == RoleHeld || r == RoleAnchor) {
+	if _, stewarded := a.stewarded[source]; stewarded && (r == RoleHeld || r == RoleAnchor) && !a.prospective[u.UnitID] {
 		return RoleNone, ReasonNotProspective, nil
 	}
 	return r, "", nil
@@ -194,7 +201,7 @@ func CheckRelease(dir string) error {
 	if err != nil {
 		return err
 	}
-	units := map[string][]Unit{}
+	l := &Ledger{Sources: srcs, Units: map[string][]Unit{}}
 	for _, src := range srcs.Sources {
 		if src.Units == "" {
 			continue
@@ -203,9 +210,15 @@ func CheckRelease(dir string) error {
 		if err != nil {
 			return err
 		}
-		units[src.ID] = us
+		l.Units[src.ID] = us
 	}
-	lists, err := LoadPublished(dir, cfg, units)
+	if l.Stewards, err = steward.Load(filepath.Dir(dir)); err != nil {
+		return err
+	}
+	if err := l.addGridUnits(); err != nil {
+		return err
+	}
+	lists, err := LoadPublished(dir, cfg, l.Units)
 	if err != nil {
 		return err
 	}

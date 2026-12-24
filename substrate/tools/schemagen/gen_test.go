@@ -77,6 +77,8 @@ func TestExamplesConformToTheSchemas(t *testing.T) {
 		{"catalog", ex("catalog.json")},
 		{"stewardship-record", ex("stewardship-record.yaml")},
 		{"measurement-space", ex("measurement-space.yaml")},
+		{"stewardship-grid", ex("stewardship-grid.yaml")},
+		{"stewardship-attempts", ex("stewardship-attempts.yaml")},
 	}
 	for _, c := range cases {
 		t.Run(filepath.Base(c.path), func(t *testing.T) {

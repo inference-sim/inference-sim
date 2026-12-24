@@ -8,9 +8,10 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/validate/steward"
 )
 
-// cmdValidate is a steward's offline check of its stewardship record and measurement spaces
-// (LIF-8, D12): the check validate-catalog runs in CI, on the catalog of a checkout, with the
-// same lines. It needs no secret and no network. With FILEs, only those files' lines print.
+// cmdValidate is a steward's offline check of its stewardship record, measurement spaces and
+// submitted attempts (LIF-8, D12): the check validate-catalog runs in CI, on the catalog of a
+// checkout, with the same lines. It needs no secret and no network. With FILEs, only those
+// files' lines print.
 func cmdValidate(args []string, stdout io.Writer) error {
 	fs := flags("validate")
 	require := fs.String("require", "", "a RequiredConfigurations file: what each measurement space must cover")
@@ -53,7 +54,7 @@ func cmdValidate(args []string, stdout io.Writer) error {
 		}
 	}
 	if len(want) > 0 {
-		return fmt.Errorf("%s is not a file under %s or %s of %s", sortedKeys(want)[0], steward.RecordsDir, steward.SpacesDir, root)
+		return fmt.Errorf("%s is not a stewardship file of %s", sortedKeys(want)[0], root)
 	}
 	if refused > 0 {
 		return fmt.Errorf("%d of %d stewardship file(s) refused", refused, checked)

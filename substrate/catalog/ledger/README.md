@@ -419,7 +419,12 @@ layouts each space must cover (the conformance scenarios and the chip's dashboar
 `-members` who acts for each steward's team; both are inputs because neither is committed data.
 `-base` names the catalog at the merge base: only a space it does not hold has its approver
 judged, so a merged space is not refused when its approver later joins the steward's team.
-`ledger check-base` refuses a change to, or the removal of, a merged space version.
+`ledger check-base` refuses a change to, or the removal of, a merged space version, grid or
+submission of attempts.
+
+The drawn grids, the attempts a steward submits at them, and the pre-registration and gate of a
+steward's candidate values are in [the stewards' guide](../../ledger/templates/README.md), with
+the reference harness and fitting templates beside it.
 
 ## Other sources
 

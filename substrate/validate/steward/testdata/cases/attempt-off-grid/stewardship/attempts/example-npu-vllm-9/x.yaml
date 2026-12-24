@@ -1,0 +1,5 @@
+# Fictional attempts.
+kind: StewardshipAttempts
+grid: example-npu-vllm-1
+source: example-accelerators-npu
+attempts: []

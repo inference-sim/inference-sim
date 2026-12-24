@@ -9,8 +9,9 @@ import (
 	"testing"
 )
 
-// H8a, differential: on every shared fixture, `ledger validate` (the steward's offline check)
-// and validate-catalog (the CI check) accept and refuse alike, with the same lines.
+// H8a and H8b, differential: on every shared fixture, records, spaces, grids and submitted
+// attempts, `ledger validate` (the steward's offline check) and validate-catalog (the CI check)
+// accept and refuse alike, with the same lines.
 func TestValidateAgreesWithTheCICheck(t *testing.T) {
 	ci := filepath.Join(t.TempDir(), "validate-catalog")
 	if out, err := exec.Command("go", "build", "-o", ci, "../../../validate/cmd/validate-catalog").CombinedOutput(); err != nil {
@@ -44,7 +45,7 @@ func TestValidateAgreesWithTheCICheck(t *testing.T) {
 			if got, want := stewardLines(out.String()), stewardLines(ciErr.String()); got != want {
 				t.Errorf("the refusals differ\nCI:\n%s\nledger validate:\n%s", want, got)
 			}
-			if e.Name() != "ok" && stewardLines(ciErr.String()) == "" {
+			if e.Name() != "ok" && e.Name() != "attempts" && stewardLines(ciErr.String()) == "" {
 				t.Error("the fixture is refused by neither command")
 			}
 		})
@@ -103,7 +104,7 @@ func TestValidateNamedFiles(t *testing.T) {
 	}
 	errb.Reset()
 	if code := run([]string{"validate", root, filepath.Join(root, "hardware", "h100.yaml")}, &out, &errb); code != 1 ||
-		!strings.Contains(errb.String(), "hardware/h100.yaml is not a file under stewardship/records") {
+		!strings.Contains(errb.String(), "hardware/h100.yaml is not a stewardship file of") {
 		t.Errorf("a chip file: exit %d, %s", code, errb.String())
 	}
 	if code := run([]string{"validate"}, &out, &errb); code != 2 {

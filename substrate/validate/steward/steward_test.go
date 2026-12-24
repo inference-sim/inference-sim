@@ -10,7 +10,17 @@ import (
 // Cases are the fixtures under testdata/cases, each an overlay of a catalog, with what Check
 // must refuse in it. ledger's differential test reads the same fixtures.
 var cases = map[string][]string{
-	"ok":                nil,
+	"ok":       nil,
+	"attempts": nil,
+	"grid-off-space": {`stewardship/grids/example-npu-vllm-1.yaml: error: configurations[1]: tiny-llm tp1-pp1-dp1 chatbot c4 is not a configuration of space version 1`,
+		`stewardship/grids/example-npu-vllm-3.yaml: error: index: chip example-npu and engine vllm have no grid 2; grids count from 1 with no gap`,
+		`stewardship/grids/misnamed.yaml: error: candidate: example-c already has grid example-npu-vllm-3; a candidate is judged on one grid (D12)`,
+		`stewardship/grids/misnamed.yaml: error: index: the file is misnamed.yaml; grid 4 of chip example-npu and engine vllm is example-npu-vllm-4.yaml`},
+	"attempt-off-grid": {`stewardship/attempts/example-npu-vllm-1/first.yaml: error: attempts[0].configuration: tiny-llm tp1-pp1-dp1 chatbot c2 is not drawn on grid example-npu-vllm-1`,
+		`stewardship/attempts/example-npu-vllm-9/x.yaml: error: grid: "example-npu-vllm-1", but the file is in the directory of grid example-npu-vllm-9`,
+		`stewardship/attempts/example-npu-vllm-9/y.yaml: error: grid: no grid example-npu-vllm-9 under stewardship/grids`},
+	"attempt-malformed": {`stewardship/attempts/example-npu-vllm-1/first.yaml: error: attempts[0].image_digest: "latest" is not sha256:<64 hex>`,
+		`stewardship/attempts/example-npu-vllm-1/first.yaml: error: attempts[1].data: required: a measured attempt pins its data`},
 	"unknown-chip":      {`stewardship/records/example.yaml: error: chips[0]: "no-such-chip" is not a catalog chip`},
 	"two-records":       {`stewardship/records/b.yaml: error: chips[0]: "example-npu" is also in stewardship/records/a.yaml`},
 	"unstewarded-space": {`stewardship/spaces/h100-vllm-v1.yaml: error: chip: "h100" is in no stewardship record`},

@@ -3,7 +3,6 @@ package ledger
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/stewardship"
 	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
@@ -19,8 +18,8 @@ type Stewarded struct {
 
 // ReasonNotProspective is why a stewarded unit whose key draws held or anchor takes no role:
 // it keeps one only as a prospective unit, measured validly on a grid drawn after the values
-// it judges were fixed, and no grid has been drawn (D12).
-const ReasonNotProspective = "a stewarded unit whose key draws held or anchor and that was not measured on a drawn grid takes no role (D12)"
+// it judges were fixed, and it is not one (D12).
+const ReasonNotProspective = "a stewarded unit whose key draws held or anchor and that was not measured validly on a drawn grid takes no role (D12)"
 
 // stewardedKeyFields are a stewarded unit's identifying fields that make its role key: the
 // deployment of its measurement space it was measured at (stewardship.Configuration without
@@ -70,6 +69,10 @@ func StewardedRoleKey(chip string) RoleKeyFunc {
 		}
 		if rk["chip"] != chip {
 			return nil, fmt.Errorf("a unit of chip %v in a source stewarded for chip %s", rk["chip"], chip)
+		}
+		// The key leaves the concurrency out, but the unit is a measurement at one.
+		if _, ok := identity["concurrency"]; !ok {
+			return nil, fmt.Errorf("a stewarded unit's identity has no concurrency")
 		}
 		return rk, nil
 	}
@@ -131,15 +134,8 @@ func (c *Config) checkStewardedRules() []error {
 
 // checkStewards refuses a stewarded source whose chip no stewardship record covers. The records
 // are in the catalog beside the ledger directory.
-func checkStewards(dir string, srcs *Sources) error {
+func checkStewards(st *steward.Stewards, srcs *Sources) error {
 	chips := srcs.stewardedChips()
-	if len(chips) == 0 {
-		return nil
-	}
-	st, err := steward.Load(filepath.Dir(dir))
-	if err != nil {
-		return err
-	}
 	var errs []error
 	for _, src := range sortedKeys(chips) {
 		if _, ok := st.Steward(chips[src]); !ok {

@@ -1,0 +1,157 @@
+# Stewarding a chip: grids, attempts and the candidate gate
+
+This guide is for a chip's steward (design LIF-8, D12, VAL-6). It starts where the ledger's
+[Stewarded sources](../../catalog/ledger/README.md#stewarded-sources) section ends: the steward
+has a stewardship record, an approved measurement space for each engine, and a stewarded source
+in `catalog/ledger/sources.yaml`. The field tables below are checked against the published
+schemas (`blis schema stewardship-grid`, `blis schema stewardship-attempts`) by
+`ledger/cmd/ledger`'s `TestTheStewardsGuideStatesEveryField`.
+
+Every command runs from the `substrate` directory, offline and with no secret, except where it
+says a job runs it.
+
+## 1. A grid is drawn
+
+A grid is a set of configurations of the space in force, drawn from the partition secret, at
+which the steward measures. Nobody chooses it, and nothing about it can be known before the draw.
+
+- **Release grid.** At each release cut the release job (`.github/workflows/ledger.yml`) draws
+  one grid for every active stewarded chip and engine. A measured attempt on it is a prospective
+  anchor unit of the release. It judges the release commit.
+- **Candidate grid.** When a steward's pre-registered candidate (step 3) merges, the gate job
+  draws one grid for it. Its configurations are held: they judge the candidate and no fit reads
+  them.
+
+Each draw takes `min_points` deployments (`registry/gates/defaults.yaml`) whose role keys draw
+the grid's role and that no earlier grid of the chip and engine drew, so a key judges once, and
+for each one concurrency of the space, drawn with it. A deployment is a configuration without
+its concurrency: every concurrency of one shares its role key. The
+job's bot commits the grid under `catalog/stewardship/grids/<chip>-<engine>-<index>.yaml`; a
+merged grid is never edited, and every job that holds the secret draws it again and refuses it
+if it differs or its seal does not match. A space too small for a draw is reported and grows by
+a new space version.
+
+### Grid fields
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `kind` | yes | `StewardshipGrid` |
+| `type` | yes | `release` or `candidate` |
+| `chip` | yes | the stewarded chip |
+| `engine` | yes | the engine whose space the grid was drawn from |
+| `space_version` | yes | the space version in force at the draw |
+| `index` | yes | the grid's number among the chip and engine's grids, from 1 |
+| `judges` | yes | the release commit, or the candidate's `values_sha256` |
+| `candidate` | no | the pre-registration a candidate grid judges |
+| `drawn_at` | yes | the draw time, RFC 3339 in UTC |
+| `deadline_not_before` | yes | 60 days after `drawn_at` |
+| `partition_version` | yes | the partition version of the secret the grid was drawn with |
+| `seed_sha256` | yes | the SHA-256 of that secret |
+| `configurations` | yes | the drawn configurations, in the space's order |
+| `seal` | yes | the secret's HMAC over every other field; an edited grid does not verify |
+
+## 2. Attempts are submitted
+
+The steward measures each configuration of the grid and submits every attempt, a failed one
+included, in a submission file `catalog/stewardship/attempts/<grid>/<name>.yaml`. The data stays
+on the steward's own host; the file pins it by SHA-256. The reference harness writes the file:
+
+```bash
+MEASURE=./my-benchmark.sh ledger/templates/harness.sh GRID SOURCE fingerprint.yaml sha256:<image> https://data.example.com/npu catalog/stewardship/attempts/GRID/run-1.yaml
+```
+
+`MEASURE CONFIG FILE` is the steward's benchmark. The harness calls `ledger attempt` for each
+configuration, which numbers the attempt (attempts at a configuration count from 1, starting at
+the draw), stamps the fingerprint and pins the data; `ledger grid-status -configs catalog GRID`
+lists the configurations. A merged submission file is never changed, so each pull request adds a
+new file.
+
+### Attempt fields
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `kind` | yes | `StewardshipAttempts` |
+| `grid` | yes | the grid id; the file is in the grid's directory |
+| `source` | yes | the stewarded source the measurements are filed under |
+| `attempts` | yes | the attempts, in the order they were made |
+| `attempts[].configuration` | yes | a configuration the grid drew |
+| `attempts[].number` | yes | the attempt's number at its configuration |
+| `attempts[].outcome` | yes | `measured` or `failed` |
+| `attempts[].fingerprint` | yes | the environment fingerprint, field for field the space's |
+| `attempts[].image_digest` | yes | the engine image the attempt ran, `sha256:<64 hex>` |
+| `attempts[].data` | no | the data a measured attempt wrote: required when measured |
+| `attempts[].data.url` | yes | where the steward hosts the file, an https URL |
+| `attempts[].data.sha256` | yes | the file's SHA-256 |
+| `attempts[].reason` | no | why a failed attempt failed: required when failed |
+
+### When an attempt is submitted
+
+An attempt's submission time is the `merged_at` time GitHub records for the newest pull request
+whose merge changed its file on `main`, so an attempt appended to a merged file takes the later
+time. Nothing the submitter writes is read: not a commit date,
+not when the pull request was opened. A pull request opened before the deadline and merged after
+it is late. The jobs build the times from the GitHub API (`ledger/stewardship-times.sh`), never
+from a file a pull request changes.
+
+### The deadline
+
+A grid's deadline is the later of `deadline_not_before` and the first MINOR or MAJOR release cut
+(`vX.Y.0`, a published release of this repository) after the draw. Until that cut exists the
+deadline is not yet set and the grid stays open.
+
+### How each attempt is judged
+
+`ledger grid-status [-times FILE] catalog [GRID...]` classifies every attempt, in this order:
+
+1. **late**: submitted at or after the deadline;
+2. **misnumbered**: its number repeats, or follows a number with no attempt;
+3. **over the repeat bound**: its number exceeds the space's `repeats`;
+4. **wrong fingerprint**: its fingerprint differs from the space's;
+5. **valid** otherwise.
+
+Only a valid measured attempt is a prospective unit and keeps the held or anchor role its key
+draws; every other stewarded unit whose key draws held or anchor takes no role. A drawn
+configuration with no valid measured attempt at the deadline is a missing point. For a release
+grid, `grid-status` lists the missing configurations; for a candidate grid it gives only their
+count, since its configurations are held.
+
+## 3. A candidate is pre-registered and judged
+
+A steward who fits new values for its chip fixes them before their grid is drawn. The fitting
+template writes the set, each entry with its method (`measured` or `calibrated`, never
+`assumed`) and the fit units it read, and the pre-registration that names the values by hash:
+
+```bash
+VALIDATED=tpot_us RATIONALE="..." ledger/templates/fit.sh ID CHIP ENGINE SET_NAME FIT_UNIT,FIT_UNIT registry/gates/steward/sets/ID.yaml NAME=VALUE:UNITS:calibrated
+```
+
+The fit reads only units on the release's fit list (`catalog/ledger/published/fit.yaml`). The
+pull request commits `registry/gates/steward/<ID>.yaml` and the set,
+`registry/gates/steward/sets/<ID>.yaml`; `ledger candidate-hash -chip CHIP SET_FILE` prints
+the hash the pre-registration records, the content hash of the set's entries scoped to the
+chip alone.
+
+When it merges, the gate job draws the candidate's grid. A chip and engine may draw two candidate
+grids between two release cuts; the third is refused until the next cut. The budget is the
+stewarded source's own and never moves the partition version.
+
+After the grid's deadline the gate job writes the verdict under
+`registry/gates/steward/verdicts/<ID>.yaml`. It refuses values that do not hash to the
+pre-registration, a fitted entry that is not measured or calibrated, and a cited unit that is not
+on the fit list. A missing point fails the candidate on every lane. Otherwise the candidate
+passes only if the whole-run gate passes every lane. The pull request that lands a passing
+verdict lands exactly the pre-registered values in `registry/coefficients/<SET_NAME>.yaml`;
+`ledger check-base` refuses any other.
+
+## Commands
+
+| Command | Who runs it |
+| --- | --- |
+| `ledger validate catalog [FILE...]` | the steward, as CI does |
+| `ledger grid-status [-times FILE \| -configs] catalog [GRID...]` | the steward |
+| `ledger attempt ...` | the reference harness |
+| `ledger fit-entry ...` | the fitting template |
+| `ledger candidate-hash -chip CHIP SET_FILE` | the steward |
+| `ledger preregister -id ID -chip CHIP -engine ENGINE -out FILE SET_FILE` | the fitting template |
+| `ledger draw-grids (-release COMMIT \| -candidate ID) ...` | the release and gate jobs |
+| `ledger steward-gate -candidate ID ...` | the gate job |

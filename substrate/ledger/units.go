@@ -195,6 +195,15 @@ func ReadUnitList(path string) ([]Unit, []byte, error) {
 // CanonicalStruct encodes a value through encoding/json and then canonically, so struct tags
 // name the keys and every number keeps its text.
 func CanonicalStruct(v any) ([]byte, error) {
+	g, err := jsonValue(v)
+	if err != nil {
+		return nil, err
+	}
+	return Canonical(g)
+}
+
+// jsonValue is v as encoding/json gives it, numbers as json.Number.
+func jsonValue(v any) (any, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
@@ -202,10 +211,8 @@ func CanonicalStruct(v any) ([]byte, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var g any
-	if err := dec.Decode(&g); err != nil {
-		return nil, err
-	}
-	return Canonical(g)
+	err = dec.Decode(&g)
+	return g, err
 }
 
 // CheckMeasurementsUnique enforces that each measurement belongs to exactly one unit: no
