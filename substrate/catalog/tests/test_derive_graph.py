@@ -1859,6 +1859,35 @@ def frozen(v):
     return v
 
 
+def test_a_quantized_graph_prices_its_head_at_the_width_its_method_leaves_it():
+    """A quantized checkpoint whose method leaves the LM head unquantized stores and serves it at
+    the base width: vLLM's Fp8Config builds a ParallelLMHead unquantized, and compressed-tensors
+    quantizes it only where a scheme targets it (head_left_unquantized). So every such graph's own
+    lm_head states the base width, for every architecture, rather than taking the quantized global
+    one: no per-architecture list decides it (inference-sim/inference-sim#3209). A head that
+    aliases the embedding owns no weights and is priced at the embedding's width, so it is left out."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import derive_graph  # noqa: E402
+    bad, checked = [], []
+    for d in model_dirs():
+        g = graph_of(d)
+        if g["global"]["weight_dtype"] in derive_graph.UNQUANTIZED_WIDTHS:
+            continue
+        raw = config_of(d)
+        cfg = derive_graph.text_config(raw)
+        if not derive_graph.head_left_unquantized(cfg, raw, d.name):
+            continue
+        want = derive_graph.base_dtype(cfg, raw, d.name)
+        for h in g["head"]:
+            if h.get("role") == "lm_head" and not h.get("aliases"):
+                checked.append(d.name)
+                got = h.get("weight_dtype", g["global"]["weight_dtype"])
+                if got != want:
+                    bad.append(f"{d.name}: lm_head at {got}, its checkpoint stores it at {want}")
+    assert not bad, bad
+    assert len(checked) >= 15, f"only {len(checked)} quantized heads checked: {checked}"
+
+
 def test_distinct_architectures_cost_differently():
     """Only the documented groups may price identically.
 
@@ -5572,7 +5601,7 @@ def test_derive_refuses_a_head_width_that_contradicts_the_exclusion_list(
     monkeypatch.setitem(dg.HEAD_UNQUANTIZED, "StubForCausalLM", {"lm_head": "lm_head"})
     head = [dg.norm("final_norm"),
             {"op": "GEMM", "role": "lm_head", "n": 128, "k": 64, "weight_dtype": "fp32"}]
-    with pytest.raises(dg.DeriveError, match="exclusion list gives lm_head bf16"):
+    with pytest.raises(dg.DeriveError, match="quantization gives lm_head bf16 and the handler fp32"):
         derive_through_stub(
             tmp_path, monkeypatch, ({"head": head},),
             quantization_config={"quant_method": "fp8",

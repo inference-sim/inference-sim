@@ -497,6 +497,7 @@ head:
   role: lm_head
   n: 201024
   k: 4608
+  weight_dtype: bf16
 - op: Elementwise
   role: logit_softcap
   bytes_per_token: 804096
