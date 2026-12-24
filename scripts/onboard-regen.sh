@@ -21,7 +21,8 @@
 # adds a shape or a config the domain does not hold) and the blocksize table
 # (engines/vllm/core/vllm/blocksize_table.json.gz, with oracle/blocksize/TABLE.tsv.gz). Agreement
 # enrolment (gen_cases.py and record.py under engines/*/oracle/agreement) needs the engine checkout
-# too. When a gate that reads one of them fails, the script says so. --linux records them: it needs
+# too; it records only the new model's cases (about 90 for vLLM, 55 for SGLang), reusing every other
+# verdict (record.py --reuse). When a gate that reads one of them fails, the script says so. --linux records them: it needs
 # the branch pushed at HEAD with a clean tree, dispatches .github/workflows/oracle-regen.yml on it
 # (gh), waits, and unpacks the artifacts into the tree, before the local regenerations that read them
 # (the agreement causes read the verdicts). Review the diff and commit it. It needs write access to

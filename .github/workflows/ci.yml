@@ -1422,10 +1422,10 @@ jobs:
   # checker run at one blis-design commit (X21).
   x31:
     needs: [changes]
-    uses: inference-sim/blis-design/.github/workflows/x31.yml@a978859558c77b77d80e18871feda8b640b743b9
+    uses: inference-sim/blis-design/.github/workflows/x31.yml@896fb0daf39f8be1d7eb358dbd5ed1b081696097
     with:
       version-file: design.lock
-      design-ref: a978859558c77b77d80e18871feda8b640b743b9
+      design-ref: 896fb0daf39f8be1d7eb358dbd5ed1b081696097
 
   # The checks of the substrate/ directory that no Go test of the simulator runs (the substrate's own
   # Go tests run in the jobs above, which a substrate/ change always turns on). Ported from the
@@ -1873,10 +1873,10 @@ jobs:
   # The ratchets (each engine's oracle/agreement/known_causes.json and the two substrate lists
   # named in internal/ratchetcheck) may only fall. The tests that read them compare the code with
   # a file the pull request can edit, so this compares the files with the pull request's base.
-  # An agreement space re-drawn at the pin also recounts the base's code over every case of the
-  # base's space and holds the head's code to it (internal/ratchetcheck HoldToBase), and any new
-  # baseline checks the head's counts against the head's code (HeadCounts): up to three full
-  # agreement runs per engine.
+  # An agreement space re-drawn at the pin also classifies every case of the base's space with the
+  # base's code and the head's, and lets a case move only between gaps (internal/ratchetcheck
+  # HoldToBase), and any new baseline checks the head's counts against the head's code
+  # (HeadCounts): up to three full agreement runs per engine.
   # Pull requests only: a push or a dispatch has no base.
   ratchets:
     if: ${{ github.event_name == 'pull_request' }}
@@ -2201,7 +2201,7 @@ jobs:
       # Each guard must fail on the violation it exists to catch. The overlay's tests run on a local
       # fixture repository (no network, no vLLM checkout); its one test that fetches vLLM runs only
       # with ORACLE_VLLM_SOURCE set (oracle-env-vllm).
-      - name: The oracle guards, the overlay, the engine-block migration and the block-size fetch
+      - name: The oracle guards, the overlay, the engine-block migration, the block-size fetch and the agreement space
         working-directory: engines/vllm
         run: |
           set -euo pipefail
@@ -2210,6 +2210,7 @@ jobs:
           python3 -I oracle/overlay/test_overlay.py
           python3 -I tools/migrateengineblock/test_migrate.py
           python3 -I oracle/blocksize/test_modelconfig.py
+          python3 -I oracle/agreement/test_agreement_space.py
 
       # Every committed oracle recording records the pin (or is kept with its reason), and each
       # parses; it reads only the repository's files, not vLLM's source.

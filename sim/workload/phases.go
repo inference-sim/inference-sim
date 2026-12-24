@@ -106,9 +106,9 @@ func (p *gatePhase) take(n int, now int64, sentNow bool) []*sim.Request {
 	return out
 }
 
-// Ended is called when a request reaches its end at the given clock. It returns the requests to
-// send now: the next one of the request's own concurrency-limited phase, and the first requests of
-// the next phase when this one has drained.
+// Ended takes the time the client received the last chunk or learned the request failed.
+// It returns the next request of a concurrency-limited phase, or the first requests
+// of the next phase when this one has drained.
 func (g *PhaseGate) Ended(req *sim.Request, at int64) []*sim.Request {
 	i, ok := g.of[req.ID]
 	if !ok || g.ended[req.ID] {

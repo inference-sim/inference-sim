@@ -31,7 +31,7 @@ export BLIS_CATALOG=$PWD/substrate/catalog   # optional: replaces the embedded c
 2. **A model runs iff it is in the catalog.** It is resolved from its derived graph, `<catalog>/models/<short-name>/graph.yaml`, never from `config.json`; an absent entry is refused naming that path (NS-6). No run-time HuggingFace fetch; no command creates or modifies a catalog file. Add a model by adding its catalog entry to `substrate/catalog/`.
 3. **A scenario is required** on both `run` and `replay`: `--scenario <file> --scenarios <dir>`. The scenario (a `substrate/contracts` Scenario + Deployment YAML) fixes model, hardware, parallelism and engine settings; there are no `--model`/`--hardware`/`--tp` flags. Pinned releases: `stack.json` (README.md prints them).
 4. **Named workload presets** come from `<catalog>/workloads/<name>.yaml` — used by `run --workload` and `convert preset --name` (both read the catalog in use).
-5. **Every input is a field of exactly one of three documents** ([SIM-19](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-4)): the scenario states what serves, the workload what arrives, and the frame document (`--frame <file>`, `cmd/frame_document.go`, §8.6) how the run is measured: the seed, stop rule, warm-up, replications and metric definitions. A field stated in another document, or twice, is refused naming the document it belongs in; the command line names documents and controls only the process. The Result records the frame document (`input.frame_document`) and every resolved input with its source (`input.resolved`, [SIM-20](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-4)); `--from-result <Result>` takes a run's documents out of its Result whole.
+5. **Every input is a field of exactly one of three documents** ([SIM-19](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s5-4)): the scenario states what serves, the workload what arrives, and the frame document (`--frame <file>`, `cmd/frame_document.go`, §8.6) how the run is measured: the seed, stop rule, warm-up, replications and metric definitions. A field stated in another document, or twice, is refused naming the document it belongs in; the command line names documents and controls only the process. The Result records the frame document (`input.frame_document`) and every resolved input with its source (`input.resolved`, [SIM-20](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s5-4)); `--from-result <Result>` takes a run's documents out of its Result whole.
 
 ## Build and Run Commands
 
@@ -112,8 +112,8 @@ Every cluster run routes with the real llm-d router (EPP) embedded in-process (`
 ### Code Style
 
 - Composition over inheritance (e.g. `InstanceSimulator` wraps a `sim.EngineDriver`).
-- Timestamp-based event ordering via min-heap; the cluster queue uses `(time, class, sender, sender's count)` ([DEV-2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s8-10), `sim/cluster/cluster_event.go`), each instance's queue `(timestamp, priority, seqID)`; cluster ties broken by lowest instance index.
-- Every random draw comes from a named stream, `sim.NewStream` ([DEV-6](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s8-10)).
+- Timestamp-based event ordering via min-heap; the cluster queue uses `(time, class, sender, sender's count)` ([DEV-2](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s8-10), `sim/cluster/cluster_event.go`), each instance's queue `(timestamp, priority, seqID)`; cluster ties broken by lowest instance index.
+- Every random draw comes from a named stream, `sim.NewStream` ([DEV-6](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s8-10)).
 
 ### CI/CD
 
@@ -161,7 +161,7 @@ The cost model (`substrate/kernel/`, adapter `engines/vllm/core/kernelmodel`) is
 
 ## Post-Hoc Saturation Detection
 
-Analyzes completed runs (distinct from the real-time flow-control detector). Package `sim/saturation/`: one steady-state detector ([DEV-10](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s8-10)), `settle`, classifying the measured window SETTLED, OVERLOADED or INCOMPLETE from the trend of the backlog; the earlier roster (composite, threshold, backlog-drift, peak-rate) is gone. CLI (on `run` and `replay`): `--detectors settle`, `--saturation-report <path>` (writes the verdict). Statistic and measured false-alarm rate and power: `.github/agent-prompts/saturation-analyzer-extension.md`.
+Analyzes completed runs (distinct from the real-time flow-control detector). Package `sim/saturation/`: one steady-state detector ([DEV-10](https://inference-sim.github.io/blis-design/v11.2.0/blis-target-design.html#s8-10)), `settle`, classifying the measured window SETTLED, OVERLOADED or INCOMPLETE from the trend of the backlog; the earlier roster (composite, threshold, backlog-drift, peak-rate) is gone. CLI (on `run` and `replay`): `--detectors settle`, `--saturation-report <path>` (writes the verdict). Statistic and measured false-alarm rate and power: `.github/agent-prompts/saturation-analyzer-extension.md`.
 
 ## File Organization
 

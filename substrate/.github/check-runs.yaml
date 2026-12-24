@@ -103,6 +103,7 @@ inference-sim:
   "cmd: TestTheBinaryReachesBlisVLLMOnlyThroughTheBuildSite": ["test (workload & cmd,*"]
   "sim/llmd: TestRouterImportsOnlyTheEmbedConstructor": ["test (llm-d router,*"]
   "sim/llmd: TestDeterminism_AcrossProcesses": ["test (llm-d router,*"]
+  "internal/bytegate: TestByteGate": ["test (byte gate,*"]
   "cmd: TestParity_RunStdout_DeterministicAndEagerLazyIdentical": ["test (workload & cmd,*"]
   "cmd: TestCatalogOnboarding_ASyntheticMemberOfAFamilyRunsFromCatalogDataAlone": ["test (workload & cmd,*"]
   "cmd: TestEngineAgreement": ["test (workload & cmd,*"]

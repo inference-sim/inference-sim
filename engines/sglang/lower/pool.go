@@ -220,6 +220,13 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 	if err := checkDrafter(g, draft, out.Drafter); err != nil {
 		return nil, err
 	}
+	arch, hasAttention := modelAttention(g)
+	if hasAttention {
+		major, _ := chip.CapabilityMajor()
+		if err := CheckAttentionBackends(a, arch, major); err != nil {
+			return nil, err
+		}
+	}
 	// The identity of the code that does the host and the launch work (Table DC): the engine-path
 	// coefficients are keyed by it, so a release that changes that code is priced by its own.
 	p.Host = HostPlan(a)
@@ -302,7 +309,7 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 	// Any other attention: the same slot is missing, so the backend SGLang resolves is not what is
 	// priced either. The pool names the backends it resolved, so a result can name the substitution.
 	// A model with learned attention sinks states its attention backend below, with the sink term it is priced without.
-	if a.DsaPrefillBackend == nil && a.DsaDecodeBackend == nil && holdsEngineAttention(g) && !archTable[g.Global.Architecture].attentionSinks {
+	if a.DsaPrefillBackend == nil && a.DsaDecodeBackend == nil && hasAttention && !archTable[g.Global.Architecture].attentionSinks {
 		prefill, decode := AttentionBackends(a)
 		value := prefill
 		if decode != prefill {
@@ -616,15 +623,6 @@ const tritonBF16ExpertsReason = "the routed experts run SGLang's Triton fused Mo
 	"(UnquantizedFusedMoEMethod, layers/quantization/unquant.py:1679-1702@c4af57ff); the registry measures that kernel's grouped ramp only " +
 	"for FP8 weights, so the substrate prices the experts on the bf16 GEMM ramp of their weight format, not a " +
 	"measurement of SGLang's kernel"
-
-// holdsEngineAttention is whether any node of the graph is an attention that holds the engine's KV cache.
-func holdsEngineAttention(g *model.Graph) bool {
-	holds := false
-	g.EachNode(func(_ string, n model.Node) {
-		holds = holds || n.ReadsEngineKV()
-	})
-	return holds
-}
 
 // allreduceFusionMaxTokens is FUSE_ALLREDUCE_MAX_BATCH_SIZE (layer_boundary/residual/add_norm.py:141@297e54fd).
 const allreduceFusionMaxTokens = 2048

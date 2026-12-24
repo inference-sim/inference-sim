@@ -373,6 +373,9 @@ func (g *Gateway) OnInstanceChange(inst *cluster.InstanceSimulator) {
 			g.host.Abort(err)
 			return
 		}
+		if !g.rt.warm {
+			g.growCanonCapacity(g.liveEndpointCapacities())
+		}
 	}
 	if inst.State == sim.InstanceStateTerminated && !ep.cleared {
 		// Its prefix cache is gone with it. The clear travels the same delayed stream as its
@@ -1304,19 +1307,24 @@ func (g *Gateway) observeOffloadCapacity(id cluster.InstanceID, tokens int64) {
 	if !slices.ContainsFunc(g.req.ApproxPrefixIndexes, func(ix embed.ApproxPrefixIndex) bool { return ix.FollowsOffload }) {
 		return
 	}
-	// A router endpoint can represent several ranks. Its scrape covers all
-	// of them, so count the endpoint's index once. Only integer sums follow.
+	g.growCanonCapacity(g.liveEndpointCapacities())
+}
+
+// Count each live endpoint once, even when several ranks share it.
+// Exclude terminated pods so replacements cannot grow the limit forever.
+// Map order is immaterial because canonCapacity only sums integer counts.
+func (g *Gateway) liveEndpointCapacities() []endpointCapacity {
 	capacities := make([]endpointCapacity, 0, len(g.endpoints))
 	for _, ep := range g.endpoints {
 		if ep.inst.State != sim.InstanceStateTerminated {
 			capacities = append(capacities, endpointCapacity{gpuBlocks: ep.inst.TotalKVBlocks(), offloadTokens: ep.offloadTokens})
 		}
 	}
-	g.growCanonCapacity(capacities)
+	return capacities
 }
 
-// growCanonCapacity sizes the canonicalizer at startup and when an endpoint first
-// publishes its offload capacity. Keep the existing chains and their token IDs.
+// growCanonCapacity keeps the peak across startup, new pods and offload
+// reports. A surviving pod may still index a shared prefix after scale-down.
 func (g *Gateway) growCanonCapacity(capacities []endpointCapacity) {
 	if g.canonCapacity > 0 {
 		g.canon.capacity = g.canonCapacity

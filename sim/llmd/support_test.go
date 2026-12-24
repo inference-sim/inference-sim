@@ -25,6 +25,11 @@ func TestCheckMetricSpecs(t *testing.T) {
       kvUsageSpec: vllm:kv_cache_usage_perc
       customMetrics:
       - {attributeKey: p, metricSpec: vllm:num_preemptions_total}
+      - {attributeKey: queries, metricSpec: vllm:prefix_cache_queries_total}
+      - {attributeKey: hits, metricSpec: vllm:prefix_cache_hits_total}
+      - {attributeKey: cached, metricSpec: vllm:prompt_tokens_cached_total}
+      - {attributeKey: compute, metricSpec: 'vllm:prompt_tokens_by_source_total{source="local_compute"}'}
+      - {attributeKey: host, metricSpec: 'vllm:prompt_tokens_cached_by_source_total{source="host"}'}
       - {attributeKey: x, metricSpec: vllm:not_published_total, optional: true}
 `, ""},
 		{"required custom series not published", `plugins:

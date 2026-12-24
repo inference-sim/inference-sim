@@ -89,6 +89,56 @@ func TestEndpointViewsArePerRankAndOnlyTheLeaderSteps(t *testing.T) {
 	}
 }
 
+// The long prompt has a lookup but no first output yet. Each endpoint must read its
+// own published samples, while the group sees the sum over ranks for each source.
+func TestPublishedCounterMatchesRankAndGroupMetrics(t *testing.T) {
+	g := externalGroup(t)
+	views := dprankview.NewEndpointViews(g)
+	if err := views[1].Add(mkreq("short", 16), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := views[2].Add(mkreq("long", 40), 0); err != nil {
+		t.Fatal(err)
+	}
+	b, err := g.Schedule(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := g.StepTime(b)
+	if _, err := g.Complete(b.ID, engine.Outcome{}, end); err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range append(views, g) {
+		q, ok := e.(interface{ PublishedCounter(string, string) float64 })
+		if !ok {
+			t.Fatalf("%T does not expose published counters", e)
+		}
+		m := e.Metrics(end)
+		for _, c := range []struct {
+			family, source string
+			total          float64
+		}{
+			{"vllm:prefix_cache_queries", "", 56},
+			{"vllm:prompt_tokens_by_source", "local_compute", 16},
+			{"vllm:prompt_tokens_by_source", "local_cache_hit", 0},
+		} {
+			f, _ := m.Family(c.family)
+			var want float64
+			for _, s := range f.Samples {
+				if s.Labels["source"] == c.source {
+					want += s.Value
+				}
+			}
+			if i == len(views) && want != c.total {
+				t.Fatalf("group %s/%s = %v, want %v", c.family, c.source, want, c.total)
+			}
+			if got := q.PublishedCounter(c.family, c.source); got != want {
+				t.Errorf("endpoint %d %s/%s = %v, Metrics publishes %v", i, c.family, c.source, got, want)
+			}
+		}
+	}
+}
+
 // p2pGroup is externalGroup with a CPU tier and a p2p tier on every rank, the base port 5750.
 func p2pGroup(t *testing.T) *vllm.DPGroup {
 	t.Helper()

@@ -409,6 +409,13 @@
     test: 'sim/llmd: TestDeterminism_AcrossProcesses'
   - repo: inference-sim
     check: >-
+      Each catalog and registry hash a Result records, which the byte gate leaves out of what it
+      compares, is the hash of the data in use
+    runs: pull_request
+    status: ci
+    test: 'internal/bytegate: TestByteGate'
+  - repo: inference-sim
+    check: >-
       Identical output on linux/amd64, linux/arm64 and darwin/arm64: nightly, and on every pull request
       that changes kernel/ or an engine's lowering. Two things differ by platform. First, the Go compiler
       may fuse x*y+z into one fused multiply-add on some architectures and not others, which changes the

@@ -23,13 +23,20 @@
 //     and the cases by class;
 //   - a re-drawn space (a catalog change re-draws it) re-baselines too: when the head's cases differ
 //     from the base's, the head's verdicts were recorded at the pin over exactly those cases (their
-//     cases_sha256), the head's classes count 0 accepts_refused cases, and the head's code holds the
-//     base's code's counts over the base's own cases (HoldToBase runs the agreement test on the
-//     base's space, whose verdicts the unchanged pin keeps true), the head's counts are the new
-//     baseline;
+//     cases_sha256), the head's classes count 0 accepts_refused cases, and over the base's own cases
+//     (whose verdicts the unchanged pin keeps true) the base's and the head's code differ only in
+//     cases that move between gaps, as over an unchanged space (HoldToBase classifies every case on
+//     each side), the head's counts are the new baseline;
 //     the check says so with both cases digests and the cases by class. Either new baseline also
 //     needs every count the head commits (cases, pr_cases, classes, started) to be the head's code's
 //     over its own space (HeadCounts). Any other re-record is held to the counts;
+//   - over an unchanged space (the same cases, with verdicts recorded over them at the pin), a new
+//     cause or a count that rises passes when the base's and the head's code, each run and
+//     classified by its own agreement test over every case (CaseClasses), differ only in cases
+//     that were a gap at the base and are a gap at the head: no case leaves agreement, starts what
+//     the engine refuses, or changes whether it has a verdict; at least one case moved; the head's
+//     classes sum to its committed counts; and those counts are its code's (HeadCounts). The check
+//     says how many moved;
 //   - a newly unenrolled model passes only when the base's catalog lacks it and unenrolled_causes
 //     states why the engine gives it no verdict.
 package ratchetcheck
@@ -206,11 +213,11 @@ func (sp Space) pinCommit(b []byte, ok bool) string {
 	return ""
 }
 
-// HoldToBase runs the head's agreement test for an engine over every case of another space, the base's files
-// by name (cases.json.gz, verdicts.json.gz, known_causes.json), and fails when the head loosens
-// the base's counts. The command recounts the base's code over that space first, as the base's
-// file may predate later commits, and runs go test; nil refuses every re-drawn space.
-var HoldToBase func(engine string, space map[string][]byte) error
+// HoldToBase runs the base's code and the head's code for an engine over every case of the base's
+// space, its files by name (cases.json.gz, verdicts.json.gz, known_causes.json), and returns each
+// case's class by name on each side, as CaseClasses does over an unchanged space. nil refuses every
+// re-drawn space.
+var HoldToBase func(engine string, space map[string][]byte) (base, head map[string]CaseClass, err error)
 
 // HeadCounts runs the head's agreement test for an engine over every case of the head's own
 // space, and fails unless every count the head's known_causes.json commits (cases, pr_cases,
@@ -301,13 +308,18 @@ func rebaselineOf(p string, base, head Reader, hf, bf causeFile) (bool, string, 
 		return false, "", "", err
 	}
 	if HoldToBase == nil {
-		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and nothing holds the head to the base's counts over the base's cases", p), nil
+		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and nothing holds the head to the base's code over the base's cases", p), nil
 	}
-	if err := HoldToBase(sp.Engine, map[string][]byte{"cases.json.gz": bc, "verdicts.json.gz": bv, "known_causes.json": bk}); err != nil {
-		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and the head could not be held to the base's counts over the base's cases: %v", p, err), nil
+	bcl, hcl, err := HoldToBase(sp.Engine, map[string][]byte{"cases.json.gz": bc, "verdicts.json.gz": bv, "known_causes.json": bk})
+	if err != nil {
+		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and the base's and the head's code could not be compared over the base's cases: %v", p, err), nil
 	}
-	return true, fmt.Sprintf("%s: the space was re-drawn and re-recorded at the pin %s, cases %s -> %s, with 0 %s cases: the head holds the base's counts over the base's cases, and its counts are the new baseline (%s)",
-		p, pin, was, is, defectClass, counts), "", nil
+	moved, problems := caseMoves(bcl, hcl)
+	if len(problems) > 0 {
+		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and over the base's cases the head's code moved cases not only between gaps: %s", p, listed(problems)), nil
+	}
+	return true, fmt.Sprintf("%s: the space was re-drawn and re-recorded at the pin %s, cases %s -> %s, with 0 %s cases: over the base's %d cases the head's code moved %d between gaps and no other, and its counts are the new baseline (%s)",
+		p, pin, was, is, defectClass, len(bcl), moved, counts), "", nil
 }
 
 func classString(m map[string]int) string {
@@ -384,19 +396,37 @@ func Check(base, head Reader) (bad, notes []string, err error) {
 			if fresh {
 				hm = nil // counted on another space: nothing to compare
 			}
+			var loose []string
 			for k, h := range hm {
 				b, known := bm[k]
 				if !known {
-					bad = append(bad, fmt.Sprintf("%s: new cause [%s] %q (%d cases): a ratchet admits no new gap", p, k[0], k[1], h.cases))
+					loose = append(loose, fmt.Sprintf("%s: new cause [%s] %q (%d cases): a ratchet admits no new gap", p, k[0], k[1], h.cases))
 					continue
 				}
 				if h.cases > b.cases {
-					bad = append(bad, fmt.Sprintf("%s: [%s] %q cases rose %d -> %d", p, k[0], k[1], b.cases, h.cases))
+					loose = append(loose, fmt.Sprintf("%s: [%s] %q cases rose %d -> %d", p, k[0], k[1], b.cases, h.cases))
 				}
 				if h.pr > b.pr {
-					bad = append(bad, fmt.Sprintf("%s: [%s] %q pr_cases rose %d -> %d", p, k[0], k[1], b.pr, h.pr))
+					loose = append(loose, fmt.Sprintf("%s: [%s] %q pr_cases rose %d -> %d", p, k[0], k[1], b.pr, h.pr))
 				}
 			}
+			// Over an unchanged space, counts rise only because cases moved between causes; they
+			// pass when every case that moved was a gap already (moves).
+			if same, err := sameSpace(p, base, head); err != nil {
+				return nil, nil, err
+			} else if len(loose) > 0 && same && hf.Classes[defectClass] == 0 {
+				note, problem, err := moves(p, hf)
+				if err != nil {
+					return nil, nil, err
+				}
+				if problem == "" {
+					notes = append(notes, note)
+					loose = nil
+				} else {
+					loose = append(loose, problem)
+				}
+			}
+			bad = append(bad, loose...)
 			for s := range hu {
 				if bu[s] {
 					continue

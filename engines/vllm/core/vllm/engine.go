@@ -293,12 +293,16 @@ func (e *Engine) SetPlacement(p placement.Placement) error {
 	if e.off != nil {
 		e.off.at = e.at
 	}
+	if e.simpleOff != nil {
+		e.simpleOff.at = e.at
+	}
 	return nil
 }
 
 // startedTransfers reports whether the engine has stated a transfer against its place.
 func (e *Engine) startedTransfers() bool {
-	return (e.pd != nil && *e.pd.next > 0) || (e.off != nil && *e.off.next > 0)
+	return (e.pd != nil && *e.pd.next > 0) || (e.off != nil && *e.off.next > 0) ||
+		(e.simpleOff != nil && e.simpleOff.next > 0)
 }
 
 var _ placement.Placeable = (*Engine)(nil)
