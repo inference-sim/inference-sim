@@ -1496,6 +1496,12 @@ jobs:
           go run ./ledger/cmd/ledger check catalog/ledger
           go run ./ledger/cmd/ledger scan-roles .
 
+      # Every pre-registration is well formed and pinned, and every steward verdict and candidate
+      # grid judges a pre-registered candidate by its hash (VAL-6, D12).
+      - name: The pre-registrations and the steward's gate files agree (VAL-6, D12)
+        working-directory: substrate
+        run: go run ./prereg/cmd/prereg check
+
       # The scoring suite needs measurement corpora the repository does not distribute, so it is
       # compiled and vetted here but not run (the corpus-backed tests are behind -tags scoring).
       - name: Vet the cost model with the scoring tag
@@ -1570,7 +1576,10 @@ jobs:
 
       # With a stewardship record, the approver (LIF-8) and coverage (D12) checks read the team
       # record and the required configurations that stewardship-nightly.yml keeps on the branch
-      # stewardship-state, and judge only the spaces new against the merge base.
+      # stewardship-state, and judge only the spaces new against the merge base. Before the first
+      # night writes them there is nothing to judge against, so a missing branch or file skips that
+      # check with a warning. Every committed grid must be the one the drawing job recorded on the
+      # branch stewardship-draws (D12); that check runs whenever a grid is committed.
       - name: Every catalog entry validates
         working-directory: substrate
         env:
@@ -1578,17 +1587,27 @@ jobs:
         run: |
           set -euo pipefail
           args=()
+          state() { # BRANCH FILE FLAG: pass FILE of BRANCH as FLAG, or warn that it is absent
+            if git fetch -q --depth=1 origin "$1" 2> /dev/null && git show "FETCH_HEAD:$2" > "$RUNNER_TEMP/$2" 2> /dev/null; then
+              args+=("$3" "$RUNNER_TEMP/$2")
+            else
+              echo "::warning::$1 holds no $2 yet; its check does not run"
+            fi
+          }
           if compgen -G 'catalog/stewardship/records/*.yaml' > /dev/null; then
-            git fetch -q --depth=1 origin stewardship-state
-            git show FETCH_HEAD:members.yaml > "$RUNNER_TEMP/members.yaml"
-            git show FETCH_HEAD:required.yaml > "$RUNNER_TEMP/required.yaml"
-            args+=(-members "$RUNNER_TEMP/members.yaml" -require "$RUNNER_TEMP/required.yaml")
+            state stewardship-state members.yaml -members
+            state stewardship-state required.yaml -require
             if [ -n "$BASE_SHA" ]; then
               git fetch -q --depth=1 origin "$BASE_SHA"
               mkdir -p "$RUNNER_TEMP/base"
               git archive "$BASE_SHA:substrate" catalog | tar -x -C "$RUNNER_TEMP/base"
               args+=(-base "$RUNNER_TEMP/base/catalog")
             fi
+          fi
+          if compgen -G 'catalog/stewardship/grids/*.yaml' > /dev/null; then
+            git fetch -q --depth=1 origin stewardship-draws
+            git show FETCH_HEAD:draws.yaml > "$RUNNER_TEMP/draws.yaml"
+            args+=(-draws "$RUNNER_TEMP/draws.yaml")
           fi
           go run ./validate/cmd/validate-catalog "${args[@]}" catalog
 

@@ -6,11 +6,14 @@ name: stewardship-nightly
 #      (`ledger members`): GitHub reports only current members, so a departure is known only by
 #      comparing two nights, and this record is its one source;
 #   2. finds each team that no longer exists (trigger team_missing);
-#   3. reads the dashboard's published support levels, whose findings are the other triggers
-#      (lane regression, disagreement, prices moved), and its required configurations;
+#   3. reads the dashboard's published support levels, whose findings are the lane, disagreement,
+#      price and engine-upgrade triggers, and its required configurations; and finds the triggers
+#      the substrate sees by itself (`ledger steward-findings`: fit_available, unmatched_entry,
+#      coverage_drift);
 #   4. opens one refresh item per chip, engine and trigger not already open (`ledger
 #      refresh-items`). GitHub cannot assign an issue to a team, so an item carries the label
-#      steward-refresh and mentions the team;
+#      steward-refresh and mentions the team. A chip whose items lapsed two windows is inactive:
+#      it gets no new item, and the release draws it no grid;
 #   5. pushes members.yaml, required.yaml and refresh.json (each open item's window, which the
 #      dashboard reads for a lapse) to the branch stewardship-state. A branch keeps every night's
 #      record in its history with no pull request per change; ci.yml's catalog check reads
@@ -18,6 +21,8 @@ name: stewardship-nightly
 #
 # Reading a team needs a token with read:org on the steward's organization: the secret
 # STEWARD_TEAMS_TOKEN. The job fails rather than guess when it is absent or cannot read a team.
+# A ruleset lets only this workflow's bot push stewardship-state (and the ledger workflow's
+# stewardship-draws): substrate/ledger/templates/README.md, "Maintainer setup".
 #
 # Every action is pinned by commit (X21).
 
@@ -90,16 +95,20 @@ jobs:
             findings+=(-findings "$s/dashboard.json")
             jq '.required' "$s/support.json" > "$s/required.yaml"
           else
-            echo "::warning::the dashboard publishes no support.json yet; only the team triggers are read"
+            echo "::warning::the dashboard publishes no support.json yet; the dashboard's triggers are not read"
           fi
+          require=()
+          if [ -f "$s/required.yaml" ]; then require=(-require "$s/required.yaml"); fi
+          "$s/ledger" steward-findings -registry registry "${require[@]}" catalog/ledger > "$s/substrate.json"
+          findings+=(-findings "$s/substrate.json")
           gh label create steward-refresh --repo "$GITHUB_REPOSITORY" --description "A refresh item for a stewarded chip (LIF-9)" 2> /dev/null || true # lint-ok: X22 the label exists after the first night
-          gh issue list --repo "$GITHUB_REPOSITORY" --label steward-refresh --state all --limit 1000 --json number,state,body,createdAt > "$s/issues.json"
+          gh issue list --repo "$GITHUB_REPOSITORY" --label steward-refresh --state all --limit 1000 --json number,state,body,createdAt,closedAt > "$s/issues.json"
           "$s/ledger" refresh-items -issues "$s/issues.json" -times "$s/times.json" "${findings[@]}" catalog > "$s/plan.json"
           jq -c '.open[]' "$s/plan.json" | while read -r item; do
             gh issue create --repo "$GITHUB_REPOSITORY" --label steward-refresh --title "$(jq -r .title <<< "$item")" --body "$(jq -r .body <<< "$item")"
           done
           # The items the night opened are open from now on: list them again for refresh.json.
-          gh issue list --repo "$GITHUB_REPOSITORY" --label steward-refresh --state all --limit 1000 --json number,state,body,createdAt > "$s/issues.json"
+          gh issue list --repo "$GITHUB_REPOSITORY" --label steward-refresh --state all --limit 1000 --json number,state,body,createdAt,closedAt > "$s/issues.json"
           "$s/ledger" refresh-items -issues "$s/issues.json" -times "$s/times.json" catalog | jq '.items' > "$s/refresh.json"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

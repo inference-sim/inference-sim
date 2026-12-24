@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -209,6 +210,23 @@ func (a *Assigner) VerifyGrid(st *steward.Stewards, g *stewardship.Grid) error {
 		return fmt.Errorf("grid %s is not the draw the partition secret gives for its inputs; it was not drawn by the release or gate job, or was edited (D12)", g.ID())
 	}
 	return nil
+}
+
+// SealDoc returns the partition secret's HMAC over doc for purpose, so a document a seed-holding
+// job wrote (a verdict, a release judgment) cannot be written or edited by anyone else. doc
+// holds an empty seal.
+func (a *Assigner) SealDoc(purpose string, doc any) (string, error) {
+	b, err := json.Marshal(doc)
+	if err != nil {
+		return "", err
+	}
+	return a.seed.mac(purpose + "\x00" + string(b)), nil
+}
+
+// SealedDoc reports whether seal is SealDoc's seal of doc.
+func (a *Assigner) SealedDoc(purpose string, doc any, seal string) bool {
+	want, err := a.SealDoc(purpose, doc)
+	return err == nil && hmac.Equal([]byte(want), []byte(seal))
 }
 
 // sealed reports whether g's seal is the partition secret's seal of its other fields.

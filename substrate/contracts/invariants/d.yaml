@@ -314,7 +314,9 @@
   - repo: blis-substrate
     check: A test that coverage publishes a candidate grid's missing points only as a count
     runs: pull_request
-    status: new
+    status: ci
+    test: 'ledger/cmd/ledger: TestStewardshipEndToEnd'
+    known_bad: 'ledger/cmd/ledger: TestStewardshipEndToEnd'
   - repo: blis-substrate
     check: >-
       A test that a release whose latest judged grid regressed carries each stewarded entry's last
@@ -336,7 +338,7 @@
     status: ci
     test: orchestrator/steward/test_levels.py
   review: null
-  status: partial
+  status: ci
   target:
     status: ci
-    milestone: 5
+    milestone: null

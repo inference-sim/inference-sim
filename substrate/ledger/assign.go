@@ -316,6 +316,43 @@ func (a *Assigner) Release(cfg *Config, units map[string][]Unit) (map[Role]*Publ
 	return out, nil
 }
 
+// KindPublishedStewarded is PublishedStewarded.Kind.
+const KindPublishedStewarded = "PublishedStewardedUnits"
+
+// PublishedStewarded is the third file the release job writes, published/stewarded.yaml: the
+// units of the stewarded sources on the fit and anchor lists, by source. Their units are built
+// from the attempts, not from a unit file, so a reader of the lists that checks each unit
+// against the sources' unit files finds them here (D12); their points never join the headline.
+type PublishedStewarded struct {
+	Kind             string              `yaml:"kind"`
+	PartitionVersion int                 `yaml:"partition_version"`
+	SeedSHA256       string              `yaml:"seed_sha256"`
+	Sources          map[string][]string `yaml:"sources"`
+}
+
+// Stewarded returns the stewarded sources' units on lists.
+func (a *Assigner) Stewarded(cfg *Config, units map[string][]Unit, lists map[Role]*Published) *PublishedStewarded {
+	on := map[string]bool{}
+	for _, p := range lists {
+		for _, id := range p.Units {
+			on[id] = true
+		}
+	}
+	out := &PublishedStewarded{Kind: KindPublishedStewarded, PartitionVersion: cfg.PartitionVersion, SeedSHA256: cfg.Seed.SHA256,
+		Sources: map[string][]string{}}
+	for _, src := range sortedKeys(a.stewarded) {
+		ids := []string{}
+		for _, u := range units[src] {
+			if on[u.UnitID] {
+				ids = append(ids, u.UnitID)
+			}
+		}
+		sort.Strings(ids)
+		out.Sources[src] = ids
+	}
+	return out
+}
+
 // CheckCitesOnlyFit is D1's release check: every unit a coefficient cites must be on the
 // release's fit list, fit. cites maps each coefficient to the unit_ids it cites.
 // A unit not on the fit list is select, validate, held or anchor, and none may have

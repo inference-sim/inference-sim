@@ -187,7 +187,7 @@ func randomGrid(r *rand.Rand) (stewardship.Grid, stewardship.Attempts) {
 	sp := randomSpace(r)
 	drawn := time.Date(2027, 1, 1+r.Intn(28), r.Intn(24), 0, 0, 0, time.UTC)
 	g := stewardship.Grid{Kind: stewardship.GridKind, Type: stewardship.GridRelease, Chip: sp.Chip, Engine: sp.Engine, SpaceVersion: sp.Version,
-		Index: 1 + r.Intn(5), Judges: strings.Repeat("ab", 20), DrawnAt: drawn.Format(time.RFC3339),
+		Index: 1 + r.Intn(5), Judges: "v1.1.0", DrawnAt: drawn.Format(time.RFC3339),
 		DeadlineNotBefore: stewardship.NotBefore(drawn).Format(time.RFC3339), PartitionVersion: 2, SeedSHA256: strings.Repeat("0", 64),
 		Configurations: sp.Configurations(), Seal: strings.Repeat("1", 64)}
 	if r.Intn(2) == 0 {

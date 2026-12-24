@@ -209,7 +209,7 @@ var allowed = []*regexp.Regexp{
 	regexp.MustCompile(`^units/[a-z0-9-]+\.jsonl\.gz$`),
 	regexp.MustCompile(`^reports/[a-z0-9-]+\.yaml$`),
 	regexp.MustCompile(`^aliases/[a-z0-9-]+-[0-9]+\.yaml$`),
-	regexp.MustCompile(`^published/(fit|anchor)\.yaml$`),
+	regexp.MustCompile(`^published/(fit|anchor|stewarded)\.yaml$`),
 }
 
 // CheckLayout refuses any file under dir that the ledger does not define, and any symbolic

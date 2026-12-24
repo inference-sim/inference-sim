@@ -16,9 +16,11 @@ func cmdValidate(args []string, stdout io.Writer) error {
 	fs := flags("validate")
 	require := fs.String("require", "", "a RequiredConfigurations file: what each measurement space must cover")
 	members := fs.String("members", "", "a TeamMembership file: who acts for each steward's team")
-	base := fs.String("base", "", "the catalog at the merge base: only spaces new against it have their approver judged")
+	base := fs.String("base", "", "the catalog at the merge base: only spaces new against it have their approver and coverage judged")
+	draws := fs.String("draws", "", "the StewardshipDraws record: every committed grid must be a draw it records")
+	approvals := fs.String("approvals", "", "the pull request's reviews (SpaceApprovals): a new space's approver must have approved it on GitHub")
 	if err := fs.Parse(args); err != nil || fs.NArg() < 1 {
-		return usageError{"usage: ledger validate [-require FILE] [-members FILE] [-base DIR] CATALOG [FILE...]"}
+		return usageError{"usage: ledger validate [-require FILE] [-members FILE] [-base DIR] [-draws FILE] [-approvals FILE] CATALOG [FILE...]"}
 	}
 	root := fs.Arg(0)
 	in, err := steward.LoadInputs(*require, *members)
@@ -26,6 +28,16 @@ func cmdValidate(args []string, stdout io.Writer) error {
 		return err
 	}
 	in.Base = *base
+	if *approvals != "" {
+		if in.Approvals, err = steward.LoadApprovals(*approvals); err != nil {
+			return err
+		}
+	}
+	if *draws != "" {
+		if in.Draws, err = steward.LoadDraws(*draws); err != nil {
+			return err
+		}
+	}
 	files, err := steward.Check(root, in)
 	if err != nil {
 		return err

@@ -17,7 +17,9 @@ import (
 // A release grid's judgment (VAL-6 Reach, D12). After a release grid's deadline, accuracy-
 // dashboard's paired supplement scores its prospective anchor units against the release it
 // judges and the release before it (COV-9) and publishes, per lane, whether the release is worse
-// beyond d; a maintainer commits it at registry/gates/steward/release/<grid>.yaml.
+// beyond d, at data/supplemental/steward/judgments/<grid>.json. The release job takes it from a
+// pinned dashboard commit, seals it (seal-judgments), and the release bot commits it at
+// registry/gates/steward/release/<grid>.yaml.
 const (
 	DirReleaseJudgments = "steward/release"
 	KindReleaseJudgment = "ReleaseGridJudgment"
@@ -27,12 +29,33 @@ const (
 type ReleaseJudgment struct {
 	Kind string `yaml:"kind"`
 	Grid string `yaml:"grid"`
-	// Release is the commit the grid judges, Previous the release before it.
+	// Release is the release the grid judges, Previous the release before it.
 	Release  string `yaml:"release"`
 	Previous string `yaml:"previous"`
 	// Missing counts the grid's missing points at its deadline.
 	Missing int         `yaml:"missing"`
 	Lanes   []LaneWorse `yaml:"lanes"`
+	// Dashboard is the accuracy-dashboard commit the judgment was taken from, SHA256 the
+	// file's hash there, and Seal the release job's seal of the other fields: a judgment is
+	// the dashboard's output at a pinned commit, never a file a person wrote.
+	Dashboard string `yaml:"dashboard,omitempty"`
+	SHA256    string `yaml:"sha256,omitempty"`
+	Seal      string `yaml:"seal,omitempty"`
+}
+
+// SealJudgment seals j.
+func (a *Assigner) SealJudgment(j *ReleaseJudgment) error {
+	j.Seal = ""
+	s, err := a.SealDoc("release-judgment", j)
+	j.Seal = s
+	return err
+}
+
+// JudgmentSealed reports whether j carries the release job's seal.
+func (a *Assigner) JudgmentSealed(j *ReleaseJudgment) bool {
+	c := *j
+	c.Seal = ""
+	return a.SealedDoc("release-judgment", &c, j.Seal)
 }
 
 // LaneWorse is whether the release is worse than the one before it beyond d on a lane.
@@ -57,7 +80,12 @@ func (j *ReleaseJudgment) Regressed() bool {
 
 // LoadReleaseJudgments reads the judgments under gates, by grid id.
 func LoadReleaseJudgments(gates string) (map[string]*ReleaseJudgment, error) {
-	paths, err := filepath.Glob(filepath.Join(gates, DirReleaseJudgments, "*.yaml"))
+	return LoadReleaseJudgmentsIn(filepath.Join(gates, DirReleaseJudgments))
+}
+
+// LoadReleaseJudgmentsIn reads the judgments in dir, by grid id.
+func LoadReleaseJudgmentsIn(dir string) (map[string]*ReleaseJudgment, error) {
+	paths, err := filepath.Glob(filepath.Join(dir, "*.yaml"))
 	if err != nil {
 		return nil, err
 	}
@@ -98,15 +126,24 @@ type CarryInputs struct {
 	Sets func(candidate string) (*coefficient.Set, error)
 	// At returns a registry set at a release commit.
 	At func(commit, set string) (*coefficient.Set, error)
-	// Lapsed names the chips with a refresh item open past its window (LIF-9).
+	// Lapsed names the chips with a refresh item open past its window, or whose steward is
+	// inactive (LIF-9).
 	Lapsed map[string]bool
+	// Times says which release grids are closed; each closed one must have a judgment.
+	Times *steward.Times
+	// Seals verifies the seals of the judgments and the verdicts.
+	Seals *Assigner
 }
 
 // CarryForward lists the values the release must carry (VAL-6 Reach): for each stewarded chip
 // and engine whose record is active and not lapsed (LIF-9), and whose latest judged release grid
 // shows a regression, every value a passing steward candidate drawn after the last release grid
-// judged without one landed, at that release's value. It ends when a candidate drawn after the
-// regressed grid passes the gate. A value a maintainer landed is never carried.
+// judged without one landed, at that release's value; with no such grid, every value a passing
+// candidate drawn before the regressed grid landed, at the value of the release before the
+// regressed one. It ends when a candidate drawn after the regressed grid passes the gate. A
+// value a maintainer landed is never carried. A closed release grid without a sealed judgment,
+// or a passing verdict without its seal, is refused: a judgment missing would otherwise switch
+// the carry-forward off.
 func CarryForward(in CarryInputs) ([]Carry, error) {
 	type pair struct{ chip, engine string }
 	grids := map[pair][]*stewardship.Grid{}
@@ -122,9 +159,25 @@ func CarryForward(in CarryInputs) ([]Carry, error) {
 		}
 		var judged []*stewardship.Grid
 		for _, g := range gs {
-			if g.Type == stewardship.GridRelease && in.Judgments[g.ID()] != nil {
-				judged = append(judged, g)
+			if g.Type != stewardship.GridRelease {
+				continue
 			}
+			j := in.Judgments[g.ID()]
+			if j == nil {
+				st, err := in.Stewards.Status(g, in.Times)
+				if err != nil {
+					return nil, err
+				}
+				if st.Closed {
+					errs = append(errs, fmt.Errorf("release grid %s is closed and has no judgment; the release job seals the dashboard's judgment of it before the release (seal-judgments)", g.ID()))
+				}
+				continue
+			}
+			if !in.Seals.JudgmentSealed(j) || j.Grid != g.ID() || j.Release != g.Judges {
+				errs = append(errs, fmt.Errorf("the judgment of release grid %s is not the one the release job sealed for it", g.ID()))
+				continue
+			}
+			judged = append(judged, g)
 		}
 		sort.Slice(judged, func(i, j int) bool { return judged[i].Index < judged[j].Index })
 		if len(judged) == 0 || !in.Judgments[judged[len(judged)-1].ID()].Regressed() {
@@ -137,9 +190,6 @@ func CarryForward(in CarryInputs) ([]Carry, error) {
 				clean = g
 			}
 		}
-		if clean == nil {
-			continue // no release was judged without a regression, so no value is there to carry
-		}
 		var proposed []*StewardCandidate
 		refreshed := false
 		for _, g := range gs {
@@ -147,17 +197,24 @@ func CarryForward(in CarryInputs) ([]Carry, error) {
 			if g.Type != stewardship.GridCandidate || v == nil || c == nil || !v.Passed {
 				continue
 			}
+			if !in.Seals.VerdictSealed(v) {
+				errs = append(errs, fmt.Errorf("verdict %s is not the one the gate job sealed", v.Candidate))
+				continue
+			}
 			switch {
 			case g.DrawnAt > regressed.DrawnAt:
 				refreshed = true
-			case g.DrawnAt > clean.DrawnAt:
+			case clean == nil || g.DrawnAt > clean.DrawnAt:
 				proposed = append(proposed, c)
 			}
 		}
 		if refreshed {
 			continue
 		}
-		since := in.Judgments[clean.ID()].Release
+		since := in.Judgments[regressed.ID()].Previous
+		if clean != nil {
+			since = in.Judgments[clean.ID()].Release
+		}
 		for _, c := range proposed {
 			cs, err := in.Sets(c.ID)
 			if err != nil {

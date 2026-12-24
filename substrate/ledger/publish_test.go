@@ -96,6 +96,41 @@ func TestRefreshWindowClosesAtTheSecondMinorCut(t *testing.T) {
 	}
 }
 
+// A steward whose items let two windows lapse, an item open past its window or one closed only
+// after it, is inactive: no item opens for it. One lapsed window, or an item closed in time, does
+// not count (LIF-9).
+func TestTwoLapsedWindowsMakeTheStewardInactive(t *testing.T) {
+	st := stewardGrids(t)
+	cuts := []steward.Cut{{Version: "v1.1.0", At: "2027-02-01T00:00:00Z"}, {Version: "v1.2.0", At: "2027-03-01T00:00:00Z"}}
+	plan, _ := ledger.PlanRefresh(st, []ledger.Finding{{Chip: "example-npu", Engine: "vllm", Trigger: "fit_available"},
+		{Chip: "example-npu", Engine: "vllm", Trigger: "prices_moved"}}, nil, nil)
+	issues := asIssues(plan.Open, "2027-01-10T00:00:00Z") // each window closes at v1.2.0
+	again := []ledger.Finding{{Chip: "example-npu", Engine: "vllm", Trigger: "disagreement"}}
+	for name, c := range map[string]struct {
+		closedAt []string // "" leaves the item open
+		inactive bool
+	}{
+		"both open past the window":    {[]string{"", ""}, true},
+		"one closed late, one open":    {[]string{"2027-03-02T00:00:00Z", ""}, true},
+		"one closed in time, one open": {[]string{"2027-02-15T00:00:00Z", ""}, false},
+		"both closed in time":          {[]string{"2027-02-15T00:00:00Z", "2027-02-20T00:00:00Z"}, false},
+	} {
+		is := append([]ledger.Issue{}, issues...)
+		for i, at := range c.closedAt {
+			if at != "" {
+				is[i].State, is[i].ClosedAt = "CLOSED", at
+			}
+		}
+		p, err := ledger.PlanRefresh(st, again, is, cuts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.IsInactive("example-npu") != c.inactive || (len(p.Open) == 0) != c.inactive {
+			t.Errorf("%s: inactive %v (%v), opened %d", name, p.IsInactive("example-npu"), p.Inactive, len(p.Open))
+		}
+	}
+}
+
 // The calibrated condition holds only when the chip's conformance runs select nothing below
 // calibrated; with no run it is not evaluated and does not hold.
 func TestCalibratedConditionIsTheMethodTest(t *testing.T) {
@@ -131,8 +166,9 @@ coefficients:
 `, steward, maintainer)
 }
 
-// carryFixture is a steward whose release grid 1 was judged clean, whose candidate (grid 2)
-// passed and landed 1100, and whose release grid 3 was judged with the given missing points.
+// carryFixture is a steward whose release grid 1 (v1.0.0) was judged clean, whose candidate
+// (grid 2) passed and landed 1100, and whose release grid 3 (v1.2.0) was judged with the given
+// missing points; every judgment and verdict carries its seal.
 func carryFixture(t *testing.T, missing int, extra ...stewardship.Grid) ledger.CarryInputs {
 	st := stewardGrids(t, append([]stewardship.Grid{grid(stewardship.GridRelease, "vllm", "2027-01-01T00:00:00Z"),
 		grid(stewardship.GridCandidate, "vllm", "2027-02-01T00:00:00Z"), grid(stewardship.GridRelease, "vllm", "2027-04-01T00:00:00Z")}, extra...)...)
@@ -143,10 +179,12 @@ func carryFixture(t *testing.T, missing int, extra ...stewardship.Grid) ledger.C
 		}
 		return s
 	}
-	in := ledger.CarryInputs{Stewards: st, Lapsed: map[string]bool{},
+	a := ledger.SealingAssigner(t)
+	in := ledger.CarryInputs{Stewards: st, Lapsed: map[string]bool{}, Seals: a,
+		Times: &steward.Times{Kind: "StewardshipTimes", At: "2027-12-01T00:00:00Z", Cuts: []steward.Cut{{Version: "v1.3.0", At: "2027-04-02T00:00:00Z"}}},
 		Judgments: map[string]*ledger.ReleaseJudgment{
-			"example-npu-vllm-1": {Grid: "example-npu-vllm-1", Release: "r1"},
-			"example-npu-vllm-3": {Grid: "example-npu-vllm-3", Release: "r2", Missing: missing}},
+			"example-npu-vllm-1": {Grid: "example-npu-vllm-1", Release: "v1.0.0", Previous: "v0.9.0"},
+			"example-npu-vllm-3": {Grid: "example-npu-vllm-3", Release: "v1.2.0", Previous: "v1.1.0", Missing: missing}},
 		Candidates: map[string]*ledger.StewardCandidate{}, Verdicts: map[string]*ledger.StewardVerdict{},
 		Sets: func(string) (*coefficient.Set, error) { return set(1100), nil },
 		At:   func(string, string) (*coefficient.Set, error) { return set(1200), nil }}
@@ -156,7 +194,22 @@ func carryFixture(t *testing.T, missing int, extra ...stewardship.Grid) ledger.C
 			in.Verdicts[g.Candidate] = &ledger.StewardVerdict{Candidate: g.Candidate, Passed: true}
 		}
 	}
+	reseal(t, in)
 	return in
+}
+
+// reseal seals every judgment and verdict of in, as the release and gate jobs do.
+func reseal(t *testing.T, in ledger.CarryInputs) {
+	for _, j := range in.Judgments {
+		if err := in.Seals.SealJudgment(j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, v := range in.Verdicts {
+		if err := in.Seals.SealVerdict(v); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // A release grid with a regression makes later releases carry, for each value the steward
@@ -172,7 +225,7 @@ func TestARegressionCarriesTheLastUnregressedValues(t *testing.T) {
 		return out
 	}
 	got := carries(carryFixture(t, 1))
-	if len(got) != 1 || got[0].Entry != "cost-model-example/example_step_overhead" || got[0].Since != "r1" || got[0].Want == nil || got[0].Want.Value != 1200 {
+	if len(got) != 1 || got[0].Entry != "cost-model-example/example_step_overhead" || got[0].Since != "v1.0.0" || got[0].Want == nil || got[0].Want.Value != 1200 {
 		t.Fatalf("carries: %+v", got)
 	}
 	if got := carries(carryFixture(t, 0)); len(got) != 0 {
@@ -186,10 +239,29 @@ func TestARegressionCarriesTheLastUnregressedValues(t *testing.T) {
 	if got := carries(carryFixture(t, 1, grid(stewardship.GridCandidate, "vllm", "2027-05-01T00:00:00Z"))); len(got) != 0 {
 		t.Errorf("a refresh that passed after the regression still carries %+v", got)
 	}
+	// With no clean release grid, the release before the regressed one is the value carried.
 	noClean := carryFixture(t, 1)
 	noClean.Judgments["example-npu-vllm-1"].Missing = 2
-	if got := carries(noClean); len(got) != 0 {
-		t.Errorf("with no clean release grid, carries %+v", got)
+	reseal(t, noClean)
+	if got := carries(noClean); len(got) != 1 || got[0].Since != "v1.1.0" {
+		t.Errorf("with no clean release grid, carries %+v, want v1.1.0's value", got)
+	}
+	// A closed release grid without a judgment, or a judgment or verdict nobody sealed, is
+	// refused, never read as no regression.
+	for name, f := range map[string]func(ledger.CarryInputs){
+		"no judgment":        func(in ledger.CarryInputs) { delete(in.Judgments, "example-npu-vllm-3") },
+		"an edited judgment": func(in ledger.CarryInputs) { in.Judgments["example-npu-vllm-3"].Missing = 0 },
+		"an edited verdict": func(in ledger.CarryInputs) {
+			for _, v := range in.Verdicts {
+				v.Reason = "edited"
+			}
+		},
+	} {
+		in := carryFixture(t, 1)
+		f(in)
+		if _, err := ledger.CarryForward(in); err == nil {
+			t.Errorf("%s: carried without refusing", name)
+		}
 	}
 
 	dir := t.TempDir()
@@ -199,11 +271,111 @@ func TestARegressionCarriesTheLastUnregressedValues(t *testing.T) {
 		}
 	}
 	write(1100, 1)
-	if err := ledger.CheckCarried(got, dir); err == nil || !strings.Contains(err.Error(), "carries release r1's value 1200") {
+	if err := ledger.CheckCarried(got, dir); err == nil || !strings.Contains(err.Error(), "carries release v1.0.0's value 1200") {
 		t.Errorf("a release holding the steward's regressed value: %v", err)
 	}
 	write(1200, 2)
 	if err := ledger.CheckCarried(got, dir); err != nil {
 		t.Errorf("a release carrying the value, with a maintainer's value changed: %v", err)
+	}
+}
+
+// A release's price changes on a chip are its registry entries that apply to the chip, and every
+// other price input: the cost model, the chip's hardware entry, the gate defaults, the method
+// vocabulary, the contracts, the engine's lowering and its upstream release (LIF-9, COV-14). A
+// test file, another chip's entry and an entry scoped to another chip move nothing.
+func TestPriceChangesNameEveryPriceInput(t *testing.T) {
+	tree := func(files map[string]string) string {
+		root := t.TempDir()
+		base := map[string]string{
+			"substrate/registry/coefficients/cost-model-example.yaml": setYAML(1100, 1),
+			"substrate/kernel/k.go":                                   "package kernel",
+			"substrate/catalog/hardware/example-npu.yaml":             "{}",
+			"substrate/catalog/hardware/h100.yaml":                    "{}",
+			"substrate/registry/gates/defaults.yaml":                  "min_points: 10",
+			"substrate/contracts/vocab/v.go":                          "package vocab",
+			"stack.json":                                              `{"engines": [{"kind": "vllm", "version": "0.35.0"}]}`,
+		}
+		for k, v := range files {
+			base[k] = v
+		}
+		for rel, body := range base {
+			p := filepath.Join(root, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root
+	}
+	from := tree(nil)
+	for name, c := range map[string]struct {
+		files    map[string]string
+		lowered  bool
+		want     string
+		upgraded bool
+	}{
+		"nothing":             {nil, false, "", false},
+		"a test file":         {map[string]string{"substrate/kernel/k_test.go": "package kernel"}, false, "", false},
+		"another chip":        {map[string]string{"substrate/catalog/hardware/h100.yaml": "{a: 1}"}, false, "", false},
+		"the steward's entry": {map[string]string{"substrate/registry/coefficients/cost-model-example.yaml": setYAML(1200, 1)}, false, "cost-model-example/example_step_overhead", false},
+		"the cost model":      {map[string]string{"substrate/kernel/k.go": "package kernel // changed"}, false, "the cost model (substrate/kernel)", false},
+		"the hardware entry":  {map[string]string{"substrate/catalog/hardware/example-npu.yaml": "{a: 1}"}, false, "the hardware entry of example-npu", false},
+		"the gate defaults":   {map[string]string{"substrate/registry/gates/defaults.yaml": "min_points: 12"}, false, "the gate defaults", false},
+		"the vocabulary":      {map[string]string{"substrate/contracts/vocab/v.go": "package vocab // changed"}, false, "the method vocabulary, the contracts", false},
+		"the lowering":        {nil, true, "the lowering of vllm", false},
+		"the engine release":  {map[string]string{"stack.json": `{"engines": [{"kind": "vllm", "version": "0.36.0"}]}`}, false, "the engine release of vllm (0.35.0 to 0.36.0)", true},
+	} {
+		got, upgraded, err := ledger.PriceChanges(from, tree(c.files), "example-npu", "vllm", c.lowered)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(got, ", ") != c.want || upgraded != c.upgraded {
+			t.Errorf("%s: %q (upgraded %v), want %q (%v)", name, got, upgraded, c.want, c.upgraded)
+		}
+	}
+}
+
+// The substrate's own findings on a stewarded chip (LIF-9): an entry of the chip below calibrated
+// while the ledger holds fit units on it is fit_available, an entry keyed to a kernel no engine
+// release publishes is unmatched_entry, and a space in force that does not cover a requirement is
+// coverage_drift.
+func TestStewardFindingsNameEachTrigger(t *testing.T) {
+	st := stewardGrids(t)
+	set, err := contracts.ParseCoefficientSet("set", []byte(`kind: CoefficientSet
+name: cost-model-example
+coefficients:
+  - example_step_overhead: {value: 1, units: us_per_step, method: transferred, fitted: false, rationale: from a sibling chip, scope: {hardware: [example-npu]}}
+  - everywhere: {value: 1, units: us_per_step, method: assumed, fitted: false, rationale: an assumption, scope: {}}
+  - example_kernel: {value: 1, units: us_per_step, method: assumed, fitted: false, rationale: an assumption, scope: {hardware: [example-npu]}, kernel_impls: [{library: examplelib, variant: v, code_hash: `+strings.Repeat("ab", 32)+`}]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcs := &ledger.Sources{Sources: []ledger.Source{{ID: "example-npu-data", Stewarded: &ledger.Stewarded{Chip: "example-npu"}}}}
+	in := ledger.FindingSources{Stewards: st, Sources: srcs, Sets: map[string]*coefficient.Set{"cost-model-example": set},
+		Fit: &ledger.Published{Units: []string{"u1"}}, Units: map[string][]ledger.Unit{"example-npu-data": {{UnitID: "u1"}}},
+		Required: &steward.Required{Kind: "RequiredConfigurations", Requirements: []steward.Requirement{{Chip: "example-npu", Engine: "vllm",
+			Model: "m", Layout: stewardship.Layout{TP: 8, PP: 1, DP: 1}, From: "a dashboard point"}}}}
+	triggers := func(in ledger.FindingSources) string {
+		f, err := ledger.StewardFindings(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, x := range f {
+			out = append(out, x.Engine+":"+x.Trigger)
+		}
+		return strings.Join(out, " ")
+	}
+	if got := triggers(in); got != ":fit_available :fit_available :unmatched_entry vllm:coverage_drift" {
+		t.Errorf("findings %q", got)
+	}
+	in.Fit = &ledger.Published{Units: []string{"u2"}}
+	in.Required = nil
+	if got := triggers(in); got != ":unmatched_entry" {
+		t.Errorf("with no fit unit on the chip and no requirement: %q", got)
 	}
 }

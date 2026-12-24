@@ -21,7 +21,9 @@ const (
 
 // Triggers are the conditions that open a refresh item, each with what it says.
 var Triggers = map[string]string{
-	"lane_regression": "an engine moved to a new upstream commit and the whole-run gate, or the chip's release grid, shows a lane worse than the margin of VAL-6",
+	"engine_upgrade":  "an engine moved to a new upstream commit and the chip's release grid shows a lane worse than the margin of VAL-6",
+	"lane_regression": "the chip's release grid shows a lane worse than the margin of VAL-6, or a missing point",
+	"coverage_drift":  "the chip's space in force no longer covers a conformance scenario or dashboard model and layout it must (D12)",
 	"unmatched_entry": "a kernel hash change leaves one of the chip's entries unmatched (VAL-8)",
 	"fit_available":   "a fit_available entry appears for the chip (VAL-2)",
 	"disagreement":    "independent and stewarded units on the chip disagree beyond the margin of VAL-6 (COV-14)",
@@ -43,18 +45,35 @@ type Finding struct {
 	Detail  string `yaml:"detail" json:"detail"`
 }
 
-// Issue is a refresh item as `gh issue list --json number,state,body,createdAt` prints it.
+// Issue is a refresh item as `gh issue list --json number,state,body,createdAt,closedAt` prints it.
 type Issue struct {
 	Number    int    `json:"number"`
 	State     string `json:"state"`
 	Body      string `json:"body"`
 	CreatedAt string `json:"createdAt"`
+	ClosedAt  string `json:"closedAt"`
 }
+
+// LapsedToInactive is the number of lapsed windows after which a steward is inactive (LIF-9).
+const LapsedToInactive = 2
 
 // RefreshPlan is what the nightly job does: the items it opens, and the state of each open one.
 type RefreshPlan struct {
 	Open  []NewItem   `json:"open"`
 	Items []ItemState `json:"items"`
+	// Inactive are the stewarded chips whose record is marked inactive or whose items have let
+	// LapsedToInactive windows lapse: an item open or closed after its window closed.
+	Inactive []string `json:"inactive"`
+}
+
+// IsInactive reports whether chip's steward is inactive under the plan.
+func (p *RefreshPlan) IsInactive(chip string) bool {
+	for _, c := range p.Inactive {
+		if c == chip {
+			return true
+		}
+	}
+	return false
 }
 
 // NewItem is an item to open.
@@ -90,14 +109,14 @@ func marker(chip, engine, trigger string) string {
 // item already holds its chip, engine and trigger, so a night that finds the same condition
 // again opens nothing (idempotent). It reports every open item's window against the cuts.
 func PlanRefresh(st *steward.Stewards, findings []Finding, issues []Issue, cuts []steward.Cut) (*RefreshPlan, error) {
-	plan := &RefreshPlan{Open: []NewItem{}, Items: []ItemState{}}
+	plan := &RefreshPlan{Open: []NewItem{}, Items: []ItemState{}, Inactive: []string{}}
 	open := map[string]bool{}
+	lapsed := map[string]int{}
 	for _, is := range issues {
 		m := markerRe.FindStringSubmatch(is.Body)
-		if m == nil || !strings.EqualFold(is.State, "open") {
+		if m == nil {
 			continue
 		}
-		open[m[0]] = true
 		r, ok := st.Steward(m[1])
 		if !ok {
 			continue
@@ -106,11 +125,27 @@ func PlanRefresh(st *steward.Stewards, findings []Finding, issues []Issue, cuts 
 		if err != nil {
 			return nil, fmt.Errorf("issue %d: createdAt %q is not an RFC 3339 time", is.Number, is.CreatedAt)
 		}
+		c, closes := WindowCloses(opened, r.RefreshWindowReleases, cuts)
+		if !strings.EqualFold(is.State, "open") {
+			closed, err1 := time.Parse(time.RFC3339, is.ClosedAt)
+			at, err2 := time.Parse(time.RFC3339, c.At)
+			if closes && err1 == nil && err2 == nil && closed.After(at) {
+				lapsed[m[1]]++
+			}
+			continue
+		}
+		open[m[0]] = true
 		s := ItemState{Number: is.Number, Chip: m[1], Engine: m[2], Trigger: m[3], Opened: is.CreatedAt}
-		if c, ok := WindowCloses(opened, r.RefreshWindowReleases, cuts); ok {
+		if closes {
 			s.ClosesAt, s.Lapsed = c.Version, true
+			lapsed[m[1]]++
 		}
 		plan.Items = append(plan.Items, s)
+	}
+	for _, chip := range sortedKeys(st.Records()) {
+		if st.Records()[chip].Inactive || lapsed[chip] >= LapsedToInactive {
+			plan.Inactive = append(plan.Inactive, chip)
+		}
 	}
 	for _, f := range findings {
 		desc, ok := Triggers[f.Trigger]
@@ -118,7 +153,7 @@ func PlanRefresh(st *steward.Stewards, findings []Finding, issues []Issue, cuts 
 			return nil, fmt.Errorf("finding on %s: trigger %q is not one of LIF-9's", f.Chip, f.Trigger)
 		}
 		r, ok := st.Steward(f.Chip)
-		if !ok || r.Inactive {
+		if !ok || plan.IsInactive(f.Chip) {
 			continue
 		}
 		m := marker(f.Chip, f.Engine, f.Trigger)

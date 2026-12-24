@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/stewardship"
 )
 
 // Cases are the fixtures under testdata/cases, each an overlay of a catalog, with what Check
@@ -251,6 +253,114 @@ func TestRecordMembershipRecordsDepartures(t *testing.T) {
 	for date, want := range map[string]bool{"2027-01-11": true, "2027-02-11": false} {
 		if got, _ := m.ActsFor("example-accelerators/stewards", "b", date, 1); got != want {
 			t.Errorf("b on %s acts %v, want %v", date, got, want)
+		}
+	}
+}
+
+// D12: coverage is held at merge. A space the merge base holds is not refused for a requirement
+// added later; that drift is a refresh finding (CoverageGaps). A space new against the base is.
+func TestCoverageIsHeldOnlyOnSpacesNewAgainstTheBase(t *testing.T) {
+	root, in := fixture(t, "uncovered")
+	st, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gaps := CoverageGaps(st, in.Required); len(gaps) != 1 {
+		t.Errorf("coverage gaps %v, want the one space", gaps)
+	}
+	in.Base = root
+	files, err := Check(root, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(files); got != "" {
+		t.Errorf("a merged space was refused for coverage: %s", got)
+	}
+	in.Base, _ = fixture(t, "ok")
+	if err := os.Remove(filepath.Join(in.Base, SpacesDir, "example-npu-vllm-v1.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	files, _ = Check(root, in)
+	if got := lines(files); !strings.Contains(got, "no configuration runs tiny-llm") {
+		t.Errorf("a space new against the base was not judged for coverage: %q", got)
+	}
+}
+
+// D12: a draw is recorded once, a release draws one grid per chip and engine, and a committed
+// grid passes only as the copy of its recorded draw.
+func TestOnlyARecordedDrawIsAGrid(t *testing.T) {
+	root, in := fixture(t, "attempts")
+	st, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := *st.Grids()[0]
+	d := &Draws{Kind: DrawsKind}
+	if err := d.Record([]*stewardship.Grid{&g}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Record([]*stewardship.Grid{&g}); err == nil {
+		t.Error("a grid was recorded twice")
+	}
+	second := g
+	second.Index++
+	if err := d.Record([]*stewardship.Grid{&second}); err == nil || !strings.Contains(err.Error(), "a release draws one") {
+		t.Errorf("a second release grid for %s: %v", g.Judges, err)
+	}
+	for name, c := range map[string]struct {
+		draws *Draws
+		want  string
+	}{
+		"recorded":     {d, ""},
+		"not recorded": {&Draws{Kind: DrawsKind}, "is not the draw the drawing job recorded"},
+		"edited":       {&Draws{Kind: DrawsKind, Grids: []stewardship.Grid{func() stewardship.Grid { e := g; e.DrawnAt = "2027-01-03T00:00:00Z"; return e }()}}, "is not the draw the drawing job recorded"},
+	} {
+		in.Draws = c.draws
+		files, err := Check(root, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lines(files); (c.want == "" && got != "") || !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// LIF-8: a new space's approver is the person whose standing APPROVED review GitHub holds, with
+// write access, and is judged on the day of that review, not the day the file states.
+func TestTheApproverIsTheGitHubReviewer(t *testing.T) {
+	root, in := fixture(t, "ok")
+	// example-maintainer left the team on 2026-10-01; the second MINOR cut since, on 2026-11-30,
+	// closed its window, so it may approve on the file's day (2026-12-01) and not before.
+	in.Membership = &Membership{Kind: "TeamMembership",
+		Teams:    []Team{{Team: "example-accelerators/stewards", Members: []string{"example-engineer"}, Departed: []Departure{{Login: "example-maintainer", Left: "2026-10-01"}}}},
+		Releases: []Release{{"v1.5.0", "2026-11-10"}, {"v1.6.0", "2026-11-30"}}}
+	review := func(login, state, at, perm string) Review {
+		return Review{Login: login, State: state, SubmittedAt: at, Permission: perm}
+	}
+	for _, c := range []struct {
+		name    string
+		reviews []Review
+		want    string
+	}{
+		{"approved", []Review{review("example-maintainer", "APPROVED", "2026-12-02T10:00:00Z", "write")}, ""},
+		{"approved, then a comment", []Review{review("example-maintainer", "APPROVED", "2026-12-02T10:00:00Z", "maintain"),
+			review("example-maintainer", "COMMENTED", "2026-12-03T10:00:00Z", "maintain")}, ""},
+		{"no review", nil, "GitHub holds no standing APPROVED review"},
+		{"another approver", []Review{review("example-other", "APPROVED", "2026-12-02T10:00:00Z", "admin")}, "GitHub holds no standing APPROVED review"},
+		{"read access only", []Review{review("example-maintainer", "APPROVED", "2026-12-02T10:00:00Z", "read")}, "GitHub holds no standing APPROVED review"},
+		{"changes requested after", []Review{review("example-maintainer", "APPROVED", "2026-12-02T10:00:00Z", "write"),
+			review("example-maintainer", "CHANGES_REQUESTED", "2026-12-03T10:00:00Z", "write")}, "GitHub holds no standing APPROVED review"},
+		{"approved while acting for the steward", []Review{review("example-maintainer", "APPROVED", "2026-11-15T10:00:00Z", "write")},
+			"example-maintainer acts for the steward"},
+	} {
+		in.Approvals = &Approvals{Kind: ApprovalsKind, Reviews: c.reviews}
+		files, err := Check(root, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lines(files); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }

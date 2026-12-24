@@ -7,7 +7,7 @@ chip: example-npu
 engine: vllm
 space_version: 1
 index: 1
-judges: 89abcdef0123456789abcdef0123456789abcdef
+judges: v1.1.0
 drawn_at: "2027-01-04T00:00:00Z"
 deadline_not_before: "2027-03-05T00:00:00Z"
 partition_version: 2

@@ -116,6 +116,24 @@ type StewardVerdict struct {
 	Lanes   []LaneOutcome `yaml:"lanes"`
 	Passed  bool          `yaml:"passed"`
 	Reason  string        `yaml:"reason"`
+	// Seal is the partition secret's seal of the other fields (Assigner.SealDoc): only the
+	// gate job writes a verdict, and the release job refuses one it did not seal.
+	Seal string `yaml:"seal"`
+}
+
+// SealVerdict seals v.
+func (a *Assigner) SealVerdict(v *StewardVerdict) error {
+	v.Seal = ""
+	s, err := a.SealDoc("steward-verdict", v)
+	v.Seal = s
+	return err
+}
+
+// VerdictSealed reports whether v carries the gate job's seal.
+func (a *Assigner) VerdictSealed(v *StewardVerdict) bool {
+	c := *v
+	c.Seal = ""
+	return a.SealedDoc("steward-verdict", &c, v.Seal)
 }
 
 var (

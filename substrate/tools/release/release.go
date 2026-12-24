@@ -39,6 +39,9 @@ type Env struct {
 	// TagPublished reports whether a release tag of a repository is on its remote. Stage
 	// requires it for every layer below before it pins to that layer's tag.
 	TagPublished func(repo, tag string) bool
+	// Support returns the dashboard's support.json for the simulator's release tag, nil when
+	// the dashboard has published none (COV-14); nil leaves the levels out of the notes.
+	Support func(tag string) ([]byte, error)
 }
 
 // DeferralFile is the pin-by-commit deferral. It is removed in the change that re-pins to
@@ -184,7 +187,17 @@ func Plan(env Env, lock *StackLock, dirs map[string]string, base string) ([]Step
 				st.Refusals = append(st.Refusals, CheckSubstrateBound(requirement(mf, Repos["blis-substrate"].Module, tags["blis-substrate"]), simSubstrate(lock, dirs, tags, simOutside))...)
 			}
 		}
-		notes, err := Notes(env.Registry, st, dir)
+		var levels []string
+		if env.Support != nil && info.Kind == KindSimulator && st.Prev != "" {
+			support, err := env.Support(st.Prev)
+			if err != nil {
+				return nil, err
+			}
+			if levels, err = supportLevels(support, st.Prev); err != nil {
+				return nil, err
+			}
+		}
+		notes, err := Notes(env.Registry, st, dir, levels)
 		if err != nil {
 			return nil, err
 		}

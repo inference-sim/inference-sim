@@ -33,7 +33,7 @@
 //	    or submission at the merge base is changed or removed; and VAL-6's: each passing steward
 //	    verdict the pull request adds lands values that hash to its pre-registration. BASE and
 //	    DIR are catalog/ledger of a substrate tree, whose registry/gates it also reads.
-//	ledger validate [-require FILE] [-members FILE] [-base DIR] CATALOG [FILE...]
+//	ledger validate [-require FILE] [-members FILE] [-base DIR] [-draws FILE] [-approvals FILE] CATALOG [FILE...]
 //	    Check the stewardship records, measurement spaces, grids and submitted attempts of
 //	    CATALOG, or only FILEs, as validate-catalog does in CI, printing the same lines (LIF-8,
 //	    D12). Offline; no secret.
@@ -48,15 +48,24 @@
 //	    Print the content hash of a steward's candidate values: the set's entries scoped to CHIP.
 //	ledger preregister -id ID -chip CHIP -engine ENGINE -out FILE SET_FILE
 //	    Write a steward's pre-registration of the candidate in SET_FILE (VAL-6, D12).
-//	ledger draw-grids (-release COMMIT | -candidate ID) -at TIME [-times FILE] -out DIR LEDGER   (seed-holding)
-//	    Draw the release grids of the active stewarded chips, or a candidate's grid (D12).
-//	ledger steward-gate -candidate ID -set FILE [-lanes FILE] -times FILE -out FILE LEDGER   (seed-holding)
-//	    Write the gate's verdict on a steward's candidate after its grid's deadline (VAL-6).
-//	ledger support-inputs -release COMMIT -registry DIR [-previous DIR] [-lowered ENGINE]... [-conformance CHIP/ENGINE=RESULT]... -times FILE [-out FILE] LEDGER
+//	ledger draw-grids (-release VERSION | -candidate ID) -draws FILE -at TIME [-times FILE] [-issues FILE] -out DIR LEDGER   (seed-holding)
+//	    Draw the release grids of the active stewarded chips, or a candidate's grid (D12),
+//	    counting the grids drawn so far from the draws record.
+//	ledger record-draws -record FILE GRID...
+//	    Append drawn grids to the draws record (D12); the record-draws job pushes it.
+//	ledger steward-gate -candidate ID -set FILE [-lanes FILE] -times FILE -draws FILE -out FILE LEDGER   (seed-holding)
+//	    Write the gate's sealed verdict on a steward's candidate after its grid's deadline (VAL-6).
+//	ledger support-inputs -release VERSION=COMMIT [-previous VERSION] (-tree VERSION=DIR... | -repo DIR) [-lowered VERSION=ENGINE,...]... -draws FILE -times FILE [-issues FILE] [-conformance CHIP/ENGINE=RESULT]... [-out FILE] LEDGER
 //	    What the substrate holds for each catalog chip and engine's support level at a release
 //	    (COV-14): priced, the calibrated condition, the steward, the price changes and the
-//	    release grids with their prospective anchor units and missing points. The dashboard's
-//	    scoring computes the level and the stewarded band from it. Offline.
+//	    release and candidate grids with their prospective units and missing points. The
+//	    dashboard's scoring computes the level and the stewarded band from it.
+//	ledger steward-findings [-registry DIR] [-require FILE] [-conformance RESULT]... LEDGER
+//	    The refresh findings the substrate sees by itself (LIF-9): fit_available,
+//	    unmatched_entry and coverage_drift. Offline.
+//	ledger seal-judgments -dashboard DIR -commit SHA -draws FILE -times FILE [-gates DIR] -out DIR LEDGER   (seed-holding)
+//	    Take the dashboard's judgment of each closed release grid from its checkout at SHA and
+//	    seal it, for the release (VAL-6 Reach, D12).
 //	ledger refresh-items -issues FILE -times FILE [-findings FILE]... CATALOG
 //	    The nightly job's refresh items (LIF-9): which to open, one per chip, engine and
 //	    trigger, and the window of each open one. Offline.
@@ -64,9 +73,10 @@
 //	    The TeamMembership record of the next night: the teams' members, and who left since.
 //	ledger teams CATALOG
 //	    Each active stewardship record's team and chips, for the nightly job.
-//	ledger carry-forward -issues FILE -times FILE [-gates DIR] [-coefficients DIR] CATALOG
+//	ledger carry-forward -issues FILE -times FILE -draws FILE [-judgments DIR] [-gates DIR] [-coefficients DIR] LEDGER   (seed-holding)
 //	    The release's check that a chip whose release grid shows a regression carries the last
-//	    unregressed release's value for each value its steward proposed since (VAL-6, D12).
+//	    unregressed release's value for each value its steward proposed since (VAL-6, D12),
+//	    from sealed judgments and verdicts.
 //	ledger generate-aliases -source S -reason TEXT -out FILE BASE DIR
 //	    Generate the alias table that pairs BASE's and DIR's identities for the same records.
 //	ledger scan-roles ROOT
@@ -153,7 +163,7 @@ func (u usageError) Error() string { return u.msg }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: ledger <ingest-inferencex|ingest-configiq|configiq-assets|ingest-vllm-perf|ingest-sglang-nightly|sglang-nightly-assets|ingest-sglang-traces|supplement-records|pin-supplement|feed|check|check-generated|check-base|validate|grid-status|attempt|fit-entry|candidate-hash|preregister|draw-grids|steward-gate|support-inputs|refresh-items|members|teams|carry-forward|generate-aliases|scan-roles|lint-workflows|release|join|partition-prep|check-report|candidate-units|measured-inferencex|aggregate|method-error|transfer-error> ...")
+		_, _ = fmt.Fprintln(stderr, "usage: ledger <ingest-inferencex|ingest-configiq|configiq-assets|ingest-vllm-perf|ingest-sglang-nightly|sglang-nightly-assets|ingest-sglang-traces|supplement-records|pin-supplement|feed|check|check-generated|check-base|validate|grid-status|attempt|fit-entry|candidate-hash|preregister|draw-grids|record-draws|steward-gate|support-inputs|steward-findings|seal-judgments|refresh-items|members|teams|carry-forward|generate-aliases|scan-roles|lint-workflows|release|join|partition-prep|check-report|candidate-units|measured-inferencex|aggregate|method-error|transfer-error> ...")
 		return 2
 	}
 	cmds := map[string]func([]string, io.Writer) error{
@@ -174,12 +184,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"candidate-hash":        cmdCandidateHash,
 		"preregister":           cmdPreregister,
 		"draw-grids":            cmdDrawGrids,
+		"record-draws":          cmdRecordDraws,
 		"steward-gate":          cmdStewardGate,
 		"support-inputs":        cmdSupportInputs,
 		"refresh-items":         cmdRefreshItems,
 		"members":               cmdMembers,
 		"teams":                 cmdTeams,
 		"carry-forward":         cmdCarryForward,
+		"seal-judgments":        cmdSealJudgments,
+		"steward-findings":      cmdStewardFindings,
 		"generate-aliases":      cmdGenerateAliases,
 		"scan-roles":            cmdScanRoles,
 		"lint-workflows":        cmdLintWorkflows,
@@ -523,7 +536,7 @@ func seedFromEnv() (string, error) {
 
 func cmdRelease(args []string, stdout io.Writer) error {
 	fs := flags("release")
-	out := fs.String("out", "", "directory to write fit.yaml and anchor.yaml into")
+	out := fs.String("out", "", "directory to write fit.yaml, anchor.yaml and stewarded.yaml into")
 	timesPath := fs.String("times", "", "the StewardshipTimes input that judges the attempts at drawn grids")
 	if err := parse(fs, args, 1, "release [-times FILE] -out DIR LEDGER"); err != nil {
 		return err
@@ -550,6 +563,13 @@ func cmdRelease(args []string, stdout io.Writer) error {
 		if err := os.WriteFile(filepath.Join(*out, string(r)+".yaml"), b, 0o644); err != nil {
 			return err
 		}
+	}
+	b, err := yamlBytes(a.Stewarded(l.Config, l.Units, lists), "# Written by the release job (design §10.2, D12). Do not edit.\n")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(*out, "stewarded.yaml"), b, 0o644); err != nil {
+		return err
 	}
 	_, _ = fmt.Fprintf(stdout, "published %d fit and %d anchor units\n",
 		len(lists[ledger.RoleFit].Units), len(lists[ledger.RoleAnchor].Units))

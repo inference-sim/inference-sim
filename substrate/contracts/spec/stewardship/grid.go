@@ -42,7 +42,8 @@ type Grid struct {
 	SpaceVersion int    `yaml:"space_version"`
 	// Index numbers the grids of the chip and engine from 1, in the order they were drawn.
 	Index int `yaml:"index"`
-	// Judges is what the grid judges: the release commit, or the candidate's values_sha256.
+	// Judges is what the grid judges: the release version (vX.Y.Z) the release job is cutting,
+	// which names the release before its tag and commit exist, or the candidate's values_sha256.
 	Judges string `yaml:"judges"`
 	// Candidate is the pre-registration a candidate grid judges; empty for a release grid.
 	Candidate string `yaml:"candidate,omitempty"`
@@ -71,9 +72,11 @@ func (g *Grid) Drawn() (time.Time, error) { return time.Parse(time.RFC3339, g.Dr
 func NotBefore(t time.Time) time.Time { return t.Add(DeadlineDays * 24 * time.Hour) }
 
 var (
-	hex64   = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	digest  = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	gridRef = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*-[1-9][0-9]*$`)
+	hex64  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	digest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	// ReleaseVersion is a release's version, the tag it is cut under.
+	ReleaseVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+	gridRef        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*-[1-9][0-9]*$`)
 )
 
 // Validate checks a grid on its own.
@@ -96,8 +99,8 @@ func (g *Grid) Validate() *validate.Problems {
 	}
 	switch g.Type {
 	case GridRelease:
-		if !commitRe.MatchString(g.Judges) {
-			p.Field("judges", "%q is not the full 40-digit release commit", g.Judges)
+		if !ReleaseVersion.MatchString(g.Judges) {
+			p.Field("judges", "%q is not a release version vX.Y.Z", g.Judges)
 		}
 		if g.Candidate != "" {
 			p.Field("candidate", "a release grid judges no candidate")

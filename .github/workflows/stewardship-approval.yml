@@ -1,0 +1,82 @@
+name: stewardship-approval
+
+# The approver of a measurement space (design LIF-8, D12) is the maintainer whose standing
+# APPROVED review of the pull request GitHub holds, with write access to the repository, and is
+# judged on the day of that review: never only the name and day the steward writes in
+# approval.by and approval.date. For each space the pull request adds, this job reads the
+# reviews and each reviewer's permission from the API and runs the catalog check with them
+# (`ledger validate -approvals`). It runs again on every review, so the check passes once the
+# approver approves. A maintainer makes it a required check (substrate/ledger/templates/README.md,
+# "Maintainer setup").
+#
+# Every action is pinned by commit (X21).
+
+on:
+  pull_request:
+    paths: ["substrate/catalog/stewardship/spaces/**"]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  GOTOOLCHAIN: local
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  approver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: substrate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The spaces this pull request adds
+        id: spaces
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git fetch -q --depth=1 origin "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/base"
+          git archive "$BASE_SHA:substrate" catalog | tar -x -C "$RUNNER_TEMP/base"
+          : > "$RUNNER_TEMP/new"
+          for f in catalog/stewardship/spaces/*.yaml; do
+            if [ -e "$f" ] && [ ! -e "$RUNNER_TEMP/base/$f" ]; then echo "$f" >> "$RUNNER_TEMP/new"; fi
+          done
+          if [ -s "$RUNNER_TEMP/new" ]; then echo "any=true" >> "$GITHUB_OUTPUT"; else echo "no new space"; fi
+      - if: steps.spaces.outputs.any == 'true'
+        uses: ./.github/actions/go-toolchain
+      - name: Each new space's approver approved it on GitHub (LIF-8)
+        if: steps.spaces.outputs.any == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          r="repos/$GITHUB_REPOSITORY"
+          gh api --paginate "$r/pulls/$PR/reviews" \
+            --jq '.[] | select(.submitted_at != null) | {login: .user.login, state, submitted_at}' | jq -s . > "$RUNNER_TEMP/reviews.json"
+          echo '{"kind": "SpaceApprovals", "reviews": []}' > "$RUNNER_TEMP/approvals.json"
+          for login in $(jq -r '.[].login' "$RUNNER_TEMP/reviews.json" | sort -u); do
+            perm=$(gh api "$r/collaborators/$login/permission" --jq .permission)
+            jq --arg l "$login" --arg p "$perm" --slurpfile rs "$RUNNER_TEMP/reviews.json" \
+              '.reviews += [$rs[0][] | select(.login == $l) | . + {permission: $p}]' "$RUNNER_TEMP/approvals.json" > "$RUNNER_TEMP/a"
+            mv "$RUNNER_TEMP/a" "$RUNNER_TEMP/approvals.json"
+          done
+          args=(-base "$RUNNER_TEMP/base/catalog" -approvals "$RUNNER_TEMP/approvals.json")
+          if git fetch -q --depth=1 origin stewardship-state && git show FETCH_HEAD:members.yaml > "$RUNNER_TEMP/members.yaml"; then
+            args+=(-members "$RUNNER_TEMP/members.yaml")
+          else
+            echo "::warning::stewardship-state holds no members.yaml yet; whether the approver acts for the steward is not judged"
+          fi
+          mapfile -t spaces < "$RUNNER_TEMP/new"
+          go run ./ledger/cmd/ledger validate "${args[@]}" catalog "${spaces[@]}"

@@ -1102,3 +1102,33 @@ func TestTagRefusesAStagedTipWithoutReleasableLedgerLists(t *testing.T) {
 		})
 	}
 }
+
+// The notes name the commits that move prices (LIF-9, LIF-3) and each chip's support level as
+// the dashboard scored the release before (COV-14).
+func TestNotesNamePriceMovesAndTheSupportLevels(t *testing.T) {
+	sim := newRepo(t, simMod)
+	sim.git("tag", "v0.16.0")
+	sim.write("substrate/kernel/step.go", "package kernel\n")
+	kernel := sim.commit("Reprice the step kernel")
+	sim.write("docs/guide.md", "x\n")
+	sim.commit("Reword the guide")
+	sim.write("stack.json", "{}\n")
+	stack := sim.commit("Move the vLLM release")
+	support := []byte(`{"release": {"tag": "v0.16.0"}, "levels": [{"chip": "example-npu", "engine": "vllm", "level": "steward-checked",
+		"evidence": "stewarded", "judged": {"tag": "v0.16.0"}}]}`)
+	levels, err := supportLevels(support, "v0.16.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes, err := Notes(registry(t), Step{Repo: "inference-sim", Prev: "v0.16.0", Head: stack, Tag: "v0.17.0"}, sim.dir, levels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moves := "## Changes that move prices\n\n- " + kernel[:12] + " Reprice the step kernel\n- " + stack[:12] + " Move the vLLM release\n"
+	if !strings.Contains(notes, moves) || !strings.Contains(notes, "- example-npu on vllm: steward-checked (judged v0.16.0, stewarded evidence)") {
+		t.Errorf("notes:\n%s", notes)
+	}
+	if got, _ := supportLevels(support, "v0.15.0"); len(got) != 1 || !strings.Contains(got[0], "are of v0.16.0, not v0.15.0") {
+		t.Errorf("levels of another release: %v", got)
+	}
+}
