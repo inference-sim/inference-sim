@@ -28,7 +28,8 @@ for each one concurrency of the space, drawn with it. A deployment is a configur
 its concurrency: every concurrency of one shares its role key. The
 job's bot commits the grid under `catalog/stewardship/grids/<chip>-<engine>-<index>.yaml`; a
 merged grid is never edited, and every job that holds the secret draws it again and refuses it
-if it differs. A space too small for a draw is reported and grows by a new space version.
+if it differs or its seal does not match. A space too small for a draw is reported and grows by
+a new space version.
 
 ### Grid fields
 
@@ -47,6 +48,7 @@ if it differs. A space too small for a draw is reported and grows by a new space
 | `partition_version` | yes | the partition version of the secret the grid was drawn with |
 | `seed_sha256` | yes | the SHA-256 of that secret |
 | `configurations` | yes | the drawn configurations, in the space's order |
+| `seal` | yes | the secret's HMAC over every other field; an edited grid does not verify |
 
 ## 2. Attempts are submitted
 

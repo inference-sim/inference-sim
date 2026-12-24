@@ -13,3 +13,4 @@ seed_sha256: 0c741364a9f124cb87d0364c3de4682bd45cb20707ba19dbce704bb1795fb839
 configurations:
   - {model: tiny-llm, layout: {tp: 1, pp: 1, dp: 1}, workload: chatbot, concurrency: 1}
   - {model: tiny-llm, layout: {tp: 1, pp: 1, dp: 1}, workload: chatbot, concurrency: 8}
+seal: 0798eaffe4538f429899b511dd18b57c42a975431c2a6e7eff5eb2391f3e7fe9

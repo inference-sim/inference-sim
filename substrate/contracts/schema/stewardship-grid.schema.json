@@ -60,6 +60,9 @@
         "partition_version": {
           "type": "integer"
         },
+        "seal": {
+          "type": "string"
+        },
         "seed_sha256": {
           "type": "string"
         },
@@ -84,6 +87,7 @@
         "judges",
         "kind",
         "partition_version",
+        "seal",
         "seed_sha256",
         "space_version",
         "type"

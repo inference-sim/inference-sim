@@ -56,6 +56,22 @@ func (s Seed) mac(msg string) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
+// seal returns the partition secret's HMAC over every field of g but its seal (Grid.Seal).
+func (s Seed) seal(g *stewardship.Grid) (string, error) {
+	var cs []any
+	for _, c := range g.Configurations {
+		cs = append(cs, c.String())
+	}
+	msg, err := Canonical(map[string]any{"purpose": "stewardship-grid-seal", "kind": g.Kind, "type": string(g.Type),
+		"chip": g.Chip, "engine": g.Engine, "space_version": g.SpaceVersion, "index": g.Index, "judges": g.Judges,
+		"candidate": g.Candidate, "drawn_at": g.DrawnAt, "deadline_not_before": g.DeadlineNotBefore,
+		"partition_version": g.PartitionVersion, "seed_sha256": g.SeedSHA256, "configurations": cs})
+	if err != nil {
+		return "", err
+	}
+	return s.mac(string(msg)), nil
+}
+
 // stewardRule returns the cut-points of the stewarded sources of chip, which share one rule.
 func (a *Assigner) stewardRule(chip string) (CutPoints, bool) {
 	for _, src := range sortedKeys(a.stewarded) {
@@ -139,6 +155,9 @@ func (a *Assigner) DrawGrid(d GridDraw, used map[string]bool) (*stewardship.Grid
 	for _, i := range at {
 		g.Configurations = append(g.Configurations, keys[i].Configuration)
 	}
+	if g.Seal, err = a.seed.seal(g); err != nil {
+		return nil, err
+	}
 	return g, nil
 }
 
@@ -172,8 +191,8 @@ func NextIndex(st *steward.Stewards, chip, engine string) int {
 }
 
 // VerifyGrid draws g again from its own inputs and refuses it unless the draw gives its
-// configurations: a grid the job did not draw, or whose inputs were edited, is not a drawn
-// grid (D12).
+// configurations and its seal matches: a grid the job did not draw, or whose inputs, draw
+// time or configurations were edited, is not a drawn grid (D12).
 func (a *Assigner) VerifyGrid(st *steward.Stewards, g *stewardship.Grid) error {
 	drawn, err := g.Drawn()
 	if err != nil {
@@ -186,10 +205,16 @@ func (a *Assigner) VerifyGrid(st *steward.Stewards, g *stewardship.Grid) error {
 	}
 	again, err := a.DrawGrid(GridDraw{Type: g.Type, Space: sp, Index: g.Index, Judges: g.Judges, Candidate: g.Candidate,
 		DrawnAt: drawn, Points: len(g.Configurations)}, used)
-	if err != nil || fmt.Sprint(again.Configurations) != fmt.Sprint(g.Configurations) {
+	if err != nil || fmt.Sprint(again.Configurations) != fmt.Sprint(g.Configurations) || !a.sealed(g) {
 		return fmt.Errorf("grid %s is not the draw the partition secret gives for its inputs; it was not drawn by the release or gate job, or was edited (D12)", g.ID())
 	}
 	return nil
+}
+
+// sealed reports whether g's seal is the partition secret's seal of its other fields.
+func (a *Assigner) sealed(g *stewardship.Grid) bool {
+	want, err := a.seed.seal(g)
+	return err == nil && hmac.Equal([]byte(want), []byte(g.Seal))
 }
 
 // VerifyGrids verifies every grid drawn under this partition secret (VerifyGrid). A grid of

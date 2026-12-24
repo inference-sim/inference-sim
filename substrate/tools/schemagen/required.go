@@ -220,7 +220,7 @@ var requiredKeys = map[string][]string{
 	"stewardship.Configuration":       {"concurrency", "layout", "model", "workload"},
 	"stewardship.Data":                {"sha256", "url"},
 	"stewardship.Fingerprint":         {"clocks", "driver", "firmware", "harness_commit", "host_cpu", "host_memory", "power"},
-	"stewardship.Grid":                {"chip", "configurations", "deadline_not_before", "drawn_at", "engine", "index", "judges", "kind", "partition_version", "seed_sha256", "space_version", "type"},
+	"stewardship.Grid":                {"chip", "configurations", "deadline_not_before", "drawn_at", "engine", "index", "judges", "kind", "partition_version", "seal", "seed_sha256", "space_version", "type"},
 	"stewardship.Layout":              {"dp", "pp", "tp"},
 	"stewardship.Record":              {"chips", "contact", "kind", "organization", "refresh_window_releases", "team"},
 	"stewardship.Set":                 {"concurrencies", "layouts", "models", "workloads"},

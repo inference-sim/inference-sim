@@ -54,6 +54,7 @@ func stewardGrids(t *testing.T, grids ...stewardship.Grid) *steward.Stewards {
 	for i, g := range grids {
 		index[g.Engine]++
 		g.Kind, g.Chip, g.SpaceVersion, g.Index, g.PartitionVersion, g.SeedSHA256 = stewardship.GridKind, "example-npu", 1, index[g.Engine], 1, strings.Repeat("0", 64)
+		g.Seal = strings.Repeat("1", 64)
 		g.Judges = strings.Repeat("ab", 20)
 		if g.Type == stewardship.GridCandidate {
 			g.Judges, g.Candidate = fmt.Sprintf("%064x", i), fmt.Sprintf("example-candidate-%d", i)

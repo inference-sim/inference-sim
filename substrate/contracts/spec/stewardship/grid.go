@@ -56,6 +56,9 @@ type Grid struct {
 	SeedSHA256       string `yaml:"seed_sha256"`
 	// Configurations are the drawn configurations, in the space's order.
 	Configurations []Configuration `yaml:"configurations"`
+	// Seal is the partition secret's HMAC over every other field, so a grid whose draw time,
+	// deadline or configurations were edited after the draw is refused.
+	Seal string `yaml:"seal"`
 }
 
 // ID is the grid's name: its file name without .yaml.
@@ -119,6 +122,9 @@ func (g *Grid) Validate() *validate.Problems {
 	}
 	if !hex64.MatchString(g.SeedSHA256) {
 		p.Field("seed_sha256", "%q is not a SHA-256", g.SeedSHA256)
+	}
+	if !hex64.MatchString(g.Seal) {
+		p.Field("seal", "%q is not an HMAC-SHA-256", g.Seal)
 	}
 	if len(g.Configurations) == 0 {
 		p.Field("configurations", "required: the drawn configurations")

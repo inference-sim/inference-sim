@@ -184,16 +184,27 @@ func TestGridIsAFunctionOfTheSecretAndItsInputs(t *testing.T) {
 func TestVerifyGridRefusesAGridTheSecretDidNotDraw(t *testing.T) {
 	_, st := gridCatalog(t, nil)
 	a := gridAssigner(t, "")
-	g, err := a.DrawGrid(GridDraw{Type: stewardship.GridRelease, Space: st.InForce()[0], Index: 1, Judges: strings.Repeat("ab", 20),
-		DrawnAt: time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC), Points: 10}, nil)
+	d := GridDraw{Type: stewardship.GridRelease, Space: st.InForce()[0], Index: 1, Judges: strings.Repeat("ab", 20),
+		DrawnAt: time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC), Points: 10}
+	g, err := a.DrawGrid(d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// short is g without the configuration last in the secret's order: what a draw of 9 gives.
+	d.Points = 9
+	short, err := a.DrawGrid(d, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, edit := range map[string]func(*stewardship.Grid){
 		"none":      func(*stewardship.Grid) {},
 		"truncated": func(g *stewardship.Grid) { g.Configurations = g.Configurations[:9] },
+		"cut short": func(g *stewardship.Grid) { g.Configurations = short.Configurations },
 		"swapped":   func(g *stewardship.Grid) { g.Configurations[0].Layout.TP = 3 - g.Configurations[0].Layout.TP },
-		"judges":    func(g *stewardship.Grid) { g.Judges = strings.Repeat("cd", 20) },
+		"later": func(g *stewardship.Grid) {
+			g.DrawnAt, g.DeadlineNotBefore = "2027-06-04T00:00:00Z", "2027-08-03T00:00:00Z"
+		},
+		"judges": func(g *stewardship.Grid) { g.Judges = strings.Repeat("cd", 20) },
 	} {
 		e := *g
 		e.Configurations = append([]stewardship.Configuration(nil), g.Configurations...)

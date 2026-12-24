@@ -189,7 +189,7 @@ func randomGrid(r *rand.Rand) (stewardship.Grid, stewardship.Attempts) {
 	g := stewardship.Grid{Kind: stewardship.GridKind, Type: stewardship.GridRelease, Chip: sp.Chip, Engine: sp.Engine, SpaceVersion: sp.Version,
 		Index: 1 + r.Intn(5), Judges: strings.Repeat("ab", 20), DrawnAt: drawn.Format(time.RFC3339),
 		DeadlineNotBefore: stewardship.NotBefore(drawn).Format(time.RFC3339), PartitionVersion: 2, SeedSHA256: strings.Repeat("0", 64),
-		Configurations: sp.Configurations()}
+		Configurations: sp.Configurations(), Seal: strings.Repeat("1", 64)}
 	if r.Intn(2) == 0 {
 		g.Type, g.Judges, g.Candidate = stewardship.GridCandidate, strings.Repeat("cd", 32), "example-candidate"
 	}
@@ -244,6 +244,7 @@ func TestMalformedGridsAndAttemptsAreRefusedNamingTheField(t *testing.T) {
 		{"drawn_at", func(x *stewardship.Grid) { x.DrawnAt = "2027-01-04T01:00:00+01:00" }},
 		{"deadline_not_before", func(x *stewardship.Grid) { x.DeadlineNotBefore = x.DrawnAt }},
 		{"seed_sha256", func(x *stewardship.Grid) { x.SeedSHA256 = "" }},
+		{"seal", func(x *stewardship.Grid) { x.Seal = "" }},
 		{"configurations", func(x *stewardship.Grid) { x.Configurations = nil }},
 		{"configurations[1]", func(x *stewardship.Grid) { x.Configurations = append(x.Configurations[:1], x.Configurations[0]) }},
 	}
