@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -275,5 +276,25 @@ func TestTheCommittedLedgerHasNoStewardedSource(t *testing.T) {
 	}
 	if len(c.stewarded) != 0 {
 		t.Errorf("the committed ledger declares stewarded sources %v", c.stewarded)
+	}
+}
+
+// The next partition version keeps a stewarded source and its rule: D12 lets it hold held and
+// anchor cut-points, and the proposal is checked as a stewarded ledger.
+func TestProposeNextPartitionKeepsStewardedSources(t *testing.T) {
+	for _, cut := range []CutPoints{allRoles, {{RoleFit, 0, 49}, {RoleAnchor, 50, 99}}} {
+		cur := stewardedConfig("acme")
+		cur.Rules["acme"] = SourceRule{CutPoints: cut}
+		cur.Rules["configiq"] = SourceRule{CutPoints: anchorOnly}
+		next, err := ProposeNextPartition(cur, map[string]*PrepReport{"configiq": {LeftOut: []string{}}})
+		if err != nil {
+			t.Fatalf("%v: the proposal was refused: %v", cut, err)
+		}
+		if got := next.Rules["acme"].CutPoints; fmt.Sprint(got) != fmt.Sprint(cut) {
+			t.Errorf("the stewarded rule became %v, want %v", got, cut)
+		}
+		if next.stewarded["acme"] != "example-npu" {
+			t.Errorf("the proposal dropped the stewarded source: %v", next.stewarded)
+		}
 	}
 }
