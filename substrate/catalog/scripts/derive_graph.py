@@ -2141,6 +2141,7 @@ HEAD_AT_BASE_ARCHS = frozenset({
     "LongcatFlashNgramForCausalLM",       # longcat-flash-lite-fp8 (fp8, lm_head ignored)
     "Qwen3_5ForConditionalGeneration",    # qwen3.8-27b-int4 (compressed-tensors int4, lm_head ignored)
     "NemotronHForCausalLM",               # nemotron-3-ultra-550b-a55b-fp8-block (block fp8, lm_head ignored)
+    "Qwen3ForCausalLM",                   # qwen3-14b-fp8 (block fp8, the head is stored BF16)
 })
 
 

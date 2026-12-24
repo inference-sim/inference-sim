@@ -80,3 +80,4 @@ head:
   role: lm_head
   n: 151936
   k: 5120
+  weight_dtype: bf16
