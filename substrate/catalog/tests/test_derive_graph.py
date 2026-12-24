@@ -1859,6 +1859,35 @@ def frozen(v):
     return v
 
 
+def test_a_quantized_graph_prices_its_head_at_the_width_its_method_leaves_it():
+    """A quantized checkpoint whose method leaves the LM head unquantized stores and serves it at
+    the base width: vLLM's Fp8Config builds a ParallelLMHead unquantized, and compressed-tensors
+    quantizes it only where a scheme targets it (head_left_unquantized). So every such graph's own
+    lm_head states the base width, for every architecture, rather than taking the quantized global
+    one: no per-architecture list decides it (inference-sim/inference-sim#3209). A head that
+    aliases the embedding owns no weights and is priced at the embedding's width, so it is left out."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import derive_graph  # noqa: E402
+    bad, checked = [], []
+    for d in model_dirs():
+        g = graph_of(d)
+        if g["global"]["weight_dtype"] in derive_graph.UNQUANTIZED_WIDTHS:
+            continue
+        raw = config_of(d)
+        cfg = derive_graph.text_config(raw)
+        if not derive_graph.head_left_unquantized(cfg, raw, d.name):
+            continue
+        want = derive_graph.base_dtype(cfg, raw, d.name)
+        for h in g["head"]:
+            if h.get("role") == "lm_head" and not h.get("aliases"):
+                checked.append(d.name)
+                got = h.get("weight_dtype", g["global"]["weight_dtype"])
+                if got != want:
+                    bad.append(f"{d.name}: lm_head at {got}, its checkpoint stores it at {want}")
+    assert not bad, bad
+    assert len(checked) >= 15, f"only {len(checked)} quantized heads checked: {checked}"
+
+
 def test_distinct_architectures_cost_differently():
     """Only the documented groups may price identically.
 
@@ -5572,7 +5601,7 @@ def test_derive_refuses_a_head_width_that_contradicts_the_exclusion_list(
     monkeypatch.setitem(dg.HEAD_UNQUANTIZED, "StubForCausalLM", {"lm_head": "lm_head"})
     head = [dg.norm("final_norm"),
             {"op": "GEMM", "role": "lm_head", "n": 128, "k": 64, "weight_dtype": "fp32"}]
-    with pytest.raises(dg.DeriveError, match="exclusion list gives lm_head bf16"):
+    with pytest.raises(dg.DeriveError, match="quantization gives lm_head bf16 and the handler fp32"):
         derive_through_stub(
             tmp_path, monkeypatch, ({"head": head},),
             quantization_config={"quant_method": "fp8",
@@ -8119,9 +8148,10 @@ def test_m3_nvfp4_graph_charges_the_weights_the_checkpoint_stores():
 
 def test_m3_nvfp4_graph_differs_from_the_mxfp8_one_in_the_expert_widths_only():
     a, b = graph_of(MODELS / "minimax-m3-mxfp8"), graph_of(M3_NVFP4)
-    # The checkpoints declare different methods (global.quant_method, a fact of each); every other
-    # global is the same.
-    drop = lambda g: {k: v for k, v in g.items() if k != "quant_method"}
+    # The checkpoints declare different methods and blocks (global.quant_method and quant_block,
+    # facts of each: the MXFP8 one states its [1, 32] block, the NVFP4 one none); every other global
+    # is the same.
+    drop = lambda g: {k: v for k, v in g.items() if k not in ("quant_method", "quant_block")}
     assert drop(a["global"]) == drop(b["global"]) and a["head"] == b["head"] and a["stack"] == b["stack"]
     assert a["embedding"] == b["embedding"] and a["speculator"] == b["speculator"]
     ka, kb = {k["id"]: k for k in a["layer_kinds"]}, {k["id"]: k for k in b["layer_kinds"]}

@@ -10,6 +10,9 @@ global:
   vocab_size: 248320
   tie_word_embeddings: false
   weight_dtype: fp8
+  quant_block:
+  - 128
+  - 128
   architecture: Qwen3_5MoeForConditionalGeneration
   weight_scale:
     elements: 16384

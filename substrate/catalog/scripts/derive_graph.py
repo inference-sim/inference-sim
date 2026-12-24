@@ -2124,27 +2124,6 @@ HEAD_UNQUANTIZED = {
 }
 
 
-# Architectures whose LM head is placed by the rule vLLM v0.33.0 applies to the checkpoint's
-# quantization method, whatever the exclusion list says (head_left_unquantized). Keyed by
-# architecture, as HEAD_UNQUANTIZED is, so adding a family re-derives its graphs on purpose.
-# The GLM DSA family (glm-5, glm-5.1-fp8, glm-5.2-fp8, glm-5.3) is among them. Not yet in:
-# llama-4-scout-17b-16e-instruct-fp8-dynamic, whose ignore list also names every text layer's
-# attention projections (inference-sim/inference-sim#2406, catalog lane).
-HEAD_AT_BASE_ARCHS = frozenset({
-    "DeepseekV3ForCausalLM",              # deepseek-v3, deepseek-r1-0528 (fp8)
-    "GlmMoeDsaForCausalLM",               # glm-5, glm-5.1-fp8, glm-5.2-fp8, glm-5.3 (fp8)
-    "KimiK25ForConditionalGeneration",    # kimi-k2.5, kimi-k2.6 (int4, lm_head ignored)
-    "MiniMaxM2ForCausalLM",               # minimax-m2.5, minimax-m2.7 (fp8)
-    "HYV3ForCausalLM",                    # hy3-fp8 (fp8, lm_head ignored)
-    "MiMoV2ForCausalLM",                  # mimo-v2-flash (fp8, the head is not quantized)
-    "Qwen3_5MoeForConditionalGeneration",  # qwen3.5-397b-a17b-fp8
-    "LongcatFlashNgramForCausalLM",       # longcat-flash-lite-fp8 (fp8, lm_head ignored)
-    "Qwen3_5ForConditionalGeneration",    # qwen3.8-27b-int4 (compressed-tensors int4, lm_head ignored)
-    "NemotronHForCausalLM",               # nemotron-3-ultra-550b-a55b-fp8-block (block fp8, lm_head ignored)
-    "Qwen3ForCausalLM",                   # qwen3-14b-fp8 (block fp8, the head is stored BF16)
-})
-
-
 # Architectures whose checkpoint stores a bias beside the projections named here, by graph role,
 # and the config key that turns the attention ones on. gpt-oss-120b: a bias on the attention
 # projections (attention_bias), on the router, and on every routed expert's gate_up and down
@@ -11837,6 +11816,26 @@ def declared_quant_method(cfg: dict[str, Any], raw: dict[str, Any]) -> str:
     return method.strip().lower() if isinstance(method, str) else ""
 
 
+def declared_quant_block(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> list[int] | None:
+    """The checkpoint's own quantization_config.weight_block_size, or None.
+
+    A fact of the checkpoint, as quant_method is: the [rows, columns] of weight elements one stored
+    scale covers. SGLang's ModelConfig reads it from quantization_config as its
+    quant_weight_block_size, and its block-FP8 layout is keyed on it, so an engine reads it from the
+    graph rather than from a per-architecture table. It is the
+    checkpoint's block, not the resident scale layout (weight_scale), which an engine may expand at
+    load."""
+    quant = raw.get("quantization_config") or cfg.get("quantization_config") or {}
+    block = quant.get("weight_block_size") if isinstance(quant, dict) else None
+    if block is None:
+        return None
+    if (not isinstance(block, list) or len(block) != 2
+            or not all(isinstance(b, int) and not isinstance(b, bool) and b > 0 for b in block)):
+        raise DeriveError(f"{model}: quantization_config.weight_block_size {block!r} is not two "
+                          f"positive sizes")
+    return list(block)
+
+
 # The configuration keys an engine reads a context length from: SGLang's CONTEXT_LENGTH_KEYS
 # (srt/hf_transformers/common.py:679-691@c4af57ff) and vLLM's possible_keys
 # (transformers_utils/model_arch_config_convertor.py:401-431@3b3ffc97). The catalog records whichever
@@ -12265,6 +12264,9 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
     declared = declared_quant_method(cfg, raw)
     if declared:
         graph["global"]["quant_method"] = declared
+    block = declared_quant_block(cfg, raw, model)
+    if block:
+        graph["global"]["quant_block"] = block
 
     # A config that nests its text shapes beside another tower describes more than
     # this graph prices, and the graph says so rather than leaving a reader to find out
@@ -12326,7 +12328,7 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
     # A quantized global width does not reach a head vLLM builds unquantized: price it at
     # the base width, as the checkpoints store it (minimax-m2.5's header: lm_head.weight BF16
     # [200064, 3072] beside F8_E4M3 decoder weights).
-    if (arch in HEAD_AT_BASE_ARCHS and graph["global"]["weight_dtype"] not in UNQUANTIZED_WIDTHS
+    if (graph["global"]["weight_dtype"] not in UNQUANTIZED_WIDTHS
             and head_left_unquantized(cfg, raw, model)):
         head_widths = dict(head_widths, lm_head=base_dtype(cfg, raw, model))
     if head_widths.get("lm_head"):
@@ -12344,10 +12346,18 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
         if len(heads) != 1 or (heads[0].get("n"), heads[0].get("k")) != (head_n, head_k):
             raise DeriveError(f"{model}: handler head does not state one "
                               f"{head_n} x {head_k} lm_head")
-        if head_widths.get("lm_head") not in (None, heads[0].get("weight_dtype")):
-            raise DeriveError(
-                f"{model}: the fp8 exclusion list gives lm_head {head_widths['lm_head']} "
-                f"and the handler {heads[0].get('weight_dtype')}")
+        # A head that aliases the embedding reads the embedding's weights at their width and owns
+        # none, so no width is placed on it. A handler head that states no width takes the one the
+        # checkpoint's method gives (head_left_unquantized, the exclusion list); one that states a
+        # width must state the same.
+        want = head_widths.get("lm_head")
+        if want is not None and not heads[0].get("aliases"):
+            if heads[0].get("weight_dtype") not in (None, want):
+                raise DeriveError(
+                    f"{model}: the checkpoint's quantization gives lm_head {want} "
+                    f"and the handler {heads[0].get('weight_dtype')}")
+            heads[0] = dict(heads[0], weight_dtype=want)
+            extras["head"] = [heads[0] if n.get("role") == "lm_head" else n for n in extras["head"]]
         graph["head"] = extras["head"]
     else:
         graph["head"] = [norm("final_norm"), lm_head]

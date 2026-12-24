@@ -1,6 +1,9 @@
 package model
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // ArchOverride restates facts about the SERVED model that differ by GPU architecture:
 // the width a weight is resident at, and the size of a cache record. A graph is
@@ -217,6 +220,7 @@ func (g *Graph) clone() *Graph {
 		s := *g.Global.WeightScale
 		out.Global.WeightScale = &s
 	}
+	out.Global.QuantBlock = slices.Clone(g.Global.QuantBlock)
 	return &out
 }
 
