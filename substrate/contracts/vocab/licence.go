@@ -103,3 +103,24 @@ func RedistributableLicences() []string { return Enumerate(redistributableLicenc
 // LicenceRedistributable reports whether id is on the allow-list. The comparison is exact:
 // "apache-2.0" or "Apache 2.0" is not an SPDX identifier and is refused.
 func LicenceRedistributable(id string) bool { return redistributableLicences[id] }
+
+// stewardableLicences are the licences a stewarded source and the values derived from it may
+// be under (LIF-8): each is on the allow-list, irrevocable, and permits deriving coefficients
+// and redistributing what is derived. The allow-list's LicenseRef entries are model licences
+// whose terms for derived data no one has read for this purpose, so none is here.
+var stewardableLicences = map[string]bool{
+	"Apache-2.0":   true,
+	"MIT":          true,
+	"BSD-2-Clause": true,
+	"BSD-3-Clause": true,
+	"CC-BY-4.0":    true,
+	"CC0-1.0":      true,
+}
+
+// StewardableLicences returns the licences a stewarded source may be under, sorted.
+func StewardableLicences() []string { return Enumerate(stewardableLicences) }
+
+// LicenceStewardable reports whether a stewarded source may be under id.
+func LicenceStewardable(id string) bool {
+	return stewardableLicences[id] && redistributableLicences[id]
+}

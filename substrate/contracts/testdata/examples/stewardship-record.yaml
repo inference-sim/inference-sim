@@ -1,0 +1,8 @@
+# A stewardship record (design LIF-8): catalog/stewardship/records/<name>.yaml. The steward,
+# its team and its chip are fictional.
+kind: StewardshipRecord
+organization: Example Accelerators
+team: example-accelerators/blis-stewards
+contact: stewards@example.com
+chips: [example-npu]
+refresh_window_releases: 1

@@ -1,0 +1,6 @@
+# A fictional steward.
+kind: StewardshipRecord
+organization: Example Accelerators
+contact: stewards@example.com
+chips: [example-npu]
+refresh_window_releases: 1

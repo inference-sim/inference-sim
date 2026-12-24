@@ -392,6 +392,32 @@ commit, no unique recipe, or an empty metric; for `sglang-traces` an empty file 
 not rank zero. GitHub expires workflow artifacts, so `sglang-nightly` can be regenerated only
 while its pinned artifacts are still downloadable.
 
+## Stewarded sources
+
+A chip's steward (design LIF-8) is named in a stewardship record, a file of the catalog's
+`stewardship/records` directory, and pre-registers a measurement space for each chip and engine,
+a file `<chip>-<engine>-v<N>.yaml` of its `stewardship/spaces` directory (D12); neither directory
+exists until the first steward adds one. A source in `sources.yaml`
+that holds a steward's measurements states `stewarded: {chip: <chip>}`. `ledger check` refuses
+it unless a record covers the chip, its licence is one of the open licences
+`vocab.StewardableLicences` lists with no restriction, and it is none of the independent sources
+above. Every source stewarded for one chip is one source for roles: a unit's role key is its
+configuration in the space (`ledger.SpaceRoleKey`), which names no source, and the sources
+share one rule in `ledger.yaml`. That rule may hold held and anchor cut-points, but a unit whose
+key draws either takes no role until it is measured on a drawn grid; `ledger release` counts
+those units. No stewardship record, space or stewarded source is committed yet.
+
+A steward checks its record and spaces offline, with no secret, exactly as CI does:
+
+```bash
+go run ./ledger/cmd/ledger validate [-require REQUIRED.yaml] [-members MEMBERS.yaml] catalog [FILE...]
+```
+
+It prints the lines `validate-catalog` prints for those files. `-require` states the models and
+layouts each space must cover (the conformance scenarios and the chip's dashboard points), and
+`-members` who acts for each steward's team; both are inputs because neither is committed data.
+`ledger check-base` refuses a change to, or the removal of, a merged space version.
+
 ## Other sources
 
 AISimulate (`ai-dynamo/aisimulate` at `2f0f4cd8`, since renamed `ai-dynamo/aisim`) and the forward-pass dataset

@@ -19,6 +19,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -33,6 +34,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/validate/dataset"
 	"github.com/inference-sim/inference-sim/substrate/validate/measurements"
+	"github.com/inference-sim/inference-sim/substrate/validate/steward"
 )
 
 func main() {
@@ -42,14 +44,23 @@ func main() {
 // namespaces are the catalog subdirectories the validator walks. Their presence is also
 // what tells a catalog root from a mistyped path: a directory with none of them is
 // reported as "not a catalog" rather than silently passing with zero artifacts checked.
-var namespaces = []string{"models", "hardware", "networks", "workloads", "devices", "routers", "measurements"}
+var namespaces = []string{"models", "hardware", "networks", "workloads", "devices", "routers", "measurements", "stewardship"}
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 {
-		_, _ = fmt.Fprintln(stderr, "usage: validate-catalog <blis-catalog root>")
+	flags := flag.NewFlagSet("validate-catalog", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	require := flags.String("require", "", "a RequiredConfigurations file: what each measurement space must cover")
+	members := flags.String("members", "", "a TeamMembership file: who acts for each steward's team")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 1 {
+		_, _ = fmt.Fprintln(stderr, "usage: validate-catalog [-require FILE] [-members FILE] <blis-catalog root>")
 		return 2
 	}
-	root := args[0]
+	in, err := steward.LoadInputs(*require, *members)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	root := flags.Arg(0)
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		_, _ = fmt.Fprintf(stderr, "%s: catalog root does not exist or is not a directory\n", root)
 		return 2
@@ -83,6 +94,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	validateWorkloads(r, root)
 	validateRouters(r, root)
 	validateMeasurements(r, root, chips)
+	validateStewardship(r, root, in)
 
 	// A directory can satisfy the namespace gate with an empty or optional namespace (an
 	// empty devices/ or workloads/) and reach here having validated nothing. Reporting
@@ -479,6 +491,30 @@ func validateMeasurements(r *reporter, root string, chips map[string]*hardware.C
 			continue
 		}
 		r.pass(fmt.Sprintf("%-46s %s", name, res.Summary))
+	}
+}
+
+// validateStewardship checks stewardship/: the stewardship records and measurement spaces
+// (LIF-8, D12). The namespace is optional. `ledger validate` runs the same check.
+func validateStewardship(r *reporter, root string, in steward.Inputs) {
+	files, err := steward.Check(root, in)
+	if err != nil {
+		r.loadFail("stewardship", "%v", err)
+		return
+	}
+	if len(files) == 0 {
+		return
+	}
+	r.section("# stewardship/")
+	for _, f := range files {
+		if f.Err != nil {
+			r.loadFail(f.Rel, "%v", f.Err)
+			continue
+		}
+		if r.record(f.Rel, f.Problems) {
+			continue
+		}
+		r.pass(fmt.Sprintf("%-46s %s", f.Rel, f.Summary))
 	}
 }
 

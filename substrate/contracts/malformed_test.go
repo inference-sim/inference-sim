@@ -27,6 +27,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/routertable"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/routing"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/stewardship"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
 )
 
@@ -73,6 +74,8 @@ func TestEveryLoaderRefusesTheMalformedSet(t *testing.T) {
 		{"LoadFrame", ex("frame.yaml"), &frame.Document{}, func(p string) error { return ignore(LoadFrame(p)) }},
 		{"LoadPointRecord", ex("point-record.json"), &pointrecord.Record{}, func(p string) error { return ignore(LoadPointRecord(p)) }},
 		{"LoadKernelImplTable", ex("kernel-impl-table.json"), &kernelimpls.Table{}, func(p string) error { return ignore(LoadKernelImplTable(p)) }},
+		{"LoadStewardshipRecord", ex("stewardship-record.yaml"), &stewardship.Record{}, func(p string) error { return ignore(LoadStewardshipRecord(p)) }},
+		{"LoadMeasurementSpace", ex("measurement-space.yaml"), &stewardship.Space{}, func(p string) error { return ignore(LoadMeasurementSpace(p)) }},
 	}
 	covered := map[string]bool{"LoadBundle": true} // LoadBundle's two documents are the scenario's and the deployment's
 	for _, l := range loaders {
@@ -183,6 +186,8 @@ func TestEveryLoaderReadsEveryFieldItsExampleStates(t *testing.T) {
 		{"LoadFrame", ex("frame.yaml"), func(p string) (any, error) { return LoadFrame(p) }},
 		{"LoadPointRecord", ex("point-record.json"), func(p string) (any, error) { return LoadPointRecord(p) }},
 		{"LoadKernelImplTable", ex("kernel-impl-table.json"), func(p string) (any, error) { return LoadKernelImplTable(p) }},
+		{"LoadStewardshipRecord", ex("stewardship-record.yaml"), func(p string) (any, error) { return LoadStewardshipRecord(p) }},
+		{"LoadMeasurementSpace", ex("measurement-space.yaml"), func(p string) (any, error) { return LoadMeasurementSpace(p) }},
 	}
 	for _, l := range loaders {
 		t.Run(l.name, func(t *testing.T) {
