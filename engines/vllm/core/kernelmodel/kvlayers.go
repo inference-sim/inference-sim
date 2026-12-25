@@ -70,6 +70,7 @@ type KVLayerRun struct {
 //     kernel reads (MiniMax-M3's sparse layers, minimax_m3/nvidia/model.py:1045-1055@3b3ffc97);
 //   - a grouped-query node owning an index cache is the indexer's key-only spec, one head
 //     (minimax_m3/common/indexer.py:170-179@3b3ffc97);
+//   - Hy4-flash's DSA layers register the IndexPool keys before their latent (hy4IndexPoolRun);
 //   - any other attention node is full attention;
 //   - a recurrent node (Mamba-2, KDA, GDN) is MambaSpec, a "mamba" run (planMamba), beside the
 //     attention layers' runs in model order.
@@ -235,8 +236,9 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 		}
 	}
 	// windowedMLA is a stack with a sliding-window MLA layer (Hy4-flash's), whose sparse-MLA
-	// layers are mapped by their latent record.
-	windowedMLA := false
+	// layers are mapped by their latent record. A Hy4-flash pipeline stage can be all DSA.
+	hy4Flash := g.Global.Architecture == "HYV4FlashForConditionalGeneration"
+	windowedMLA := hy4Flash
 	for _, id := range g.Stack.Expand() {
 		for _, n := range kinds[id].Nodes {
 			windowedMLA = windowedMLA || n.Op == model.OpAttention && slidingMLA(n)
@@ -310,7 +312,7 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 				// Beside sliding-window MLA layers each sparse-MLA layer registers its latent as an
 				// MLAAttentionSpec, under SlidingWindowManager on a window layer
 				// (MLAAttention.get_kv_cache_config, vllm/model_executor/layers/attention/mla_attention.py:
-				// 1734-1764@3b3ffc97), so the runs state the latent record in bytes. A scorer registers none here.
+				// 1734-1764@3b3ffc97), so the runs state the latent record in bytes. A scorer has no latent.
 				if !n.ReadsEngineKV() {
 					continue
 				}
@@ -363,6 +365,8 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 						return nil, fmt.Errorf("layer kind %s: %w", id, err)
 					}
 					r.Spec, r.NumKVHeads, r.ElemBytes = "indexer", 1, b
+				case hy4Flash && n.Role == "block_index_scores" && c.Kind == model.CacheIndex && c.Owned:
+					r = hy4IndexPoolRun(c, engine)
 				default:
 					return nil, fmt.Errorf("layer kind %s: its %s cache is not mapped to a KV cache spec", id, c.Kind)
 				}
@@ -515,6 +519,22 @@ func statedHeadBytes(n model.Node, c model.Cache, cacheDType string, g *model.Gr
 func slidingMLA(n model.Node) bool {
 	return n.AttentionKind == model.AttentionSparseMLA && n.Window > 0 && n.IndexTopK == 0 && n.CompressRatio < 2 &&
 		len(n.Caches) == 0
+}
+
+// hy4IndexPoolRun maps the compressed keys to a one-head uint8 MLAAttentionSpec. Its block
+// spans whole engine blocks, 64-key kernel pages and tail rings
+// (vllm/models/hy_v4_flash/common/indexpool_cache.py:28,104-145@3b3ffc97).
+// The ring itself is a separate cache.
+func hy4IndexPoolRun(c model.Cache, e engineconfig.Engine) KVLayerRun {
+	ratio := c.EntryTokens()
+	numSpec := 0
+	if e.Speculative != nil {
+		numSpec = e.Speculative.NumSpecTokens
+	}
+	ring := ratio * nextPowerOfTwo((ratio+numSpec+ratio-1)/ratio)
+	block := lcm64(int64(max(e.BlockSize, 1)), int64(64*ratio))
+	return KVLayerRun{Count: 1, Spec: "mla", NumKVHeads: 1, HeadSize: c.BytesPerEntry, ElemBytes: 1,
+		TokensPerState: ratio, BlockSize: int(lcm64(block, int64(ring)))}
 }
 
 // windowedMLARecord is the latent record, in bytes a token, of a sparse-MLA layer in a stack with
