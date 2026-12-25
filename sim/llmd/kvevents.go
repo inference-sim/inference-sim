@@ -30,6 +30,7 @@ func (g *Gateway) subscribeKVEvents(inst *cluster.InstanceSimulator) {
 	if !g.router.WantsKVEvents() {
 		return
 	}
+	pageSize := g.enginePageSize(inst)
 	g.kvHeld[inst.ID()] = map[string]int{}
 	g.kvChains[inst.ID()] = map[string]*engineChain{}
 	inst.SetKVEventSink(func(at int64, events []sim.KVEvent) {
@@ -43,7 +44,7 @@ func (g *Gateway) subscribeKVEvents(inst *cluster.InstanceSimulator) {
 		// the router receives it (deliverKVEvents).
 		for _, e := range events {
 			if !e.Removed && !e.Cleared {
-				if err := g.canon.pinBlock(e); err != nil {
+				if err := g.canon.pinBlock(e, pageSize); err != nil {
 					g.host.Abort(fmt.Errorf("llm-d router: KV events of %s: %w", inst.ID(), err))
 					return
 				}
@@ -54,7 +55,7 @@ func (g *Gateway) subscribeKVEvents(inst *cluster.InstanceSimulator) {
 		// vLLM's ordered event stream: a batch is delivered no earlier than the one before it (a
 		// step can be timed to end before the previous one's end when it starts on an engine that
 		// looked idle), so a block's store never reaches the router ahead of its parent's.
-		g.host.Schedule(g.kvDeliveryTime(inst.ID(), at), PriorityKVEvents, true, func() { g.deliverKVEvents(inst, at, events) })
+		g.host.Schedule(g.kvDeliveryTime(inst.ID(), at), PriorityKVEvents, true, func() { g.deliverKVEvents(inst, at, pageSize, events) })
 	})
 }
 
@@ -200,7 +201,7 @@ func (g *Gateway) kvDeliveryTime(id cluster.InstanceID, at int64) int64 {
 }
 
 // deliverKVEvents hands one engine step's events to the router.
-func (g *Gateway) deliverKVEvents(inst *cluster.InstanceSimulator, at int64, events []sim.KVEvent) {
+func (g *Gateway) deliverKVEvents(inst *cluster.InstanceSimulator, at int64, pageSize int, events []sim.KVEvent) {
 	ep, ok := g.endpoints[inst.ID()]
 	if !ok || ep.kvCleared {
 		return
@@ -211,7 +212,7 @@ func (g *Gateway) deliverKVEvents(inst *cluster.InstanceSimulator, at int64, eve
 			g.observe("kvevent", fmt.Sprintf("%s %q %s %v", inst.ID(), e.Tier, e.Hash, e.Removed))
 		}
 	}
-	batch := g.kvEventBatch(at, events)
+	batch := g.kvEventBatch(at, pageSize, events)
 	held := g.kvHeld[inst.ID()]
 	for _, e := range events {
 		if e.Removed && held[e.Hash] > 0 {
@@ -261,7 +262,7 @@ func (g *Gateway) clearKVEvents(ep *endpoint) {
 // that chain (each block's parent is the previous one) becomes one BlockStored with the blocks'
 // canonical tokens; a run of CPU stores one location-only BlockStored (Tier "cpu", no tokens, as
 // vLLM's offloading events); a run of removals on one tier one BlockRemoved.
-func (g *Gateway) kvEventBatch(at int64, events []sim.KVEvent) embed.KVBatch {
+func (g *Gateway) kvEventBatch(at int64, pageSize int, events []sim.KVEvent) embed.KVBatch {
 	batch := embed.KVBatch{Timestamp: toTime(at), Engine: embed.EngineVLLM}
 	var stored *embed.BlockStored
 	var removed *embed.BlockRemoved
@@ -301,7 +302,7 @@ func (g *Gateway) kvEventBatch(at int64, events []sim.KVEvent) embed.KVBatch {
 			flush()
 		}
 		if stored == nil {
-			stored = &embed.BlockStored{BlockSize: g.canon.pageSize, Tier: e.Tier,
+			stored = &embed.BlockStored{BlockSize: pageSize, Tier: e.Tier,
 				LoRAID: e.LoRAID, LoRAName: e.LoRAName, CacheSalt: e.CacheSalt, GroupIdx: e.GroupIdx,
 				SpecKind: embed.KVCacheSpecKind(e.SpecKind), SlidingWindow: e.SlidingWindow}
 			runID = e
