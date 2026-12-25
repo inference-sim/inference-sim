@@ -4,7 +4,6 @@ package cmd
 
 import (
 	"math"
-	"reflect"
 	"testing"
 )
 
@@ -106,17 +105,24 @@ func TestResultStatesExternalDPGroupClassSharesAtItsSlowestRank(t *testing.T) {
 		t.Fatalf("the external-DP run's cluster block states no class shares: %v", c)
 	}
 	// The cluster figure is the group's slowest-rank reduction, which is no longer any one
-	// instance's own figures: it must differ from at least one rank's own where the ranks ran
-	// unequal shares, and every rank's own figures are present beside it.
-	same := 0
+	// instance's own figures. One replica's group steps cover each rank's steps and fit in
+	// the window, so the cluster's class seconds are at least every rank's own and at most
+	// the one window: summing the member's own ledger again, or the leader's instead of the
+	// group's, moves the sum out of that range.
+	var clusterS float64
+	for _, v := range cluster {
+		clusterS += v.(map[string]any)["seconds"].(float64)
+	}
 	for _, id := range []string{"instance_0", "instance_1"} {
-		mw := insts[id]["measured_window"].(map[string]any)
-		own := mw["class_shares"].(map[string]any)
-		if reflect.DeepEqual(cluster, own) {
-			same++
+		var s float64
+		for _, v := range insts[id]["measured_window"].(map[string]any)["class_shares"].(map[string]any) {
+			s += v.(map[string]any)["seconds"].(float64)
+		}
+		if clusterS < s*(1-1e-9) {
+			t.Errorf("the cluster's %v s are fewer than %s's own %v s", clusterS, id, s)
 		}
 	}
-	if same == 2 {
-		t.Errorf("the cluster's class shares equal both ranks' own; it must be the group's per-step slowest-rank reduction, not an instance's own")
+	if clusterS > windows[0]*(1+1e-9) {
+		t.Errorf("the cluster's %v s exceed the one replica's %v s window", clusterS, windows[0])
 	}
 }
