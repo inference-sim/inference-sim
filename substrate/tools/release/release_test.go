@@ -1158,4 +1158,14 @@ func TestASimulatorReleaseNeedsTheSupportLevels(t *testing.T) {
 			t.Errorf("with support %v: refusals %v", withSupport, steps[0].Refusals)
 		}
 	}
+	// An absent support.json is a dashboard that published none: the notes say so.
+	e := env(t, nil)
+	e.Support = func(string) ([]byte, error) { return readSupport(filepath.Join(t.TempDir(), "support.json")) }
+	steps, err := Plan(e, l, map[string]string{"inference-sim": sim.dir}, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(steps[0].Notes, "published no support levels") {
+		t.Errorf("the notes of a release with no support.json:\n%s", steps[0].Notes)
+	}
 }

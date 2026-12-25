@@ -21,9 +21,10 @@ name: stewardship-nightly
 #
 # Reading a team needs a token with read:org on the steward's organization: the secret
 # STEWARD_TEAMS_TOKEN. The job fails rather than guess when it is absent or cannot read a team.
-# It pushes stewardship-state with the deploy key of the secret STEWARDSHIP_DEPLOY_KEY, the one
-# identity a ruleset lets push it (and the ledger workflow's stewardship-draws):
-# substrate/ledger/templates/README.md, "Maintainer setup".
+# It pushes stewardship-state with the deploy key STEWARDSHIP_DEPLOY_KEY, a secret of the
+# main-only environment "stewardship" (used only here and by the ledger workflow's record-draws),
+# the one identity a ruleset lets push it: substrate/ledger/templates/README.md, "Maintainer
+# setup".
 #
 # Every action is pinned by commit (X21).
 
@@ -53,6 +54,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    environment: stewardship
     steps:
       # The push of stewardship-state uses the deploy key, the one identity the branch's ruleset
       # lets push it; this job's token cannot.

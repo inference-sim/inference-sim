@@ -724,6 +724,21 @@ func TestStewardshipEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.supportInputs(base, times, "scratch/support-nightly.json")
+	// The registry the dashboard scores a candidate with is the release's, with only the
+	// chip's entries the candidate's pre-registered values.
+	cands, _, err := ledger.LoadSteward(s.gates())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := t.TempDir()
+	if err := copyTree(s.path("registry"), reg); err != nil {
+		t.Fatal(err)
+	}
+	csArgs := []string{"-chip", "example-npu", "-registry", reg, s.path("candidates/example-npu-vllm-step-1.yaml")}
+	s.refused("not to the pre-registered", append([]string{"candidate-set", "-values", strings.Repeat("0", 64)}, csArgs...)...)
+	if h := strings.TrimSpace(s.ledger(append([]string{"candidate-set", "-values", cands["example-npu-vllm-step-1"].ValuesSHA256}, csArgs...)...)); h != cands["example-npu-vllm-step-1"].ValuesSHA256 {
+		t.Errorf("the candidate's registry holds values hashing to %s", h)
+	}
 	nightly := s.dashboard("scratch/support-nightly.json")
 
 	// The gate after the deadline: candidate A passes when the dashboard passes its lanes;

@@ -89,7 +89,7 @@ func run(args []string, w io.Writer) (int, error) {
 	lockPath := fs.String("lock", "", "the review set's stack.lock")
 	runMapPath := fs.String("check-runs", ".github/check-runs.yaml", "which check runs prove each registry check (LIF-3)")
 	bugsPath := fs.String("bugs", "", "JSON of open invariant bugs per repository")
-	supportPath := fs.String("support", "", "accuracy-dashboard's data/latest/support.json: the support levels the notes list (COV-14)")
+	supportPath := fs.String("support", "", "accuracy-dashboard's data/latest/support.json: the support levels the notes list (COV-14); an absent file is a dashboard that published none")
 	base := fs.String("base", "main", "the branch each head merges into")
 	apply := fs.Bool("apply", false, "stage the release commit on release/<tag> in the local checkouts: merge and pin, no tag (never pushes)")
 	tag := fs.Bool("tag", false, "tag the staged release/<tag> tips, only where the tip's own check runs prove every ci check")
@@ -151,7 +151,7 @@ func run(args []string, w io.Writer) (int, error) {
 	}
 	env.TagPublished = func(repo, tag string) bool { return tagPublished(dirs[repo], tag) }
 	if *supportPath != "" {
-		env.Support = func(string) ([]byte, error) { return os.ReadFile(*supportPath) }
+		env.Support = func(string) ([]byte, error) { return readSupport(*supportPath) }
 	}
 	steps, err := Plan(env, lock, dirs, *base)
 	if err != nil {
@@ -260,4 +260,14 @@ func readJSON(path string, v any) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
+}
+
+// readSupport reads the dashboard's support.json; an absent file is nil, a dashboard that has
+// published no support levels, so the notes say so and the release goes on.
+func readSupport(path string) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return b, err
 }

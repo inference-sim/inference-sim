@@ -15,8 +15,9 @@ says a job runs it.
 A grid is a set of configurations of the space in force, drawn from the partition secret, at
 which the steward measures. Nobody chooses it, and nothing about it can be known before the draw.
 
-- **Release grid.** At each release cut the release job (`.github/workflows/ledger.yml`) draws
-  one grid for every active stewarded chip and engine, and never a second for the same release.
+- **Release grid.** Once each release is tagged, the release-grids job
+  (`.github/workflows/ledger.yml`) draws one grid for every active stewarded chip and engine, and
+  never a second for the same release.
   A measured attempt on it is a prospective anchor unit of the release. It judges the release
   version (`vX.Y.Z`), so the dashboard scores the same release, and is drawn only at the commit
   the release's tag names, which it records. A grid whose version never became a published
@@ -48,7 +49,7 @@ seal does not match. A space too small for a draw is reported and grows by a new
 | `space_version` | yes | the space version in force at the draw |
 | `index` | yes | the grid's number among the chip and engine's grids, from 1 |
 | `judges` | yes | the release version (`vX.Y.Z`), or the candidate's `values_sha256` |
-| `commit` | no | for a release grid, the commit the release's tag names, at which the release job drew the grid |
+| `commit` | no | for a release grid, the commit the release's tag names, at which the release-grids job drew the grid |
 | `candidate` | no | the pre-registration a candidate grid judges |
 | `drawn_at` | yes | the draw time, RFC 3339 in UTC |
 | `deadline_not_before` | yes | 60 days after `drawn_at` |
@@ -205,22 +206,29 @@ nightly also records each team's members and departures on the `stewardship-stat
 which the catalog check reads.
 
 A new space's approver is the maintainer whose standing APPROVED review GitHub holds on the pull
-request, with write access, judged on the day of that review
-(`../.github/workflows/stewardship-approval.yml`); `approval.by` must name that maintainer.
+request's head commit, with write access, judged on the day of that review
+(`../.github/workflows/stewardship-approval.yml`); `approval.by` must name that maintainer. A
+review does not start the check, so the maintainer re-runs it after approving. A pull request
+adds spaces and never modifies or deletes one.
 
 ## Maintainer setup
 
 - The secret `STEWARD_TEAMS_TOKEN`: a token with `read:org` on each steward's organization, for
   the stewardship nightly to read the teams.
-- The secret `STEWARDSHIP_DEPLOY_KEY`: the private half of a deploy key with write access, used
-  only by the record-draws job and the stewardship nightly to push `stewardship-draws` and
+- The GitHub environment `stewardship`, whose branch policy allows only main, holding the secret
+  `STEWARDSHIP_DEPLOY_KEY`: the private half of a deploy key with write access. Only the
+  record-draws job and the stewardship nightly run in it, to push `stewardship-draws` and
   `stewardship-state`.
 - A ruleset on the branches `stewardship-state` and `stewardship-draws` whose only bypass actor
   is deploy keys, so no workflow's `GITHUB_TOKEN` can push them, and that blocks force-pushes and
   deletion: the catalog check, the draw budget and the release take their inputs from them.
 - The check `stewardship-approval / approver` as a required status check on main.
-- Dispatch the release job at the tag's commit: it draws a release grid only when HEAD is the
-  commit the tag names, and records that commit in the grid.
+- A CODEOWNERS entry requiring a maintainer's review for `.github/`, so no pull request changes
+  a workflow, or adds one, unreviewed.
+- At a release: dispatch the ledger workflow with `job: release`, `release` and
+  `dashboard_commit` before the tag, as the published lists are committed then; once the tag
+  exists, dispatch it with `job: release-grids` and `release`, which draws the release grids at
+  the tagged commit and records that commit in each grid.
 
 ## Commands
 
@@ -231,9 +239,9 @@ request, with write access, judged on the day of that review
 | `ledger attempt ...` | the reference harness |
 | `ledger fit-entry ...` | the fitting template |
 | `ledger candidate-hash -chip CHIP SET_FILE` | the steward |
-| `ledger candidate-set -chip CHIP -values SHA256 RELEASE_SET CANDIDATE_SET` | the dashboard's nightly |
+| `ledger candidate-set -chip CHIP -values SHA256 -registry DIR CANDIDATE_SET` | the dashboard's nightly |
 | `ledger preregister -id ID -chip CHIP -engine ENGINE -out FILE SET_FILE` | the fitting template |
-| `ledger draw-grids (-release VERSION -commit SHA \| -candidate ID) -draws FILE ...` | the release and gate jobs |
+| `ledger draw-grids (-release VERSION -commit SHA \| -candidate ID) -draws FILE ...` | the release-grids and gate jobs |
 | `ledger record-draws -record FILE GRID...` | the record-draws job (`ledger/stewardship-draws.sh`) |
 | `ledger steward-gate -candidate ID -lanes FILE -draws FILE ...` | the gate job |
 | `ledger support-inputs -release VERSION=COMMIT (-tree VERSION=DIR... \| -repo DIR) -draws FILE ...` | the dashboard's nightly |

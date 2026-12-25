@@ -46,9 +46,10 @@
 //	    Print a registry entry fitted to fit units, with its method and cited units (D1).
 //	ledger candidate-hash -chip CHIP SET_FILE
 //	    Print the content hash of a steward's candidate values: the set's entries scoped to CHIP.
-//	ledger candidate-set -chip CHIP -values SHA256 RELEASE_SET_FILE CANDIDATE_SET_FILE
-//	    Print the set a candidate is scored with: the release's, with only CHIP's entries the
-//	    candidate's, which must hash to SHA256 (VAL-6).
+//	ledger candidate-set -chip CHIP -values SHA256 -registry DIR CANDIDATE_SET_FILE
+//	    Make DIR, a copy of the release's registry, the one a candidate is scored with: its set
+//	    holds only CHIP's entries the candidate's, which must hash to SHA256; print the hash of
+//	    the values it then holds (VAL-6).
 //	ledger preregister -id ID -chip CHIP -engine ENGINE -out FILE SET_FILE
 //	    Write a steward's pre-registration of the candidate in SET_FILE (VAL-6, D12).
 //	ledger draw-grids (-release VERSION -commit SHA | -candidate ID) -draws FILE -at TIME [-times FILE] [-issues FILE] -out DIR LEDGER   (seed-holding)

@@ -345,29 +345,43 @@ func cmdCandidateHash(args []string, stdout io.Writer) error {
 	return nil
 }
 
-// cmdCandidateSet writes the coefficient set a candidate is scored with: the release's set with
-// only the chip's entries replaced by the candidate's, whose hash it checks (VAL-6, D12).
+// cmdCandidateSet makes a copy of a release's registry the registry a candidate is scored with:
+// its set file holds the release's entries with only the chip's replaced by the candidate's,
+// whose hash it checks; it prints the hash of the values the file then holds (VAL-6, D12).
 func cmdCandidateSet(args []string, stdout io.Writer) error {
 	fs := flags("candidate-set")
 	chip := fs.String("chip", "", "the stewarded chip")
 	values := fs.String("values", "", "the pre-registered values_sha256")
-	if err := parse(fs, args, 2, "candidate-set -chip CHIP -values SHA256 RELEASE_SET_FILE CANDIDATE_SET_FILE"); err != nil {
+	reg := fs.String("registry", "", "a copy of the release's registry, whose set file is replaced")
+	if err := parse(fs, args, 1, "candidate-set -chip CHIP -values SHA256 -registry DIR CANDIDATE_SET_FILE"); err != nil {
 		return err
 	}
-	var raw [2][]byte
-	for i := range raw {
-		b, err := os.ReadFile(fs.Arg(i))
-		if err != nil {
-			return err
-		}
-		raw[i] = b
-	}
-	out, err := ledger.CandidateSet(raw[0], raw[1], *chip, *values)
+	cand, err := os.ReadFile(fs.Arg(0))
 	if err != nil {
 		return err
 	}
-	_, err = stdout.Write(out)
-	return err
+	set, err := contracts.ParseCoefficientSet(fs.Arg(0), cand)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(*reg, "coefficients", set.Name+".yaml")
+	release, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	out, err := ledger.CandidateSet(release, cand, *chip, *values)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, out, 0o644); err != nil {
+		return err
+	}
+	h, err := ledger.CandidateHash(path, *chip)
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(stdout, h)
+	return nil
 }
 
 // cmdPreregister writes a steward's pre-registration for its pull request: the candidate's

@@ -1600,7 +1600,7 @@ jobs:
             if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != 0000000000000000000000000000000000000000 ]; then
               git fetch -q --depth=1 origin "$BASE_SHA"
               mkdir -p "$RUNNER_TEMP/base"
-              git archive "$BASE_SHA:substrate" catalog | tar -x -C "$RUNNER_TEMP/base"
+              git -C .. archive "$BASE_SHA:substrate" catalog | tar -x -C "$RUNNER_TEMP/base"
               args+=(-base "$RUNNER_TEMP/base/catalog")
             fi
           fi

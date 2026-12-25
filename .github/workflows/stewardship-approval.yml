@@ -5,17 +5,25 @@ name: stewardship-approval
 # repository, and is judged on the day of that review: never only the name and day the steward
 # writes in approval.by and approval.date. For each space the pull request adds, this job reads
 # the reviews and each reviewer's permission from the API and runs the catalog check with them
-# (`ledger validate -approvals`), built from the base commit so the pull request cannot change
-# the check that judges it. It runs on every pull request and every review, and passes at once
-# when no space is added, so a maintainer can make it a required check
-# (substrate/ledger/templates/README.md, "Maintainer setup").
+# (`ledger validate -approvals`). A pull request may add spaces but never modify or delete one:
+# a space in force changes only through check-base's review.
+#
+# The pull request cannot change the check that judges it. The workflow runs on
+# pull_request_target, so this file and every action it runs are the base branch's; it checks
+# out the base commit and builds the validator there; it reads the pull request's catalog files
+# only as data (`git archive` of the head commit into a directory), never checking out or
+# running anything from the pull request; its token is read-only and it reads no secret.
+#
+# A review does not start pull_request_target, so after approving, the maintainer re-runs this
+# check ("Re-run jobs"); it reads the reviews again. It passes at once when no space is added,
+# so a maintainer can make it a required check (substrate/ledger/templates/README.md,
+# "Maintainer setup").
 #
 # Every action is pinned by commit (X21).
 
 on:
-  pull_request:
-  pull_request_review:
-    types: [submitted, dismissed]
+  pull_request_target:
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -38,20 +46,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
-      - name: The spaces this pull request adds
+      - name: The spaces this pull request adds; it modifies or deletes none
         id: spaces
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          git fetch -q --depth=1 origin "$BASE_SHA"
-          mkdir -p "$RUNNER_TEMP/base"
-          git archive "$BASE_SHA:substrate" catalog | tar -x -C "$RUNNER_TEMP/base"
-          : > "$RUNNER_TEMP/new"
-          for f in catalog/stewardship/spaces/*.yaml; do
-            if [ -e "$f" ] && [ ! -e "$RUNNER_TEMP/base/$f" ]; then echo "$f" >> "$RUNNER_TEMP/new"; fi
-          done
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
+            --jq '.[] | select((.filename | startswith("substrate/catalog/stewardship/spaces/")) or ((.previous_filename // "") | startswith("substrate/catalog/stewardship/spaces/"))) | "\(.status)\t\(.filename)"' \
+            > "$RUNNER_TEMP/changed"
+          if awk -F'\t' '$1 != "added" {print; bad = 1} END {exit !bad}' "$RUNNER_TEMP/changed"; then
+            echo "a space in force is changed only through check-base, never in a pull request that adds spaces (D12)" >&2; exit 1
+          fi
+          cut -f2 "$RUNNER_TEMP/changed" | sed 's|^substrate/||' > "$RUNNER_TEMP/new"
           if [ -s "$RUNNER_TEMP/new" ]; then echo "any=true" >> "$GITHUB_OUTPUT"; else echo "no new space"; fi
       - if: steps.spaces.outputs.any == 'true'
         uses: ./.github/actions/go-toolchain
@@ -61,12 +71,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          # The validator is the base commit's.
-          git worktree add -q --detach "$RUNNER_TEMP/basetree" "$BASE_SHA"
-          ( cd "$RUNNER_TEMP/basetree/substrate" && go build -o "$RUNNER_TEMP/ledger" ./ledger/cmd/ledger )
+          # The validator is the base commit's; the pull request's catalog is only its files.
+          go build -o "$RUNNER_TEMP/ledger" ./ledger/cmd/ledger
+          git fetch -q --depth=1 origin "$HEAD_SHA"
+          mkdir -p "$RUNNER_TEMP/head"
+          git -C .. archive "$HEAD_SHA:substrate" catalog | tar -x -C "$RUNNER_TEMP/head"
           r="repos/$GITHUB_REPOSITORY"
           gh api --paginate "$r/pulls/$PR/reviews" \
             --jq '.[] | select(.submitted_at != null) | {login: .user.login, state, submitted_at, commit_id}' | jq -s . > "$RUNNER_TEMP/reviews.json"
@@ -83,6 +94,8 @@ jobs:
           if [ "$rc" -ne 0 ]; then echo "stewardship-state holds no team record (git ls-remote exit $rc); the stewardship nightly writes it" >&2; exit 1; fi
           git fetch -q --depth=1 origin stewardship-state
           git show FETCH_HEAD:members.yaml > "$RUNNER_TEMP/members.yaml"
+          base="$PWD/catalog"
           mapfile -t spaces < "$RUNNER_TEMP/new"
-          "$RUNNER_TEMP/ledger" validate -base "$RUNNER_TEMP/base/catalog" -approvals "$RUNNER_TEMP/approvals.json" \
+          cd "$RUNNER_TEMP/head"
+          "$RUNNER_TEMP/ledger" validate -base "$base" -approvals "$RUNNER_TEMP/approvals.json" \
             -members "$RUNNER_TEMP/members.yaml" catalog "${spaces[@]}"
