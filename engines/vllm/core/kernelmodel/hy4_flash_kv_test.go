@@ -1,10 +1,13 @@
 package kernelmodel
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
 // openHy4Flash opens hy4-flash at TP tp on chip, with max_model_len stated when it is above zero
@@ -33,36 +36,64 @@ func openHy4Flash(t *testing.T, chip string, tp, maxModelLen int, cacheDType str
 // Hy4-flash's 30 window layers build MLAAttention with sliding_window set, which registers an
 // MLAAttentionSpec under SlidingWindowManager (vllm/models/hy_v4_flash/nvidia/attention.py:196,
 // vllm/model_executor/layers/attention/mla_attention.py:1756-1759@3b3ffc97), so they hold a
-// 512-token ring, not the context. Only the 12 DSA layers' bf16 latent (576 x 2 B) grows with
-// it, and a 64-token block is those 12 layers' pages.
+// 512-token ring. Each of the 12 DSA layers stores one latent per token and one IndexPool
+// key per four tokens (vllm/models/hy_v4_flash/common/indexpool_cache.py:108-145@3b3ffc97).
 func TestHy4FlashWindowLayersAreSlidingWindowMLA(t *testing.T) {
 	m, err := openHy4Flash(t, "h200", 4, 32768, "")
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkHy4FlashKV(t, m, 1152)
+}
+
+func checkHy4FlashKV(t *testing.T, m *Model, latent int) {
+	t.Helper()
 	runs, err := m.KVLayers()
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]int{}
+	got := map[KVLayerRun]int{}
 	for _, r := range runs {
-		got[r.Spec] += r.Count
-		if r.NumKVHeads != 1 || r.HeadSize != 1152 || r.ElemBytes != 1 {
-			t.Errorf("%s run: %d head(s) of %d at %d B, want 1 of 1152 at 1 B", r.Spec, r.NumKVHeads, r.HeadSize, r.ElemBytes)
-		}
-		if w := map[string]int{"sliding_window_mla": 512}[r.Spec]; r.SlidingWindow != w {
-			t.Errorf("%s run: window %d, want %d", r.Spec, r.SlidingWindow, w)
-		}
+		count := r.Count
+		r.Count = 0
+		got[r] += count
 	}
-	if got["mla"] != 12 || got["sliding_window_mla"] != 30 || len(got) != 2 {
-		t.Errorf("layers by spec %v, want 12 mla and 30 sliding_window_mla", got)
+	want := map[KVLayerRun]int{
+		{Spec: "mla", NumKVHeads: 1, HeadSize: latent, ElemBytes: 1, TokensPerState: 1}:                                    12,
+		{Spec: "mla", NumKVHeads: 1, HeadSize: 132, ElemBytes: 1, TokensPerState: 4, BlockSize: 256}:                       12,
+		{Spec: "sliding_window_mla", NumKVHeads: 1, HeadSize: latent, ElemBytes: 1, TokensPerState: 1, SlidingWindow: 512}: 30,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("layers by spec %+v, want %+v", got, want)
 	}
 	b, err := m.KVBudget()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := int64(64 * 12 * 1152); b.PerBlockBytes != want {
-		t.Errorf("%d bytes a block, want %d (the 12 DSA layers' latent)", b.PerBlockBytes, want)
+	if want := int64(64 * 12 * (latent + 132/4)); b.PerBlockBytes != want {
+		t.Errorf("%d bytes a block, want %d (the 12 DSA layers' latents and IndexPool keys)", b.PerBlockBytes, want)
+	}
+}
+
+// A stage with just the first DSA layer still registers the keys before the latent
+// (vllm/models/hy_v4_flash/nvidia/attention.py:167-180@3b3ffc97). A 512-token engine
+// block holds two 64-key pages.
+func TestHy4FlashDSAOnlyStageKeepsBothCaches(t *testing.T) {
+	m, err := openHy4Flash(t, "h200", 4, 32768, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := *m.graph
+	g.Stack = model.Stack{Prologue: g.Stack.Expand()[:1]}
+	e := m.engine
+	e.BlockSize = 512
+	runs, err := kvLayersOf(&g, m.k.Deployment(), e, m.serving(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 || runs[0].Spec != "mla" || runs[0].HeadSize != 132 || runs[0].BlockSize != 512 ||
+		runs[1].Spec != "mla" || runs[1].HeadSize != 1152 {
+		t.Errorf("got %+v, want an IndexPool key cache followed by a bf16 latent", runs)
 	}
 }
 
@@ -87,15 +118,7 @@ func TestHy4FlashPackedCacheDTypes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runs, err := m.KVLayers()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range runs {
-		if r.HeadSize != 656 || r.ElemBytes != 1 {
-			t.Errorf("%s run under fp8_ds_mla: a head of %d at %d B, want 656 at 1 B", r.Spec, r.HeadSize, r.ElemBytes)
-		}
-	}
+	checkHy4FlashKV(t, m, 656)
 	if m, err = openHy4Flash(t, "b200", 2, 32768, "nvfp4_ds_mla"); err == nil {
 		if _, err = m.KVLayers(); err == nil {
 			t.Error("nvfp4_ds_mla on the window layers is accepted, want it refused as vLLM refuses it")

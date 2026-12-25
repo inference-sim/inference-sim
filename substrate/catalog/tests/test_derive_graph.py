@@ -12512,11 +12512,14 @@ def test_hy4_flash_layers_follow_layer_types_mlp_layer_types_and_engram_ids(tmp_
                                           "swa_moe_engram5", "dsa_moe"]
 
 
-def test_hy4_flash_attention_reads_sinks_topk_and_window_per_layer(tmp_path):
+@pytest.mark.parametrize("ratio", [4, 8])
+def test_hy4_flash_attention_reads_sinks_topk_and_window_per_layer(tmp_path, ratio):
     """Every layer is sparse latent attention with learned sinks; the DSA layers read index_topk
     positions over num_attention_heads and carry the compressed indexer, the sliding layers read
     the last sliding_window positions over swa_num_attention_heads and carry none."""
-    g = _derive_raw(_hy4_flash_config(), tmp_path, "hy4-test")
+    raw = _hy4_flash_config()
+    raw["text_config"]["compressed_indexer_compress_ratio"] = ratio
+    g = _derive_raw(raw, tmp_path, "hy4-test")
     dsa, swa = _kind_of(g, 5), _kind_of(g, 2)
     main = lambda k: next(n for n in k["nodes"] if n["op"] == "Attention" and n["holds_engine_kv"])
     a = main(dsa)
@@ -12527,7 +12530,10 @@ def test_hy4_flash_attention_reads_sinks_topk_and_window_per_layer(tmp_path):
     assert (b["kind"], b["n_q"], b["sinks"], b["window"]) == ("sparse_mla", 8, True, 128)
     assert "index_topk" not in b
     idx = _node(dsa, "block_index_scores")
-    assert (idx["n_q"], idx["d_h"], idx["compress_ratio"]) == (2, 32, 4)
+    assert (idx["n_q"], idx["d_h"], idx["compress_ratio"]) == (2, 32, ratio)
+    assert idx["caches"] == [{"name": "index", "kind": "index", "owned": True,
+                              "bytes_per_entry": 132, "tokens_per_entry": ratio}]
+    assert not any(n.get("caches") for n in swa["nodes"])
     assert not [n for n in swa["nodes"] if n.get("role", "").startswith("index_")]
     assert _node(dsa, "q_b_proj")["n"] == 4 * (48 + 16)
     assert _node(swa, "q_b_proj")["n"] == 8 * (48 + 16)

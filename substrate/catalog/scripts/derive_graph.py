@@ -7674,9 +7674,14 @@ def handler_hy_v4_flash(cfg, raw, model):
             traffic("index_k_norm", 2 * d_idx * act),
             fp32_gemm("index_kpool_compress_gate", 2 * d_idx, d_idx),
             traffic("index_kpool_compress", pool),
+            # Each FlashCompressedIndexer owns an IndexPool key cache: one 132-byte
+            # record per pooled group (vllm/models/hy_v4_flash/nvidia/compressed_indexer.py:84-86,
+            # vllm/models/hy_v4_flash/common/indexpool_cache.py:108-145@3b3ffc97).
             {"op": "Attention", "holds_engine_kv": False, "role": "block_index_scores",
              "kind": "sparse_mla", "n_q": n_idx, "n_kv": 1, "d_h": d_idx,
-             "compress_ratio": ratio},
+             "compress_ratio": ratio,
+             "caches": [{"name": "index", "kind": "index", "owned": True,
+                         "bytes_per_entry": 132, "tokens_per_entry": ratio}]},
         ]
 
     def attention_side(kind):

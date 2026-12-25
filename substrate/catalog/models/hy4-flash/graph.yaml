@@ -77,6 +77,12 @@ layer_kinds:
     n_kv: 1
     d_h: 128
     compress_ratio: 4
+    caches:
+    - name: index
+      kind: index
+      owned: true
+      bytes_per_entry: 132
+      tokens_per_entry: 4
   - op: GEMM
     role: kv_b_proj
     n: 14336
@@ -249,6 +255,12 @@ layer_kinds:
     n_kv: 1
     d_h: 128
     compress_ratio: 4
+    caches:
+    - name: index
+      kind: index
+      owned: true
+      bytes_per_entry: 132
+      tokens_per_entry: 4
   - op: GEMM
     role: kv_b_proj
     n: 14336
@@ -594,6 +606,12 @@ layer_kinds:
     n_kv: 1
     d_h: 128
     compress_ratio: 4
+    caches:
+    - name: index
+      kind: index
+      owned: true
+      bytes_per_entry: 132
+      tokens_per_entry: 4
   - op: GEMM
     role: kv_b_proj
     n: 14336
@@ -977,6 +995,12 @@ layer_kinds:
     n_kv: 1
     d_h: 128
     compress_ratio: 4
+    caches:
+    - name: index
+      kind: index
+      owned: true
+      bytes_per_entry: 132
+      tokens_per_entry: 4
   - op: GEMM
     role: kv_b_proj
     n: 14336
