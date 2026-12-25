@@ -1764,7 +1764,7 @@ coefficients:
         - {kind: model, cite: "https://github.com/ai-dynamo/aisimulate/blob/77ee9fc0dbce4563fe17b25ad591a95486c8dd2c/python/aisimulate/src/aisimulate_core/systems/data/b60/attention/vllm/0.28.0/context_attention_perf.parquet", role: primary}
         - {kind: model, cite: "Native vLLM 0.33.0 XPU B60 profiling (12 OSL=8 runs / 24 rank traces) and 90 fixed-workload (OSL=1024) serving windows across Llama-3.1-8B TP1, Qwen2.5-7B TP1, and Qwen3-32B TP4", role: supporting}
       rationale: >
-        Baseline adapted from AISimulate b60/attention/vllm/0.28.0 context_attention_perf.parquet and manually tuned on 12 native vLLM 0.33.0 XPU profiling runs (24 rank traces, OSL=8) and 90 fixed-workload (OSL=1024) serving windows to absorb unmodeled per-layer elementwise/preparation latency without affecting decode.
+        Attention values come from a vLLM 0.28.0 fit (AISimulate b60/attention/vllm/0.28.0 context_attention_perf.parquet), while the rest of the B60 coefficients in the registry are from vLLM 0.33.0. This floor was manually tuned on 12 native vLLM 0.33.0 XPU profiling runs (24 rank traces, OSL=8) and 90 fixed-workload (OSL=1024) serving windows to absorb unmodeled per-layer elementwise/preparation latency without affecting decode.
   - attention_prefill_work_scale:
       value: 0.52
       units: dimensionless
@@ -1774,7 +1774,7 @@ coefficients:
       sources:
         - {kind: model, cite: "https://github.com/ai-dynamo/aisimulate/blob/77ee9fc0dbce4563fe17b25ad591a95486c8dd2c/python/aisimulate/src/aisimulate_core/systems/data/b60/attention/vllm/0.28.0/context_attention_perf.parquet", role: primary}
       rationale: >
-        Effective compute scale for GQA prefill attention on Intel Arc Pro B60, adapted from AISimulate b60/attention/vllm/0.28.0 context_attention_perf.parquet without standalone vLLM 0.33.0 held-out validation.
+        Effective compute scale for GQA prefill attention on Intel Arc Pro B60. Attention values come from a vLLM 0.28.0 fit (AISimulate b60/attention/vllm/0.28.0 context_attention_perf.parquet), while the rest of the B60 coefficients in the registry are from vLLM 0.33.0 (no standalone vLLM 0.33.0 held-out validation yet).
   - attention_decode_floor:
       value: 8.5
       units: us_per_transfer
@@ -1784,7 +1784,7 @@ coefficients:
       sources:
         - {kind: model, cite: "https://github.com/ai-dynamo/aisimulate/blob/77ee9fc0dbce4563fe17b25ad591a95486c8dd2c/python/aisimulate/src/aisimulate_core/systems/data/b60/attention/vllm/0.28.0/generation_attention_perf.parquet", role: primary}
       rationale: >
-        Per-layer decode attention fixed floor on Intel Arc Pro B60, adapted from AISimulate b60/attention/vllm/0.28.0 generation_attention_perf.parquet without standalone vLLM 0.33.0 held-out validation.
+        Per-layer decode attention fixed floor on Intel Arc Pro B60. Attention values come from a vLLM 0.28.0 fit (AISimulate b60/attention/vllm/0.28.0 generation_attention_perf.parquet), while the rest of the B60 coefficients in the registry are from vLLM 0.33.0 (no standalone vLLM 0.33.0 held-out validation yet).
   - attention_decode_rate:
       value: 392160.0
       units: bytes_per_us
@@ -1794,4 +1794,4 @@ coefficients:
       sources:
         - {kind: model, cite: "https://github.com/ai-dynamo/aisimulate/blob/77ee9fc0dbce4563fe17b25ad591a95486c8dd2c/python/aisimulate/src/aisimulate_core/systems/data/b60/attention/vllm/0.28.0/generation_attention_perf.parquet", role: primary}
       rationale: >
-        Effective KV-cache read bandwidth (~392.16 GB/s) for decode attention on Intel Arc Pro B60, adapted from AISimulate b60/attention/vllm/0.28.0 generation_attention_perf.parquet without standalone vLLM 0.33.0 held-out validation.
+        Effective KV-cache read bandwidth (~392.16 GB/s) for decode attention on Intel Arc Pro B60. Attention values come from a vLLM 0.28.0 fit (AISimulate b60/attention/vllm/0.28.0 generation_attention_perf.parquet), while the rest of the B60 coefficients in the registry are from vLLM 0.33.0 (no standalone vLLM 0.33.0 held-out validation yet).
