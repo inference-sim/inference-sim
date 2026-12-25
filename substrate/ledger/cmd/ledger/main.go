@@ -46,7 +46,7 @@
 //	    Print a registry entry fitted to fit units, with its method and cited units (D1).
 //	ledger candidate-hash -chip CHIP SET_FILE
 //	    Print the content hash of a steward's candidate values: the set's entries scoped to CHIP.
-//	ledger candidate-set -chip CHIP -values SHA256 -registry DIR CANDIDATE_SET_FILE
+//	ledger candidate-set -chip CHIP -set NAME -values SHA256 -registry DIR CANDIDATE_SET_FILE
 //	    Make DIR, a copy of the release's registry, the one a candidate is scored with: its set
 //	    holds only CHIP's entries the candidate's, which must hash to SHA256; print the hash of
 //	    the values it then holds (VAL-6).

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"time"
 
 	validate "github.com/inference-sim/inference-sim/substrate/contracts/check"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/stewardship"
@@ -65,16 +66,6 @@ func (d *Draws) Record(grids []*stewardship.Grid) error {
 	return nil
 }
 
-// Drawn returns the recorded release grid of chip and engine for release, or nil.
-func (d *Draws) Drawn(chip, engine, release string) *stewardship.Grid {
-	for i, r := range d.Grids {
-		if r.Type == stewardship.GridRelease && r.Chip == chip && r.Engine == engine && r.Judges == release {
-			return &d.Grids[i]
-		}
-	}
-	return nil
-}
-
 // checkRecorded refuses each committed grid that is not, field for field, a recorded draw.
 func (d *Draws) checkRecorded(files []File, st *Stewards) {
 	rec := map[string]*stewardship.Grid{}
@@ -119,4 +110,16 @@ func (t *Times) Void(g *stewardship.Grid) bool {
 		}
 	}
 	return true
+}
+
+// Newest returns the version of the release published last, "" with none.
+func (t *Times) Newest() string {
+	var v string
+	var last time.Time
+	for _, c := range t.Cuts {
+		if at, err := utc(c.At); err == nil && (v == "" || at.After(last)) {
+			v, last = c.Version, at
+		}
+	}
+	return v
 }

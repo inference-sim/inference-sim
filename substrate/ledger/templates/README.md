@@ -15,9 +15,9 @@ says a job runs it.
 A grid is a set of configurations of the space in force, drawn from the partition secret, at
 which the steward measures. Nobody chooses it, and nothing about it can be known before the draw.
 
-- **Release grid.** Once each release is tagged, the release-grids job
-  (`.github/workflows/ledger.yml`) draws one grid for every active stewarded chip and engine, and
-  never a second for the same release.
+- **Release grid.** Once each release is published, the release-grids job
+  (`.github/workflows/ledger.yml`) draws one grid for every active stewarded chip and engine, from
+  main's stewardship records, only for the newest published release and only once.
   A measured attempt on it is a prospective anchor unit of the release. It judges the release
   version (`vX.Y.Z`), so the dashboard scores the same release, and is drawn only at the commit
   the release's tag names, which it records. A grid whose version never became a published
@@ -226,8 +226,8 @@ adds spaces and never modifies or deletes one.
 - A CODEOWNERS entry requiring a maintainer's review for `.github/`, so no pull request changes
   a workflow, or adds one, unreviewed.
 - At a release: dispatch the ledger workflow with `job: release`, `release` and
-  `dashboard_commit` before the tag, as the published lists are committed then; once the tag
-  exists, dispatch it with `job: release-grids` and `release`, which draws the release grids at
+  `dashboard_commit` before the tag, as the published lists are committed then; once the
+  release is published, dispatch it with `job: release-grids` and `release`, which draws the release grids at
   the tagged commit and records that commit in each grid.
 
 ## Commands
@@ -239,7 +239,7 @@ adds spaces and never modifies or deletes one.
 | `ledger attempt ...` | the reference harness |
 | `ledger fit-entry ...` | the fitting template |
 | `ledger candidate-hash -chip CHIP SET_FILE` | the steward |
-| `ledger candidate-set -chip CHIP -values SHA256 -registry DIR CANDIDATE_SET` | the dashboard's nightly |
+| `ledger candidate-set -chip CHIP -set NAME -values SHA256 -registry DIR CANDIDATE_SET` | the dashboard's nightly |
 | `ledger preregister -id ID -chip CHIP -engine ENGINE -out FILE SET_FILE` | the fitting template |
 | `ledger draw-grids (-release VERSION -commit SHA \| -candidate ID) -draws FILE ...` | the release-grids and gate jobs |
 | `ledger record-draws -record FILE GRID...` | the record-draws job (`ledger/stewardship-draws.sh`) |

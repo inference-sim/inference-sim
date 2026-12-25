@@ -82,6 +82,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          # Full history and tags: the submission times date each attempt file by its last
+          # change, and the carry-forward reads earlier releases at their tags.
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/go-toolchain
       - name: The release cuts and submission times GitHub records, and the grids drawn (D12)
@@ -149,7 +152,9 @@ jobs:
           retention-days: 7
 
   # The release grids (D12): dispatched once the release is tagged, it draws a release grid for
-  # each active stewarded chip and engine at the commit the tag names, which must be on main. The
+  # each active stewarded chip and engine at the commit the tag names, which must be on main,
+  # from main's stewardship records; only for the newest published release, and only once
+  # (`ledger draw-grids` refuses an older release or one already drawn). The
   # release bot commits the grids (catalog/stewardship/grids); nothing here pushes. With no
   # stewarded space it draws nothing.
   release-grids:
@@ -185,6 +190,9 @@ jobs:
           RELEASE: ${{ inputs.release }}
         run: |
           set -euo pipefail
+          # The stewards, spaces, grids and attempts are main's; the draw is at the tagged commit.
+          rm -rf catalog/stewardship
+          if git cat-file -e origin/main:substrate/catalog/stewardship 2> /dev/null; then git checkout -q origin/main -- catalog/stewardship; fi
           if ! compgen -G 'catalog/stewardship/spaces/*.yaml' > /dev/null; then
             echo "no stewarded space"; echo "grids=0" >> "$GITHUB_OUTPUT"; exit 0
           fi

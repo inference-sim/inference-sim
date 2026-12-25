@@ -81,18 +81,18 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 	drawsPath := fs.String("draws", "", "the StewardshipDraws record (absent: nothing drawn yet)")
 	candidate := fs.String("candidate", "", "the pre-registered candidate the grid judges")
 	at := fs.String("at", "", "the draw time, RFC 3339 in UTC")
-	timesPath := fs.String("times", "", "the StewardshipTimes input: the release cuts, for a candidate's budget")
+	timesPath := fs.String("times", "", "the StewardshipTimes input: the release cuts, for the newest release and a candidate's budget")
 	issuesPath := fs.String("issues", "", "for -release: the refresh items, as refresh-items reads them; a chip whose steward lapsed two windows is drawn no grid (LIF-9)")
 	gates := fs.String("gates", "registry/gates", "the gates directory: min_points and the candidates")
 	out := fs.String("out", "", "directory to write the grids into")
-	if err := parse(fs, args, 1, "draw-grids (-release VERSION -commit SHA | -candidate ID) -draws FILE -at TIME [-times FILE] [-issues FILE] [-gates DIR] -out DIR LEDGER"); err != nil {
+	if err := parse(fs, args, 1, "draw-grids (-release VERSION -commit SHA -times FILE | -candidate ID -times FILE) -draws FILE -at TIME [-issues FILE] [-gates DIR] -out DIR LEDGER"); err != nil {
 		return err
 	}
 	if (*release == "") == (*candidate == "") || *out == "" || *drawsPath == "" {
 		return usageError{"one of -release and -candidate, and -draws and -out, are required"}
 	}
-	if *release != "" && (!stewardship.ReleaseVersion.MatchString(*release) || len(*commit) != 40) {
-		return usageError{fmt.Sprintf("-release %q must be a release version vX.Y.Z, with -commit the 40-hex commit its tag names", *release)}
+	if *release != "" && (!stewardship.ReleaseVersion.MatchString(*release) || len(*commit) != 40 || *timesPath == "") {
+		return usageError{fmt.Sprintf("-release %q must be a release version vX.Y.Z, with -commit the 40-hex commit its tag names and -times", *release)}
 	}
 	draws, err := steward.LoadDraws(*drawsPath)
 	if err != nil {
@@ -129,6 +129,20 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 	}
 	var grids []*stewardship.Grid
 	if *release != "" {
+		// One draw per release, of the newest: an older release's grid would judge prices a
+		// newer one already published.
+		times, err := loadTimes(*timesPath)
+		if err != nil {
+			return err
+		}
+		if n := times.Newest(); n != *release {
+			return fmt.Errorf("%s is not the newest published release (%q); release grids are drawn only for it (D12)", *release, n)
+		}
+		for _, g := range draws.Grids {
+			if g.Type == stewardship.GridRelease && g.Judges == *release {
+				return fmt.Errorf("release grids of %s are already drawn (%s); a release is drawn once (D12)", *release, g.ID())
+			}
+		}
 		plan := &ledger.RefreshPlan{}
 		if *issuesPath != "" {
 			if *timesPath == "" {
@@ -144,10 +158,6 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 			}
 			if plan.IsInactive(sp.Chip) {
 				_, _ = fmt.Fprintf(stdout, "no release grid for %s %s: its steward lapsed %d refresh windows (LIF-9)\n", sp.Chip, sp.Engine, ledger.LapsedToInactive)
-				continue
-			}
-			if g := draws.Drawn(sp.Chip, sp.Engine, *release); g != nil {
-				_, _ = fmt.Fprintf(stdout, "%s %s already has release grid %s for %s\n", sp.Chip, sp.Engine, g.ID(), *release)
 				continue
 			}
 			g, err := draw(stewardship.GridRelease, sp, *release, "")
@@ -352,8 +362,9 @@ func cmdCandidateSet(args []string, stdout io.Writer) error {
 	fs := flags("candidate-set")
 	chip := fs.String("chip", "", "the stewarded chip")
 	values := fs.String("values", "", "the pre-registered values_sha256")
+	name := fs.String("set", "", "the pre-registration's set, the one replaced")
 	reg := fs.String("registry", "", "a copy of the release's registry, whose set file is replaced")
-	if err := parse(fs, args, 1, "candidate-set -chip CHIP -values SHA256 -registry DIR CANDIDATE_SET_FILE"); err != nil {
+	if err := parse(fs, args, 1, "candidate-set -chip CHIP -set NAME -values SHA256 -registry DIR CANDIDATE_SET_FILE"); err != nil {
 		return err
 	}
 	cand, err := os.ReadFile(fs.Arg(0))
@@ -363,6 +374,9 @@ func cmdCandidateSet(args []string, stdout io.Writer) error {
 	set, err := contracts.ParseCoefficientSet(fs.Arg(0), cand)
 	if err != nil {
 		return err
+	}
+	if set.Name != *name {
+		return fmt.Errorf("%s holds set %q, not the pre-registered %q", fs.Arg(0), set.Name, *name)
 	}
 	path := filepath.Join(*reg, "coefficients", set.Name+".yaml")
 	release, err := os.ReadFile(path)

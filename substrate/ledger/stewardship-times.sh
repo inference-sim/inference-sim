@@ -11,6 +11,12 @@
 set -euo pipefail
 
 repo=${GITHUB_REPOSITORY:?}
+# A shallow clone dates every file to its one commit, so every attempt would take the newest
+# merge's time.
+if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+  echo "a shallow checkout dates every attempt to HEAD: check out with fetch-depth 0" >&2
+  exit 1
+fi
 cuts=$(gh api --paginate "repos/$repo/releases?per_page=100" \
   --jq '.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+$"))) | {version: .tag_name, at: .published_at}' | jq -s .)
 subs='[]'

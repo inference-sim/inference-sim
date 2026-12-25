@@ -78,6 +78,8 @@ jobs:
           git fetch -q --depth=1 origin "$HEAD_SHA"
           mkdir -p "$RUNNER_TEMP/head"
           git -C .. archive "$HEAD_SHA:substrate" catalog | tar -x -C "$RUNNER_TEMP/head"
+          # A symbolic link would let the pull request's tree point the validator at runner files.
+          if find "$RUNNER_TEMP/head" -type l | grep .; then echo "the pull request's catalog holds symbolic links" >&2; exit 1; fi
           r="repos/$GITHUB_REPOSITORY"
           gh api --paginate "$r/pulls/$PR/reviews" \
             --jq '.[] | select(.submitted_at != null) | {login: .user.login, state, submitted_at, commit_id}' | jq -s . > "$RUNNER_TEMP/reviews.json"
@@ -97,5 +99,5 @@ jobs:
           base="$PWD/catalog"
           mapfile -t spaces < "$RUNNER_TEMP/new"
           cd "$RUNNER_TEMP/head"
-          "$RUNNER_TEMP/ledger" validate -base "$base" -approvals "$RUNNER_TEMP/approvals.json" \
+          env -u GH_TOKEN "$RUNNER_TEMP/ledger" validate -base "$base" -approvals "$RUNNER_TEMP/approvals.json" \
             -members "$RUNNER_TEMP/members.yaml" catalog "${spaces[@]}"

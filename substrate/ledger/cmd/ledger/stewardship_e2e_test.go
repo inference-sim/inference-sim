@@ -214,12 +214,12 @@ func (s *stewardRun) writeSet(rel, value string) {
 	s.write(rel, "kind: CoefficientSet\nname: cost-model-example\ncoefficients:\n"+entry)
 }
 
-// drawRelease is the release job's draw at a release cut; the record job appends the grids to
-// the draws record and the release bot commits them.
-func (s *stewardRun) drawRelease(at string) {
+// drawRelease is the release-grids job's draw once the release is published; the record job
+// appends the grids to the draws record and the release bot commits them.
+func (s *stewardRun) drawRelease(at, times string) {
 	s.t.Helper()
 	out := s.path("scratch/release")
-	s.ledger("draw-grids", "-release", e2eRelease, "-commit", e2eCommit, "-draws", s.draws, "-at", at, "-gates", s.gates(), "-out", out, s.ledgerDir())
+	s.ledger("draw-grids", "-release", e2eRelease, "-commit", e2eCommit, "-draws", s.draws, "-at", at, "-times", times, "-gates", s.gates(), "-out", out, s.ledgerDir())
 	s.commitGrids(out)
 }
 
@@ -586,19 +586,20 @@ func missingConfigs(ps []ledger.GridPoint) []ledger.GridConfig {
 // check and the prospective roles of the release.
 func TestStewardshipEndToEnd(t *testing.T) {
 	s := newStewardRun(t)
-	cuts := []steward.Cut{{Version: "v1.1.0", At: "2027-01-05T00:00:00Z"}}
+	cuts := []steward.Cut{{Version: "v1.1.0", At: "2027-01-03T00:00:00Z"}}
 
-	// Release cut: the release job draws a release grid; its deadline is 60 days after the draw
-	// (v1.1.0, the first MINOR cut after it, comes sooner).
-	s.drawRelease("2027-01-04T00:00:00Z")
+	// Release cut: once v1.1.0 is published the release-grids job draws a release grid; its
+	// deadline is no earlier than 60 days after the draw.
+	published := s.times("published", "2027-01-04T00:00:00Z", cuts, nil)
+	s.drawRelease("2027-01-04T00:00:00Z", published)
 	rel := s.grid("example-npu-vllm-1")
 	if rel.Type != stewardship.GridRelease || len(rel.Configurations) != 10 || rel.DeadlineNotBefore != "2027-03-05T00:00:00Z" {
 		t.Fatalf("release grid: %+v", rel)
 	}
-	// A release draws one grid per chip and engine, however often the job runs.
-	if out := s.ledger("draw-grids", "-release", e2eRelease, "-commit", e2eCommit, "-draws", s.draws, "-at", "2027-01-04T01:00:00Z", "-gates", s.gates(),
-		"-out", s.path("scratch/rerun"), s.ledgerDir()); !strings.Contains(out, "already has release grid example-npu-vllm-1") {
-		t.Errorf("a second release draw: %s", out)
+	// A release is drawn once, and only the newest published one.
+	for refusal, release := range map[string]string{"already drawn": e2eRelease, "not the newest": e2ePrevious} {
+		s.refused(refusal, "draw-grids", "-release", release, "-commit", e2eCommit, "-draws", s.draws, "-at", "2027-01-04T01:00:00Z", "-times", published,
+			"-gates", s.gates(), "-out", s.path("scratch/rerun"), s.ledgerDir())
 	}
 
 	// Two candidates, pre-registered by hash, each drawn a candidate grid; a third is refused
@@ -654,13 +655,13 @@ func TestStewardshipEndToEnd(t *testing.T) {
 	cuts = append(cuts, steward.Cut{Version: "v1.1.1", At: "2027-01-20T00:00:00Z"}, steward.Cut{Version: "v1.2.0", At: "2027-04-01T00:00:00Z"})
 	times := s.times("closed", "2027-04-02T00:00:00Z", cuts, map[string]string{
 		"stewardship/attempts/example-npu-vllm-1/first.yaml": "2027-02-01T00:00:00Z",
-		"stewardship/attempts/example-npu-vllm-1/late.yaml":  "2027-03-06T00:00:00Z",
+		"stewardship/attempts/example-npu-vllm-1/late.yaml":  "2027-04-01T12:00:00Z",
 		"stewardship/attempts/example-npu-vllm-2/all.yaml":   "2027-02-02T00:00:00Z",
 		"stewardship/attempts/example-npu-vllm-3/all.yaml":   "2027-02-03T00:00:00Z",
 	})
 	status := s.ledger("grid-status", "-times", times, s.path("catalog"))
 	for _, want := range []string{
-		"example-npu-vllm-1: release grid of space version 1, drawn 2027-01-04T00:00:00Z, deadline 2027-03-05T00:00:00Z, closed",
+		"example-npu-vllm-1: release grid of space version 1, drawn 2027-01-04T00:00:00Z, deadline 2027-04-01T00:00:00Z, closed",
 		"example-npu-vllm-1: attempts: 9 valid, 1 late, 1 misnumbered, 1 over the repeat bound, 1 wrong fingerprint",
 		"example-npu-vllm-1: 4 of 10 configurations missing points",
 		"example-npu-vllm-1: missing points: " + rc[5].String(),
@@ -734,8 +735,10 @@ func TestStewardshipEndToEnd(t *testing.T) {
 	if err := copyTree(s.path("registry"), reg); err != nil {
 		t.Fatal(err)
 	}
-	csArgs := []string{"-chip", "example-npu", "-registry", reg, s.path("candidates/example-npu-vllm-step-1.yaml")}
+	csArgs := []string{"-chip", "example-npu", "-set", "cost-model-example", "-registry", reg, s.path("candidates/example-npu-vllm-step-1.yaml")}
 	s.refused("not to the pre-registered", append([]string{"candidate-set", "-values", strings.Repeat("0", 64)}, csArgs...)...)
+	s.refused("not the pre-registered \"cost-model-other\"", "candidate-set", "-values", cands["example-npu-vllm-step-1"].ValuesSHA256, "-chip", "example-npu",
+		"-set", "cost-model-other", "-registry", reg, s.path("candidates/example-npu-vllm-step-1.yaml"))
 	if h := strings.TrimSpace(s.ledger(append([]string{"candidate-set", "-values", cands["example-npu-vllm-step-1"].ValuesSHA256}, csArgs...)...)); h != cands["example-npu-vllm-step-1"].ValuesSHA256 {
 		t.Errorf("the candidate's registry holds values hashing to %s", h)
 	}
