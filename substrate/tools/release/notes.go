@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -20,11 +21,15 @@ import (
 //     section, carried into the merge commit message by the merge queue);
 //   - the changed files under the directories whose changes the design asks the notes to
 //     list: coefficient files (registry/coefficients), recorded traces (oracle/traces),
-//     contracts (contracts/), and the field and surface lists.
+//     contracts (contracts/), and the field and surface lists;
+//   - the commits that move prices (LIF-9, LIF-3): those that change a price input
+//     (priceInputs);
+//   - levels: each chip and engine's support level as the dashboard scored the release before
+//     this one (COV-14), as supportLevels lists them.
 //
 // The price-change report and the scoring harness's figures are produced by the jobs that
 // compute them and attached by the release job; the notes name where they are.
-func Notes(reg *invariants.Registry, st Step, dir string) (string, error) {
+func Notes(reg *invariants.Registry, st Step, dir string, levels []string) (string, error) {
 	rng := st.Head
 	if st.Prev != "" {
 		rng = st.Prev + ".." + st.Head
@@ -104,8 +109,53 @@ func Notes(reg *invariants.Registry, st Step, dir string) (string, error) {
 		}
 		section(g.title, l)
 	}
+	moved, err := gitIn(dir, append([]string{"log", "--reverse", "--format=%H %s", rng, "--"}, priceInputs...)...)
+	if err != nil {
+		return "", err
+	}
+	var moves []string
+	for _, l := range strings.Split(strings.TrimSpace(moved), "\n") {
+		if h, subj, ok := strings.Cut(l, " "); ok {
+			moves = append(moves, fmt.Sprintf("- %s %s", short(h), subj))
+		}
+	}
+	section("Changes that move prices", moves)
+	section("Support levels, as the dashboard scored "+st.Prev, levels)
 	b.WriteString("\n## Reports\n\nThe price-change report and the scoring harness's figures on published units are attached to the release by the release job (design §13.3).\n")
 	return b.String(), nil
+}
+
+// priceInputs are the paths whose change moves a price on some chip, as ledger.PriceChanges
+// reads them per chip: the coefficients, the kernel, the hardware entries, the gate defaults,
+// the method vocabulary and contracts, the engines' lowering and the engine releases.
+var priceInputs = []string{"substrate/registry/coefficients", "substrate/kernel", "substrate/catalog/hardware", "substrate/catalog/models",
+	"substrate/registry/gates/defaults.yaml", "substrate/contracts", "engines", "stack.json"}
+
+// supportLevels lists each chip and engine's level from the dashboard's support.json of
+// release prev; with none, one line saying so.
+func supportLevels(support []byte, prev string) ([]string, error) {
+	if support == nil {
+		return []string{"- The dashboard has published no support levels for " + prev + "."}, nil
+	}
+	var doc struct {
+		Release struct{ Tag string } `json:"release"`
+		Levels  []struct {
+			Chip, Engine, Level, Evidence string
+			Judged                        struct{ Tag string } `json:"judged"`
+		} `json:"levels"`
+	}
+	if err := json.Unmarshal(support, &doc); err != nil {
+		return nil, fmt.Errorf("support.json: %w", err)
+	}
+	if doc.Release.Tag != prev {
+		return []string{fmt.Sprintf("- The dashboard's support levels are of %s, not %s.", doc.Release.Tag, prev)}, nil
+	}
+	var out []string
+	for _, l := range doc.Levels {
+		out = append(out, fmt.Sprintf("- %s on %s: %s (judged %s, %s evidence)", l.Chip, l.Engine, l.Level, l.Judged.Tag, l.Evidence))
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 var citedIDs = regexp.MustCompile(`\b(?:X\d+|D\d+|[A-Z]{3}-\d+)\b`)

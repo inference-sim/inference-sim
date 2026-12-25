@@ -69,21 +69,34 @@ func useGrids(a *ledger.Assigner, l *ledger.Ledger, timesPath string) error {
 }
 
 // cmdDrawGrids draws the release grid of every active stewarded chip and engine at a release
-// cut, or a pre-registered candidate's grid, and writes each to -out as <grid id>.yaml for the
-// release bot or a maintainer to commit under catalog/stewardship/grids/.
+// cut, or a pre-registered candidate's grid, and writes each to -out as <grid id>.yaml. The
+// drawing workflow appends them to the draws record at once (record-draws); the release bot or
+// a maintainer then commits copies under catalog/stewardship/grids/. The used keys, the next
+// index and the budget are counted from the record, and a release already drawn for a chip and
+// engine is not drawn again.
 func cmdDrawGrids(args []string, stdout io.Writer) error {
 	fs := flags("draw-grids")
-	release := fs.String("release", "", "the release commit the grids judge")
+	release := fs.String("release", "", "the release version (vX.Y.Z) the grids judge")
+	commit := fs.String("commit", "", "for -release: the commit the release's tag names, which the job checked out")
+	drawsPath := fs.String("draws", "", "the StewardshipDraws record (absent: nothing drawn yet)")
 	candidate := fs.String("candidate", "", "the pre-registered candidate the grid judges")
 	at := fs.String("at", "", "the draw time, RFC 3339 in UTC")
-	timesPath := fs.String("times", "", "the StewardshipTimes input: the release cuts, for a candidate's budget")
+	timesPath := fs.String("times", "", "the StewardshipTimes input: the release cuts, for the newest release and a candidate's budget")
+	issuesPath := fs.String("issues", "", "for -release: the refresh items, as refresh-items reads them; a chip whose steward lapsed two windows is drawn no grid (LIF-9)")
 	gates := fs.String("gates", "registry/gates", "the gates directory: min_points and the candidates")
 	out := fs.String("out", "", "directory to write the grids into")
-	if err := parse(fs, args, 1, "draw-grids (-release COMMIT | -candidate ID) -at TIME [-times FILE] [-gates DIR] -out DIR LEDGER"); err != nil {
+	if err := parse(fs, args, 1, "draw-grids (-release VERSION -commit SHA -times FILE | -candidate ID -times FILE) -draws FILE -at TIME [-issues FILE] [-gates DIR] -out DIR LEDGER"); err != nil {
 		return err
 	}
-	if (*release == "") == (*candidate == "") || *out == "" {
-		return usageError{"one of -release and -candidate, and -out, are required"}
+	if (*release == "") == (*candidate == "") || *out == "" || *drawsPath == "" {
+		return usageError{"one of -release and -candidate, and -draws and -out, are required"}
+	}
+	if *release != "" && (!stewardship.ReleaseVersion.MatchString(*release) || len(*commit) != 40 || *timesPath == "") {
+		return usageError{fmt.Sprintf("-release %q must be a release version vX.Y.Z, with -commit the 40-hex commit its tag names and -times", *release)}
+	}
+	draws, err := steward.LoadDraws(*drawsPath)
+	if err != nil {
+		return err
 	}
 	drawnAt, err := parseUTC("at", *at)
 	if err != nil {
@@ -93,6 +106,7 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	l.Stewards.UseDraws(draws)
 	if err := a.VerifyGrids(l.Stewards); err != nil {
 		return err
 	}
@@ -102,17 +116,48 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 	}
 	st := l.Stewards
 	draw := func(t stewardship.GridType, sp *stewardship.Space, judges, cand string) (*stewardship.Grid, error) {
+		c := ""
+		if t == stewardship.GridRelease {
+			c = *commit
+		}
 		index := ledger.NextIndex(st, sp.Chip, sp.Engine)
 		used, err := ledger.UsedKeys(st, sp.Chip, sp.Engine, index)
 		if err != nil {
 			return nil, err
 		}
-		return a.DrawGrid(ledger.GridDraw{Type: t, Space: sp, Index: index, Judges: judges, Candidate: cand, DrawnAt: drawnAt, Points: points}, used)
+		return a.DrawGrid(ledger.GridDraw{Type: t, Space: sp, Index: index, Judges: judges, Commit: c, Candidate: cand, DrawnAt: drawnAt, Points: points}, used)
 	}
 	var grids []*stewardship.Grid
 	if *release != "" {
+		// One draw per release, of the newest: an older release's grid would judge prices a
+		// newer one already published.
+		times, err := loadTimes(*timesPath)
+		if err != nil {
+			return err
+		}
+		if n := times.Newest(); n != *release {
+			return fmt.Errorf("%s is not the newest published release (%q); release grids are drawn only for it (D12)", *release, n)
+		}
+		for _, g := range draws.Grids {
+			if g.Type == stewardship.GridRelease && g.Judges == *release {
+				return fmt.Errorf("release grids of %s are already drawn (%s); a release is drawn once (D12)", *release, g.ID())
+			}
+		}
+		plan := &ledger.RefreshPlan{}
+		if *issuesPath != "" {
+			if *timesPath == "" {
+				return usageError{"-issues needs -times"}
+			}
+			if plan, err = refreshPlan(filepath.Dir(fs.Arg(0)), *issuesPath, *timesPath, nil); err != nil {
+				return err
+			}
+		}
 		for _, sp := range st.InForce() {
 			if r, ok := st.Steward(sp.Chip); !ok || r.Inactive {
+				continue
+			}
+			if plan.IsInactive(sp.Chip) {
+				_, _ = fmt.Fprintf(stdout, "no release grid for %s %s: its steward lapsed %d refresh windows (LIF-9)\n", sp.Chip, sp.Engine, ledger.LapsedToInactive)
 				continue
 			}
 			g, err := draw(stewardship.GridRelease, sp, *release, "")
@@ -176,20 +221,56 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 	return nil
 }
 
+// cmdRecordDraws appends drawn grids to the draws record and writes it back. The drawing
+// workflow runs it at once, in a job that holds no seed, and pushes the record.
+func cmdRecordDraws(args []string, stdout io.Writer) error {
+	fs := flags("record-draws")
+	record := fs.String("record", "", "the StewardshipDraws record to append to (absent: a new record)")
+	if err := fs.Parse(args); err != nil || *record == "" {
+		return usageError{"usage: ledger record-draws -record FILE GRID..."}
+	}
+	d, err := steward.LoadDraws(*record)
+	if err != nil {
+		return err
+	}
+	var grids []*stewardship.Grid
+	for _, p := range fs.Args() {
+		g, err := contracts.LoadStewardshipGrid(p)
+		if err != nil {
+			return err
+		}
+		grids = append(grids, g)
+	}
+	if err := d.Record(grids); err != nil {
+		return err
+	}
+	b, err := yamlBytes(d, "# The record of every grid drawn (design D12), appended by the drawing jobs. Do not edit.\n")
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(stdout, "recorded %d grid(s), %d in all\n", len(grids), len(d.Grids))
+	return os.WriteFile(*record, b, 0o644)
+}
+
 // cmdStewardGate writes the gate's verdict on a candidate after its grid's deadline (VAL-6).
 func cmdStewardGate(args []string, stdout io.Writer) error {
 	fs := flags("steward-gate")
 	candidate := fs.String("candidate", "", "the pre-registered candidate")
 	setPath := fs.String("set", "", "the coefficient set file that holds the candidate's values")
-	lanesPath := fs.String("lanes", "", "the whole-run gate's StewardLanes judgment of the candidate")
+	lanesPath := fs.String("lanes", "", "the dashboard's StewardLanes judgment of the candidate")
 	timesPath := fs.String("times", "", "the StewardshipTimes input")
+	drawsPath := fs.String("draws", "", "the StewardshipDraws record")
 	gates := fs.String("gates", "registry/gates", "the gates directory")
 	out := fs.String("out", "", "the verdict file to write")
-	if err := parse(fs, args, 1, "steward-gate -candidate ID -set FILE [-lanes FILE] -times FILE [-gates DIR] -out FILE LEDGER"); err != nil {
+	if err := parse(fs, args, 1, "steward-gate -candidate ID -set FILE [-lanes FILE] -times FILE -draws FILE [-gates DIR] -out FILE LEDGER"); err != nil {
 		return err
 	}
-	if *candidate == "" || *setPath == "" || *timesPath == "" || *out == "" {
-		return usageError{"-candidate, -set, -times and -out are required"}
+	if *candidate == "" || *setPath == "" || *timesPath == "" || *drawsPath == "" || *out == "" {
+		return usageError{"-candidate, -set, -times, -draws and -out are required"}
+	}
+	draws, err := steward.LoadDraws(*drawsPath)
+	if err != nil {
+		return err
 	}
 	times, err := loadTimes(*timesPath)
 	if err != nil {
@@ -199,6 +280,7 @@ func cmdStewardGate(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	l.Stewards.UseDraws(draws)
 	cands, _, err := ledger.LoadSteward(*gates)
 	if err != nil {
 		return err
@@ -242,6 +324,9 @@ func cmdStewardGate(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := a.SealVerdict(v); err != nil {
+		return err
+	}
 	b, err := yamlBytes(v, "# Written by the gate job (VAL-6, D12). Do not edit.\n")
 	if err != nil {
 		return err
@@ -263,6 +348,49 @@ func cmdCandidateHash(args []string, stdout io.Writer) error {
 		return err
 	}
 	h, err := ledger.CandidateHash(fs.Arg(0), *chip)
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(stdout, h)
+	return nil
+}
+
+// cmdCandidateSet makes a copy of a release's registry the registry a candidate is scored with:
+// its set file holds the release's entries with only the chip's replaced by the candidate's,
+// whose hash it checks; it prints the hash of the values the file then holds (VAL-6, D12).
+func cmdCandidateSet(args []string, stdout io.Writer) error {
+	fs := flags("candidate-set")
+	chip := fs.String("chip", "", "the stewarded chip")
+	values := fs.String("values", "", "the pre-registered values_sha256")
+	name := fs.String("set", "", "the pre-registration's set, the one replaced")
+	reg := fs.String("registry", "", "a copy of the release's registry, whose set file is replaced")
+	if err := parse(fs, args, 1, "candidate-set -chip CHIP -set NAME -values SHA256 -registry DIR CANDIDATE_SET_FILE"); err != nil {
+		return err
+	}
+	cand, err := os.ReadFile(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	set, err := contracts.ParseCoefficientSet(fs.Arg(0), cand)
+	if err != nil {
+		return err
+	}
+	if set.Name != *name {
+		return fmt.Errorf("%s holds set %q, not the pre-registered %q", fs.Arg(0), set.Name, *name)
+	}
+	path := filepath.Join(*reg, "coefficients", set.Name+".yaml")
+	release, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	out, err := ledger.CandidateSet(release, cand, *chip, *values)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, out, 0o644); err != nil {
+		return err
+	}
+	h, err := ledger.CandidateHash(path, *chip)
 	if err != nil {
 		return err
 	}

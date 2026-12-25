@@ -10,6 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/stewardship"
 	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
@@ -55,7 +56,12 @@ func stewardGrids(t *testing.T, grids ...stewardship.Grid) *steward.Stewards {
 		index[g.Engine]++
 		g.Kind, g.Chip, g.SpaceVersion, g.Index, g.PartitionVersion, g.SeedSHA256 = stewardship.GridKind, "example-npu", 1, index[g.Engine], 1, strings.Repeat("0", 64)
 		g.Seal = strings.Repeat("1", 64)
-		g.Judges = strings.Repeat("ab", 20)
+		if g.Judges == "" {
+			g.Judges = fmt.Sprintf("v1.%d.0", i)
+		}
+		if g.Type == stewardship.GridRelease {
+			g.Commit = strings.Repeat("ab", 20)
+		}
 		if g.Type == stewardship.GridCandidate {
 			g.Judges, g.Candidate = fmt.Sprintf("%064x", i), fmt.Sprintf("example-candidate-%d", i)
 		}
@@ -160,7 +166,7 @@ func TestStewardVerdict(t *testing.T) {
 		return &steward.GridStatus{Grid: g, Closed: true, Resolved: true, Missing: make([]stewardship.Configuration, missing)}
 	}
 	lanes := func(pass ...bool) *ledger.StewardLanes {
-		l := &ledger.StewardLanes{Kind: ledger.KindStewardLanes, Candidate: c.ID}
+		l := &ledger.StewardLanes{Kind: ledger.KindStewardLanes, Candidate: c.ID, ValuesSHA256: c.ValuesSHA256}
 		for i, p := range pass {
 			l.Lanes = append(l.Lanes, ledger.LaneOutcome{Lane: fmt.Sprintf("workload=w%d", i), Passed: p})
 		}
@@ -189,6 +195,11 @@ func TestStewardVerdict(t *testing.T) {
 				t.Errorf("%s: lane %s passed with a missing point", x.name, l.Lane)
 			}
 		}
+	}
+	other := lanes(true)
+	other.ValuesSHA256 = strings.Repeat("0", 64)
+	if _, err := ledger.JudgeCandidate(c, set, fit, closed(0), other); err == nil {
+		t.Error("lanes scored with other values were accepted")
 	}
 	open := closed(0)
 	open.Closed = false
@@ -238,5 +249,46 @@ func TestValuesHashCoversExactlyTheCandidatesEntries(t *testing.T) {
 		if got := candidateFor(t, candidateSet(edit)).ValuesSHA256; got == h {
 			t.Errorf("a change of %s kept the hash", name)
 		}
+	}
+}
+
+// VAL-6: a candidate is scored with the release's set in which only the chip's entries are the
+// candidate's; the candidate's other entries, wherever its pull request branched, are not.
+func TestTheCandidateSetIsTheReleasesWithTheChipsEntriesReplaced(t *testing.T) {
+	entry := func(name string, v float64, hw string) string {
+		return fmt.Sprintf("  - %s: {value: %g, units: us_per_step, method: calibrated, fitted: true, scope: {hardware: [%s]}}\n", name, v, hw)
+	}
+	set := func(name string, entries ...string) []byte {
+		return []byte("kind: CoefficientSet\nname: " + name + "\ncoefficients:\n" + strings.Join(entries, ""))
+	}
+	release := set("cost-model-example", entry("a", 1, "example-npu"), entry("b", 2, "h100"), entry("c", 3, "example-npu"))
+	candidate := set("cost-model-example", entry("a", 10, "example-npu"), entry("b", 20, "h100"), entry("d", 40, "example-npu"))
+	parse := func(raw []byte) *coefficient.Set {
+		s, err := contracts.ParseCoefficientSet("set", raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	h, err := ledger.ValuesHash(ledger.CandidateEntries(parse(candidate), "example-npu"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := ledger.CandidateSet(release, candidate, "example-npu", h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range parse(out).Coefficients {
+		got = append(got, fmt.Sprintf("%s=%g", e.Name, e.Value))
+	}
+	if want := "a=10 d=40 b=2"; strings.Join(got, " ") != want {
+		t.Errorf("the candidate set holds %v, want %s", got, want)
+	}
+	if _, err := ledger.CandidateSet(release, candidate, "example-npu", strings.Repeat("0", 64)); err == nil {
+		t.Error("values other than the pre-registered ones were scored")
+	}
+	if _, err := ledger.CandidateSet(set("cost-model-other", entry("b", 2, "h100")), candidate, "example-npu", h); err == nil {
+		t.Error("the candidate replaced another set")
 	}
 }

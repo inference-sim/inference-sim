@@ -15,6 +15,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/stewardship"
 	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
 	"github.com/inference-sim/inference-sim/substrate/validate/steward"
+	"gopkg.in/yaml.v3"
 )
 
 // A steward's pre-registration (VAL-6 Reach, D12). On a chip whose only held units are a
@@ -53,6 +54,30 @@ func GateMinPoints(gates string) (int, error) {
 	return n, nil
 }
 
+// GateMargin reads margin.error, the margin d of VAL-6 as a relative error, from the gate
+// defaults in gates (defaults.yaml).
+func GateMargin(gates string) (float64, error) {
+	p := filepath.Join(gates, "defaults.yaml")
+	var d map[string]any
+	if err := decodeStrictFile(p, &d); err != nil {
+		return 0, err
+	}
+	m, _ := d["margin"].(map[string]any)
+	var e float64
+	switch v := m["error"].(type) {
+	case float64:
+		e = v
+	case int:
+		e = float64(v)
+	default:
+		return 0, fmt.Errorf("%s: margin.error: %v, want a margin of 0 or more", p, m["error"])
+	}
+	if e < 0 {
+		return 0, fmt.Errorf("%s: margin.error: %v, want a margin of 0 or more", p, e)
+	}
+	return e, nil
+}
+
 // StewardCandidate is a steward's pre-registration of a candidate. Its values are the entries
 // of the coefficient set whose scope names the chip and no other hardware (CandidateEntries);
 // only their hash is committed before the grid is drawn, which fixes them first (D12).
@@ -68,9 +93,12 @@ type StewardCandidate struct {
 // StewardLanes is the whole-run gate's VAL-6 judgment of a candidate on its grid's units,
 // one outcome per lane. The criteria and their statistic are the whole-run gate's (defaults.yaml).
 type StewardLanes struct {
-	Kind      string        `yaml:"kind"`
-	Candidate string        `yaml:"candidate"`
-	Lanes     []LaneOutcome `yaml:"lanes"`
+	Kind      string `yaml:"kind"`
+	Candidate string `yaml:"candidate"`
+	// ValuesSHA256 is the hash of the values the candidate side was scored with, which the
+	// gate requires to be the pre-registered hash.
+	ValuesSHA256 string        `yaml:"values_sha256"`
+	Lanes        []LaneOutcome `yaml:"lanes"`
 }
 
 // LaneOutcome is one lane's outcome.
@@ -92,6 +120,24 @@ type StewardVerdict struct {
 	Lanes   []LaneOutcome `yaml:"lanes"`
 	Passed  bool          `yaml:"passed"`
 	Reason  string        `yaml:"reason"`
+	// Seal is the partition secret's seal of the other fields (Assigner.SealDoc): only the
+	// gate job writes a verdict, and the release job refuses one it did not seal.
+	Seal string `yaml:"seal"`
+}
+
+// SealVerdict seals v.
+func (a *Assigner) SealVerdict(v *StewardVerdict) error {
+	v.Seal = ""
+	s, err := a.SealDoc("steward-verdict", v)
+	v.Seal = s
+	return err
+}
+
+// VerdictSealed reports whether v carries the gate job's seal.
+func (a *Assigner) VerdictSealed(v *StewardVerdict) bool {
+	c := *v
+	c.Seal = ""
+	return a.SealedDoc("steward-verdict", &c, v.Seal)
 }
 
 var (
@@ -125,11 +171,15 @@ func (c *StewardCandidate) Validate() error {
 func CandidateEntries(set *coefficient.Set, chip string) []coefficient.Entry {
 	var out []coefficient.Entry
 	for _, e := range set.Coefficients {
-		if len(e.Scope.Hardware) == 1 && strings.EqualFold(e.Scope.Hardware[0], chip) {
+		if chipOnly(e, chip) {
 			out = append(out, e)
 		}
 	}
 	return out
+}
+
+func chipOnly(e coefficient.Entry, chip string) bool {
+	return len(e.Scope.Hardware) == 1 && strings.EqualFold(e.Scope.Hardware[0], chip)
 }
 
 // ValuesHash is a candidate's content hash: the SHA-256 of the canonical JSON of its
@@ -152,6 +202,72 @@ func CandidateHash(setPath, chip string) (string, error) {
 		return "", err
 	}
 	return ValuesHash(CandidateEntries(set, chip))
+}
+
+// CandidateSet is the coefficient set a candidate is scored with (VAL-6): the release's set file
+// with only chip's entries (CandidateEntries) replaced by the candidate's, which must hash to
+// want. Every other entry stays the release's, byte for byte; the candidate's take the place of
+// the release's first one, or follow the last entry when the release has none.
+func CandidateSet(release, candidate []byte, chip, want string) ([]byte, error) {
+	rs, rn, err := setAndItems("the release's set", release)
+	if err != nil {
+		return nil, err
+	}
+	cs, cn, err := setAndItems("the candidate's set", candidate)
+	if err != nil {
+		return nil, err
+	}
+	if rs.Name != cs.Name {
+		return nil, fmt.Errorf("the candidate's set is %s, not the release's %s", cs.Name, rs.Name)
+	}
+	if h, err := ValuesHash(CandidateEntries(cs, chip)); err != nil || h != want {
+		return nil, errors.Join(err, fmt.Errorf("the candidate's values hash to %s, not to the pre-registered %s (D12)", h, want))
+	}
+	var theirs []*yaml.Node
+	for i, e := range cs.Coefficients {
+		if chipOnly(e, chip) {
+			theirs = append(theirs, cn.Content[i])
+		}
+	}
+	var items []*yaml.Node
+	placed := false
+	for i, e := range rs.Coefficients {
+		if !chipOnly(e, chip) {
+			items = append(items, rn.Content[i])
+		} else if !placed {
+			items, placed = append(items, theirs...), true
+		}
+	}
+	if !placed {
+		items = append(items, theirs...)
+	}
+	rn.Content = items
+	return yaml.Marshal(rn.doc)
+}
+
+// setItems is a parsed set file's coefficients sequence, beside the document it is in.
+type setItems struct {
+	*yaml.Node
+	doc *yaml.Node
+}
+
+// setAndItems decodes a coefficient set and its coefficients' nodes, in file order.
+func setAndItems(name string, raw []byte) (*coefficient.Set, setItems, error) {
+	s, err := contracts.ParseCoefficientSet(name, raw)
+	if err != nil {
+		return nil, setItems{}, err
+	}
+	var doc yaml.Node
+	if err := decodeStrict(name, raw, &doc); err != nil {
+		return nil, setItems{}, err
+	}
+	m := doc.Content[0]
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == "coefficients" && len(m.Content[i+1].Content) == len(s.Coefficients) {
+			return s, setItems{m.Content[i+1], &doc}, nil
+		}
+	}
+	return nil, setItems{}, fmt.Errorf("%s: no coefficients list", name)
 }
 
 // CheckCandidateValues is the gate's check of a candidate's values (D1, T-V2): they hash to
@@ -253,6 +369,9 @@ func JudgeCandidate(c *StewardCandidate, set *coefficient.Set, fit *Published, s
 	if lanes != nil {
 		if lanes.Kind != KindStewardLanes || lanes.Candidate != c.ID || len(lanes.Lanes) == 0 {
 			return nil, fmt.Errorf("%s: the lanes input is not the whole-run gate's judgment of this candidate", c.ID)
+		}
+		if lanes.ValuesSHA256 != c.ValuesSHA256 {
+			return nil, fmt.Errorf("%s: the lanes scored values hashing to %s, not the pre-registered %s (D12)", c.ID, lanes.ValuesSHA256, c.ValuesSHA256)
 		}
 		v.Lanes = append(v.Lanes, lanes.Lanes...)
 	}

@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -15,10 +16,12 @@ import (
 
 // GridDraw is everything a grid's draw depends on besides the partition secret (D12, X6).
 type GridDraw struct {
-	Type      stewardship.GridType
-	Space     *stewardship.Space
-	Index     int
-	Judges    string
+	Type   stewardship.GridType
+	Space  *stewardship.Space
+	Index  int
+	Judges string
+	// Commit is the commit a release grid's tag names.
+	Commit    string
 	Candidate string
 	DrawnAt   time.Time
 	// Points is the number of configurations to draw: min_points for a new grid.
@@ -65,7 +68,7 @@ func (s Seed) seal(g *stewardship.Grid) (string, error) {
 	msg, err := Canonical(map[string]any{"purpose": "stewardship-grid-seal", "kind": g.Kind, "type": string(g.Type),
 		"chip": g.Chip, "engine": g.Engine, "space_version": g.SpaceVersion, "index": g.Index, "judges": g.Judges,
 		"candidate": g.Candidate, "drawn_at": g.DrawnAt, "deadline_not_before": g.DeadlineNotBefore,
-		"partition_version": g.PartitionVersion, "seed_sha256": g.SeedSHA256, "configurations": cs})
+		"partition_version": g.PartitionVersion, "seed_sha256": g.SeedSHA256, "configurations": cs, "commit": g.Commit})
 	if err != nil {
 		return "", err
 	}
@@ -149,7 +152,7 @@ func (a *Assigner) DrawGrid(d GridDraw, used map[string]bool) (*stewardship.Grid
 	sort.Ints(at)
 	t := d.DrawnAt.UTC()
 	g := &stewardship.Grid{Kind: stewardship.GridKind, Type: d.Type, Chip: d.Space.Chip, Engine: d.Space.Engine,
-		SpaceVersion: d.Space.Version, Index: d.Index, Judges: d.Judges, Candidate: d.Candidate,
+		SpaceVersion: d.Space.Version, Index: d.Index, Judges: d.Judges, Commit: d.Commit, Candidate: d.Candidate,
 		DrawnAt: t.Format(time.RFC3339), DeadlineNotBefore: stewardship.NotBefore(t).Format(time.RFC3339),
 		PartitionVersion: a.partitionVersion, SeedSHA256: a.seedSHA256}
 	for _, i := range at {
@@ -203,12 +206,29 @@ func (a *Assigner) VerifyGrid(st *steward.Stewards, g *stewardship.Grid) error {
 	if err != nil || sp == nil {
 		return fmt.Errorf("grid %s: no space version %d (%v)", g.ID(), g.SpaceVersion, err)
 	}
-	again, err := a.DrawGrid(GridDraw{Type: g.Type, Space: sp, Index: g.Index, Judges: g.Judges, Candidate: g.Candidate,
+	again, err := a.DrawGrid(GridDraw{Type: g.Type, Space: sp, Index: g.Index, Judges: g.Judges, Commit: g.Commit, Candidate: g.Candidate,
 		DrawnAt: drawn, Points: len(g.Configurations)}, used)
 	if err != nil || fmt.Sprint(again.Configurations) != fmt.Sprint(g.Configurations) || !a.sealed(g) {
 		return fmt.Errorf("grid %s is not the draw the partition secret gives for its inputs; it was not drawn by the release or gate job, or was edited (D12)", g.ID())
 	}
 	return nil
+}
+
+// SealDoc returns the partition secret's HMAC over doc for purpose, so a document a seed-holding
+// job wrote (a verdict, a release judgment) cannot be written or edited by anyone else. doc
+// holds an empty seal.
+func (a *Assigner) SealDoc(purpose string, doc any) (string, error) {
+	b, err := json.Marshal(doc)
+	if err != nil {
+		return "", err
+	}
+	return a.seed.mac(purpose + "\x00" + string(b)), nil
+}
+
+// SealedDoc reports whether seal is SealDoc's seal of doc.
+func (a *Assigner) SealedDoc(purpose string, doc any, seal string) bool {
+	want, err := a.SealDoc(purpose, doc)
+	return err == nil && hmac.Equal([]byte(want), []byte(seal))
 }
 
 // sealed reports whether g's seal is the partition secret's seal of its other fields.

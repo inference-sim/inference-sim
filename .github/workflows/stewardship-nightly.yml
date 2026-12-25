@@ -1,0 +1,135 @@
+name: stewardship-nightly
+
+# The nightly stewardship job (design LIF-8, LIF-9, §13.4). With no stewardship record it does
+# nothing. Otherwise, every night it:
+#   1. reads each steward team's members from GitHub and records who left since the last night
+#      (`ledger members`): GitHub reports only current members, so a departure is known only by
+#      comparing two nights, and this record is its one source;
+#   2. finds each team that no longer exists (trigger team_missing);
+#   3. reads the dashboard's published support levels, whose findings are the lane, disagreement,
+#      price and engine-upgrade triggers, and its required configurations; and finds the triggers
+#      the substrate sees by itself (`ledger steward-findings`: fit_available, unmatched_entry,
+#      coverage_drift);
+#   4. opens one refresh item per chip, engine and trigger not already open (`ledger
+#      refresh-items`). GitHub cannot assign an issue to a team, so an item carries the label
+#      steward-refresh and mentions the team. A chip whose items lapsed two windows is inactive:
+#      it gets no new item, and the release draws it no grid;
+#   5. pushes members.yaml, required.yaml and refresh.json (each open item's window, which the
+#      dashboard reads for a lapse) to the branch stewardship-state. A branch keeps every night's
+#      record in its history with no pull request per change; ci.yml's catalog check reads
+#      members.yaml and required.yaml from it.
+#
+# Reading a team needs a token with read:org on the steward's organization: the secret
+# STEWARD_TEAMS_TOKEN. The job fails rather than guess when it is absent or cannot read a team.
+# It pushes stewardship-state with the deploy key STEWARDSHIP_DEPLOY_KEY, a secret of the
+# main-only environment "stewardship" (used only here and by the ledger workflow's record-draws),
+# the one identity a ruleset lets push it: substrate/ledger/templates/README.md, "Maintainer
+# setup".
+#
+# Every action is pinned by commit (X21).
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  GOTOOLCHAIN: local
+  DASHBOARD: https://raw.githubusercontent.com/inference-sim/accuracy-dashboard/main/data/latest
+
+defaults:
+  run:
+    working-directory: substrate
+
+concurrency:
+  group: stewardship-nightly
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: stewardship
+    steps:
+      # The push of stewardship-state uses the deploy key, the one identity the branch's ruleset
+      # lets push it; this job's token cannot.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ssh-key: ${{ secrets.STEWARDSHIP_DEPLOY_KEY }}
+      - id: any
+        run: if compgen -G 'catalog/stewardship/records/*.yaml' > /dev/null; then echo "records=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.any.outputs.records == 'true'
+        uses: ./.github/actions/go-toolchain
+      - name: Record the teams, find the triggers and open the refresh items (LIF-8, LIF-9)
+        if: steps.any.outputs.records == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEAMS_TOKEN: ${{ secrets.STEWARD_TEAMS_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$TEAMS_TOKEN" ] || { echo "STEWARD_TEAMS_TOKEN is not set: no team can be read"; exit 1; }
+          s="$RUNNER_TEMP/s"; mkdir -p "$s"
+          go build -o "$s/ledger" ./ledger/cmd/ledger
+          ./ledger/stewardship-times.sh > "$s/times.json"
+          state=""
+          rc=0; git ls-remote -q --exit-code origin refs/heads/stewardship-state > /dev/null || rc=$?
+          case $rc in
+            0) git fetch -q origin stewardship-state; state=FETCH_HEAD ;;
+            2) echo "no stewardship-state yet: the first night writes it" ;;
+            *) echo "cannot read origin's stewardship-state (git ls-remote exit $rc)"; exit 1 ;;
+          esac
+          echo '{}' > "$s/current.json"
+          echo '{"kind": "RefreshFindings", "findings": []}' > "$s/teams.json"
+          while IFS=$'\t' read -r team chips; do
+            if members=$(GH_TOKEN="$TEAMS_TOKEN" gh api --paginate "orgs/${team%%/*}/teams/${team#*/}/members" --jq '.[].login' 2> "$s/err"); then
+              jq --arg t "$team" --arg m "$members" '. + {($t): ($m | split("\n") | map(select(. != "")))}' "$s/current.json" > "$s/c"
+              mv "$s/c" "$s/current.json"
+            elif grep -q 'HTTP 404' "$s/err" && GH_TOKEN="$TEAMS_TOKEN" gh api "orgs/${team%%/*}" > /dev/null; then
+              jq --arg t "$team" --arg c "$chips" '.findings += [$c | split(",")[] | {chip: ., trigger: "team_missing", detail: "GitHub has no team \($t)"}]' "$s/teams.json" > "$s/c"
+              mv "$s/c" "$s/teams.json"
+            else
+              cat "$s/err"; echo "cannot read team $team"; exit 1
+            fi
+          done < <("$s/ledger" teams catalog)
+          prev=()
+          if [ -n "$state" ] && git show "$state:members.yaml" > "$s/prev.yaml"; then prev=(-previous "$s/prev.yaml"); fi
+          "$s/ledger" members -current "$s/current.json" "${prev[@]}" -times "$s/times.json" -today "$(date -u +%F)" -out "$s/members.yaml"
+          findings=(-findings "$s/teams.json")
+          if curl -fsSL "$DASHBOARD/support.json" -o "$s/support.json"; then
+            jq '{kind: "RefreshFindings", findings: .findings}' "$s/support.json" > "$s/dashboard.json"
+            findings+=(-findings "$s/dashboard.json")
+            jq '.required' "$s/support.json" > "$s/required.yaml"
+          else
+            echo "::warning::the dashboard publishes no support.json yet; the dashboard's triggers are not read"
+          fi
+          require=()
+          if [ -f "$s/required.yaml" ]; then require=(-require "$s/required.yaml"); fi
+          "$s/ledger" steward-findings -registry registry "${require[@]}" catalog/ledger > "$s/substrate.json"
+          findings+=(-findings "$s/substrate.json")
+          gh label create steward-refresh --repo "$GITHUB_REPOSITORY" --description "A refresh item for a stewarded chip (LIF-9)" 2> /dev/null || true # lint-ok: X22 the label exists after the first night
+          gh issue list --repo "$GITHUB_REPOSITORY" --label steward-refresh --state all --limit 1000 --json number,state,body,createdAt,closedAt > "$s/issues.json"
+          "$s/ledger" refresh-items -issues "$s/issues.json" -times "$s/times.json" "${findings[@]}" catalog > "$s/plan.json"
+          jq -c '.open[]' "$s/plan.json" | while read -r item; do
+            gh issue create --repo "$GITHUB_REPOSITORY" --label steward-refresh --title "$(jq -r .title <<< "$item")" --body "$(jq -r .body <<< "$item")"
+          done
+          # The items the night opened are open from now on: list them again for refresh.json.
+          gh issue list --repo "$GITHUB_REPOSITORY" --label steward-refresh --state all --limit 1000 --json number,state,body,createdAt,closedAt > "$s/issues.json"
+          "$s/ledger" refresh-items -issues "$s/issues.json" -times "$s/times.json" catalog | jq '.items' > "$s/refresh.json"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$state" ]; then
+            git worktree add -q --detach "$s/state" "$state"
+          else
+            git worktree add -q --detach "$s/state" && git -C "$s/state" checkout -q --orphan stewardship-state && git -C "$s/state" rm -rqf .
+          fi
+          cp "$s/members.yaml" "$s/refresh.json" "$s/state/"
+          if [ -f "$s/required.yaml" ]; then cp "$s/required.yaml" "$s/state/"; fi
+          git -C "$s/state" add -A
+          git -C "$s/state" diff --cached --quiet || git -C "$s/state" commit -qm "stewardship state $(date -u +%F)"
+          git -C "$s/state" push -q origin HEAD:refs/heads/stewardship-state

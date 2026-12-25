@@ -103,6 +103,7 @@ func env(t *testing.T, bugs map[string][]Bug) Env {
 		Passed:   func(repo, _ string) (map[string]bool, error) { return allPassed(reg, repo), nil },
 		Bugs:     func(repo string) ([]Bug, error) { return bugs[repo], nil },
 		Lint:     func(string) ([]string, error) { return nil, nil },
+		Support:  func(string) ([]byte, error) { return nil, nil },
 	}
 }
 
@@ -1100,5 +1101,71 @@ func TestTagRefusesAStagedTipWithoutReleasableLedgerLists(t *testing.T) {
 				t.Error("a tag exists after a refusal")
 			}
 		})
+	}
+}
+
+// The notes name the commits that move prices (LIF-9, LIF-3) and each chip's support level as
+// the dashboard scored the release before (COV-14).
+func TestNotesNamePriceMovesAndTheSupportLevels(t *testing.T) {
+	sim := newRepo(t, simMod)
+	sim.git("tag", "v0.16.0")
+	sim.write("substrate/kernel/step.go", "package kernel\n")
+	kernel := sim.commit("Reprice the step kernel")
+	sim.write("docs/guide.md", "x\n")
+	sim.commit("Reword the guide")
+	sim.write("stack.json", "{}\n")
+	stack := sim.commit("Move the vLLM release")
+	support := []byte(`{"release": {"tag": "v0.16.0"}, "levels": [{"chip": "example-npu", "engine": "vllm", "level": "steward-checked",
+		"evidence": "stewarded", "judged": {"tag": "v0.16.0"}}]}`)
+	levels, err := supportLevels(support, "v0.16.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes, err := Notes(registry(t), Step{Repo: "inference-sim", Prev: "v0.16.0", Head: stack, Tag: "v0.17.0"}, sim.dir, levels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moves := "## Changes that move prices\n\n- " + kernel[:12] + " Reprice the step kernel\n- " + stack[:12] + " Move the vLLM release\n"
+	if !strings.Contains(notes, moves) || !strings.Contains(notes, "- example-npu on vllm: steward-checked (judged v0.16.0, stewarded evidence)") {
+		t.Errorf("notes:\n%s", notes)
+	}
+	if got, _ := supportLevels(support, "v0.15.0"); len(got) != 1 || !strings.Contains(got[0], "are of v0.16.0, not v0.15.0") {
+		t.Errorf("levels of another release: %v", got)
+	}
+}
+
+// A simulator release after an earlier one is refused without the dashboard's support levels,
+// which its notes list (COV-14).
+func TestASimulatorReleaseNeedsTheSupportLevels(t *testing.T) {
+	sim := newRepo(t, simMod)
+	sim.git("tag", "v0.16.0")
+	head := sim.branch("m2/x", "sim/a.go", "package sim\n", "Change the simulator")
+	l, err := ParseStackLock([]byte("set: x\nmilestone: 1\nrepos:\n  - {repo: inference-sim, branch: m2/x, head: " + head + ", bump: minor}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, withSupport := range []bool{true, false} {
+		e := env(t, nil)
+		if !withSupport {
+			e.Support = nil
+		}
+		steps, err := Plan(e, l, map[string]string{"inference-sim": sim.dir}, "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused := strings.Contains(strings.Join(steps[0].Refusals, "\n"), "pass -support")
+		if refused == withSupport {
+			t.Errorf("with support %v: refusals %v", withSupport, steps[0].Refusals)
+		}
+	}
+	// An absent support.json is a dashboard that published none: the notes say so.
+	e := env(t, nil)
+	e.Support = func(string) ([]byte, error) { return readSupport(filepath.Join(t.TempDir(), "support.json")) }
+	steps, err := Plan(e, l, map[string]string{"inference-sim": sim.dir}, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(steps[0].Notes, "published no support levels") {
+		t.Errorf("the notes of a release with no support.json:\n%s", steps[0].Notes)
 	}
 }

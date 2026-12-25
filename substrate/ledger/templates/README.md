@@ -1,4 +1,4 @@
-# Stewarding a chip: grids, attempts and the candidate gate
+# Stewarding a chip: grids, attempts, the candidate gate and support levels
 
 This guide is for a chip's steward (design LIF-8, D12, VAL-6). It starts where the ledger's
 [Stewarded sources](../../catalog/ledger/README.md#stewarded-sources) section ends: the steward
@@ -15,9 +15,13 @@ says a job runs it.
 A grid is a set of configurations of the space in force, drawn from the partition secret, at
 which the steward measures. Nobody chooses it, and nothing about it can be known before the draw.
 
-- **Release grid.** At each release cut the release job (`.github/workflows/ledger.yml`) draws
-  one grid for every active stewarded chip and engine. A measured attempt on it is a prospective
-  anchor unit of the release. It judges the release commit.
+- **Release grid.** Once each release is published, the release-grids job
+  (`.github/workflows/ledger.yml`) draws one grid for every active stewarded chip and engine, from
+  main's stewardship records, only for the newest published release and only once.
+  A measured attempt on it is a prospective anchor unit of the release. It judges the release
+  version (`vX.Y.Z`), so the dashboard scores the same release, and is drawn only at the commit
+  the release's tag names, which it records. A grid whose version never became a published
+  release is void: no job judges it.
 - **Candidate grid.** When a steward's pre-registered candidate (step 3) merges, the gate job
   draws one grid for it. Its configurations are held: they judge the candidate and no fit reads
   them.
@@ -26,10 +30,13 @@ Each draw takes `min_points` deployments (`registry/gates/defaults.yaml`) whose 
 the grid's role and that no earlier grid of the chip and engine drew, so a key judges once, and
 for each one concurrency of the space, drawn with it. A deployment is a configuration without
 its concurrency: every concurrency of one shares its role key. The
-job's bot commits the grid under `catalog/stewardship/grids/<chip>-<engine>-<index>.yaml`; a
-merged grid is never edited, and every job that holds the secret draws it again and refuses it
-if it differs or its seal does not match. A space too small for a draw is reported and grows by
-a new space version.
+moment a grid is drawn, the drawing job's `record-draws` job appends it to the draws record,
+`draws.yaml` on the branch `stewardship-draws`, which only that job pushes. The budget, the keys
+already drawn and the one release grid per release are counted from the record, and CI refuses a
+committed grid the record does not hold, so a grid comes only from a job. The job's bot commits
+the grid under `catalog/stewardship/grids/<chip>-<engine>-<index>.yaml`; a merged grid is never
+edited, and every job that holds the secret draws it again and refuses it if it differs or its
+seal does not match. A space too small for a draw is reported and grows by a new space version.
 
 ### Grid fields
 
@@ -41,7 +48,8 @@ a new space version.
 | `engine` | yes | the engine whose space the grid was drawn from |
 | `space_version` | yes | the space version in force at the draw |
 | `index` | yes | the grid's number among the chip and engine's grids, from 1 |
-| `judges` | yes | the release commit, or the candidate's `values_sha256` |
+| `judges` | yes | the release version (`vX.Y.Z`), or the candidate's `values_sha256` |
+| `commit` | no | for a release grid, the commit the release's tag names, at which the release-grids job drew the grid |
 | `candidate` | no | the pre-registration a candidate grid judges |
 | `drawn_at` | yes | the draw time, RFC 3339 in UTC |
 | `deadline_not_before` | yes | 60 days after `drawn_at` |
@@ -65,6 +73,12 @@ configuration, which numbers the attempt (attempts at a configuration count from
 the draw), stamps the fingerprint and pins the data; `ledger grid-status -configs catalog GRID`
 lists the configurations. A merged submission file is never changed, so each pull request adds a
 new file.
+
+The data file a measured attempt pins is one JSON document, `schemas/steward-measurement.v1.json`
+of the accuracy dashboard: `kind: StewardshipMeasurement`, the `configuration` measured, the
+`requests` the benchmark sent (`input_tokens` and `output_tokens` of each), and the client's
+`ttft_mean_ms` and `tpot_mean_ms` over them. The dashboard replays exactly those requests at the
+configuration's concurrency; a file whose hash or configuration differs is not scored.
 
 ### Attempt fields
 
@@ -139,9 +153,82 @@ After the grid's deadline the gate job writes the verdict under
 `registry/gates/steward/verdicts/<ID>.yaml`. It refuses values that do not hash to the
 pre-registration, a fitted entry that is not measured or calibrated, and a cited unit that is not
 on the fit list. A missing point fails the candidate on every lane. Otherwise the candidate
-passes only if the whole-run gate passes every lane. The pull request that lands a passing
-verdict lands exactly the pre-registered values in `registry/coefficients/<SET_NAME>.yaml`;
-`ledger check-base` refuses any other.
+passes only if every lane passes in the dashboard's scoring of the candidate grid
+(`data/supplemental/steward/lanes/<ID>.json` in accuracy-dashboard, at a commit of its main that
+the gate job's dispatch pins): the release's registry against the same registry with only the
+chip's entries of the set the candidate's (`ledger candidate-set`), whose hash the lanes record
+and the gate requires to be the pre-registered one. A lane passes only if the candidate's
+held-out error improves on the release's there (VAL-6 Criteria); "not worse" is not enough. The gate job seals the verdict
+with the partition secret; the release job refuses a verdict whose seal does not verify. The pull
+request that lands a passing verdict lands exactly the pre-registered values in
+`registry/coefficients/<SET_NAME>.yaml`; `ledger check-base` refuses any other.
+
+## 4. Support levels and refresh items
+
+Every night the dashboard computes a support level for each catalog chip and engine from
+`ledger support-inputs` (design COV-14), naming the release whose prices it judged: **priced**
+(the cost model prices it), **calibrated** (every selected coefficient is measured, calibrated or
+not charged), **steward-checked** (a closed release grid judging the release, with no missing
+point and no lane worse than the margin, has a band within the bound) or **validated** (independent
+anchors at `min_points` role keys within the bound; they override the steward's). A release that
+moved the chip's prices, other than entries a passing verdict landed, publishes no level above
+calibrated until a grid judges it. The stewarded band is published per chip with its interval,
+beside the headline and never in it; the release publishes the stewarded sources' units on its
+lists in `stewarded.yaml` beside the published lists, so the dashboard keeps them out of the
+headline. A release grid's missing configurations are published; a candidate grid's only as a
+count.
+
+Each closed release grid is scored once, against the release it judges and the one before it
+(COV-9); the dashboard writes its judgment (`data/supplemental/steward/judgments/<grid>.json`). At
+the next release cut the release job takes the judgments from the dashboard commit its dispatch
+pins, by SHA-256, and seals them (`ledger seal-judgments`); a closed release grid without one, or
+whose judgment counts other missing points than the intake, stops the release. A unit the
+scoring lost is counted apart (`not_scored`): it makes the lane worse but does not stop the
+release. While the chip's latest judged release grid regressed, the release carries the
+values of the last release whose grid did not, or, with none, of the release before the regressed
+one, until a candidate drawn after it passes.
+
+The stewardship nightly (`../.github/workflows/stewardship-nightly.yml`) opens one refresh item per
+chip, engine and trigger: from the dashboard, a lane regression, a disagreement between the
+independent and stewarded bands, prices that moved, or an engine upgrade; from the substrate
+(`ledger steward-findings`), an entry of the chip served below calibrated while the ledger holds
+fit units on it (`fit_available`), an entry keyed to a kernel no pinned engine release publishes
+(`unmatched_entry`), or a space in force that no longer covers what is required
+(`coverage_drift`; a merged space is never refused for it); and a steward team GitHub no longer
+has. GitHub cannot assign an issue to a team, so the item carries the label `steward-refresh`
+and mentions the team. Its window closes at the second MINOR or MAJOR release cut after it
+opened. An item still open then, or closed after it, lapses: it stops the stewarded evidence
+counting and the release's carry-forward of the chip's values, and refuses no run. An item of
+the record (a missing team) lapses every engine of the chip. A steward whose items lapsed in two
+consecutive windows is inactive: it gets no new item and the release draws it no grid; a window
+that closes with no lapse starts the count again. The
+nightly also records each team's members and departures on the `stewardship-state` branch,
+which the catalog check reads.
+
+A new space's approver is the maintainer whose standing APPROVED review GitHub holds on the pull
+request's head commit, with write access, judged on the day of that review
+(`../.github/workflows/stewardship-approval.yml`); `approval.by` must name that maintainer. A
+review does not start the check, so the maintainer re-runs it after approving. A pull request
+adds spaces and never modifies or deletes one.
+
+## Maintainer setup
+
+- The secret `STEWARD_TEAMS_TOKEN`: a token with `read:org` on each steward's organization, for
+  the stewardship nightly to read the teams.
+- The GitHub environment `stewardship`, whose branch policy allows only main, holding the secret
+  `STEWARDSHIP_DEPLOY_KEY`: the private half of a deploy key with write access. Only the
+  record-draws job and the stewardship nightly run in it, to push `stewardship-draws` and
+  `stewardship-state`.
+- A ruleset on the branches `stewardship-state` and `stewardship-draws` whose only bypass actor
+  is deploy keys, so no workflow's `GITHUB_TOKEN` can push them, and that blocks force-pushes and
+  deletion: the catalog check, the draw budget and the release take their inputs from them.
+- The check `stewardship-approval / approver` as a required status check on main.
+- A CODEOWNERS entry requiring a maintainer's review for `.github/`, so no pull request changes
+  a workflow, or adds one, unreviewed.
+- At a release: dispatch the ledger workflow with `job: release`, `release` and
+  `dashboard_commit` before the tag, as the published lists are committed then; once the
+  release is published, dispatch it with `job: release-grids` and `release`, which draws the release grids at
+  the tagged commit and records that commit in each grid.
 
 ## Commands
 
@@ -152,6 +239,11 @@ verdict lands exactly the pre-registered values in `registry/coefficients/<SET_N
 | `ledger attempt ...` | the reference harness |
 | `ledger fit-entry ...` | the fitting template |
 | `ledger candidate-hash -chip CHIP SET_FILE` | the steward |
+| `ledger candidate-set -chip CHIP -set NAME -values SHA256 -registry DIR CANDIDATE_SET` | the dashboard's nightly |
 | `ledger preregister -id ID -chip CHIP -engine ENGINE -out FILE SET_FILE` | the fitting template |
-| `ledger draw-grids (-release COMMIT \| -candidate ID) ...` | the release and gate jobs |
-| `ledger steward-gate -candidate ID ...` | the gate job |
+| `ledger draw-grids (-release VERSION -commit SHA \| -candidate ID) -draws FILE ...` | the release-grids and gate jobs |
+| `ledger record-draws -record FILE GRID...` | the record-draws job (`ledger/stewardship-draws.sh`) |
+| `ledger steward-gate -candidate ID -lanes FILE -draws FILE ...` | the gate job |
+| `ledger support-inputs -release VERSION=COMMIT (-tree VERSION=DIR... \| -repo DIR) -draws FILE ...` | the dashboard's nightly |
+| `ledger teams`, `ledger members ...`, `ledger refresh-items ...`, `ledger steward-findings ...` | the stewardship nightly |
+| `ledger seal-judgments -dashboard DIR -commit SHA ...`, `ledger carry-forward ...` | the release job |

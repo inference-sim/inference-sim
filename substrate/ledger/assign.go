@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 
 	"github.com/inference-sim/inference-sim/substrate/validate/steward"
@@ -222,7 +223,42 @@ func CheckRelease(dir string) error {
 	if err != nil {
 		return err
 	}
-	return CheckReleasable(lists)
+	if err := CheckReleasable(lists); err != nil {
+		return err
+	}
+	return checkStewardedList(dir, cfg, srcs, l.Units, lists)
+}
+
+// checkStewardedList requires published/stewarded.yaml, as the release job writes it, when the
+// anchor list holds a stewarded source's unit: without it the dashboard would read a stewarded
+// prospective anchor as an independent one (D12).
+func checkStewardedList(dir string, cfg *Config, srcs *Sources, units map[string][]Unit, lists map[Role]*Published) error {
+	want := stewardedOnLists(cfg, srcs.stewardedChips(), units, lists)
+	if want == nil {
+		return nil
+	}
+	anchors := map[string]bool{}
+	for _, id := range lists[RoleAnchor].Units {
+		anchors[id] = true
+	}
+	held := false
+	for _, ids := range want.Sources {
+		for _, id := range ids {
+			held = held || anchors[id]
+		}
+	}
+	if !held {
+		return nil
+	}
+	path := filepath.Join(dir, DirPublished, "stewarded.yaml")
+	var got PublishedStewarded
+	if err := decodeStrictFile(path, &got); err != nil {
+		return fmt.Errorf("the anchor list holds stewarded units, so the release publishes %s (D12): %w", path, err)
+	}
+	if !reflect.DeepEqual(&got, want) {
+		return fmt.Errorf("%s does not list the stewarded units on the published lists", path)
+	}
+	return nil
 }
 
 // LoadPublished reads the lists the release job wrote under dir/published/ and checks them
@@ -314,6 +350,51 @@ func (a *Assigner) Release(cfg *Config, units map[string][]Unit) (map[Role]*Publ
 		return nil, fmt.Errorf("the release job would publish lists a release refuses: %w", err)
 	}
 	return out, nil
+}
+
+// KindPublishedStewarded is PublishedStewarded.Kind.
+const KindPublishedStewarded = "PublishedStewardedUnits"
+
+// PublishedStewarded is the third file the release job writes, published/stewarded.yaml: the
+// units of the stewarded sources on the fit and anchor lists, by source. Their units are built
+// from the attempts, not from a unit file, so a reader of the lists that checks each unit
+// against the sources' unit files finds them here (D12); their points never join the headline.
+type PublishedStewarded struct {
+	Kind             string              `yaml:"kind"`
+	PartitionVersion int                 `yaml:"partition_version"`
+	SeedSHA256       string              `yaml:"seed_sha256"`
+	Sources          map[string][]string `yaml:"sources"`
+}
+
+// Stewarded returns the stewarded sources' units on lists, nil when no source is stewarded:
+// the release then writes no published/stewarded.yaml.
+func (a *Assigner) Stewarded(cfg *Config, units map[string][]Unit, lists map[Role]*Published) *PublishedStewarded {
+	return stewardedOnLists(cfg, a.stewarded, units, lists)
+}
+
+func stewardedOnLists(cfg *Config, stewarded map[string]string, units map[string][]Unit, lists map[Role]*Published) *PublishedStewarded {
+	if len(stewarded) == 0 {
+		return nil
+	}
+	on := map[string]bool{}
+	for _, p := range lists {
+		for _, id := range p.Units {
+			on[id] = true
+		}
+	}
+	out := &PublishedStewarded{Kind: KindPublishedStewarded, PartitionVersion: cfg.PartitionVersion, SeedSHA256: cfg.Seed.SHA256,
+		Sources: map[string][]string{}}
+	for _, src := range sortedKeys(stewarded) {
+		ids := []string{}
+		for _, u := range units[src] {
+			if on[u.UnitID] {
+				ids = append(ids, u.UnitID)
+			}
+		}
+		sort.Strings(ids)
+		out.Sources[src] = ids
+	}
+	return out
 }
 
 // CheckCitesOnlyFit is D1's release check: every unit a coefficient cites must be on the

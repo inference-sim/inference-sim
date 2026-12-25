@@ -73,6 +73,14 @@ func TestASubmissionTakesTheTimeOfItsLastMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	shallow := filepath.Join(t.TempDir(), "shallow")
+	git("clone", "-q", "--depth", "1", "file://"+repo, shallow)
+	cmd = exec.Command("bash", script)
+	cmd.Dir = shallow
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REPOSITORY=example/repo")
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "shallow") {
+		t.Errorf("a shallow checkout was read: %v\n%s", err, out)
+	}
 	if len(times.Submissions) != 1 || times.Submissions[0].File != strings.TrimPrefix(file, "catalog/") || times.Submissions[0].At != "2027-03-10T00:00:00Z" {
 		t.Errorf("submissions %+v, want %s at its last merge, 2027-03-10", times.Submissions, file)
 	}

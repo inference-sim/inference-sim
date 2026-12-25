@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -45,9 +46,15 @@ type Inputs struct {
 	// data, so the caller states it.
 	Membership *Membership
 	// Base is the catalog root at the pull request's merge base. When set, only the spaces it
-	// does not hold have their approver judged: a merged space cannot change (D12), so it is
-	// not judged again against members who joined the team after it merged.
+	// does not hold have their approver and coverage judged: a merged space cannot change (D12),
+	// so it is not judged again against members who joined the team after it merged, nor against
+	// requirements that grew after it merged; that drift is a refresh finding (CoverageGaps).
 	Base string
+	// Draws is the record of the drawn grids; when set, every committed grid must be one of them.
+	Draws *Draws
+	// Approvals are the pull request's reviews; when set, a new space's approval.by must have
+	// approved it on GitHub, and the approver is judged on the day of that review.
+	Approvals *Approvals
 }
 
 // File is one stewardship file's outcome.
@@ -162,9 +169,18 @@ func check(root string, in Inputs) ([]File, *Stewards, error) {
 				}
 			}
 		}
-		if rec != nil && in.Membership != nil && !merged(in.Base, rel) {
-			if acts, why := in.Membership.ActsFor(rec.Team, s.Approval.By, s.Approval.Date, rec.RefreshWindowReleases); acts {
-				f.Problems.Field("approval.by", "%s acts for the steward (%s), so cannot approve its space (LIF-8)", s.Approval.By, why)
+		if rec != nil && !merged(in.Base, rel) {
+			day := s.Approval.Date
+			if in.Approvals != nil {
+				var ok bool
+				if day, ok = in.Approvals.Approved(s.Approval.By); !ok {
+					f.Problems.Field("approval.by", "GitHub holds no standing APPROVED review of this pull request by %s with write access; the space's approver is the maintainer who approves it there (LIF-8)", s.Approval.By)
+				}
+			}
+			if in.Membership != nil && day != "" {
+				if acts, why := in.Membership.ActsFor(rec.Team, s.Approval.By, day, rec.RefreshWindowReleases); acts {
+					f.Problems.Field("approval.by", "%s acts for the steward (%s), so cannot approve its space (LIF-8)", s.Approval.By, why)
+				}
 			}
 		}
 		key := s.Chip + "/" + s.Engine
@@ -181,11 +197,9 @@ func check(root string, in Inputs) ([]File, *Stewards, error) {
 		if v := firstGap(vs); v != 0 && s.Version == vs[len(vs)-1] && v < s.Version {
 			f.Problems.Field("version", "chip %s and engine %s have no space version %d; versions count from 1 with no gap", s.Chip, s.Engine, v)
 		}
-		if in.Required != nil && s.Version == vs[len(vs)-1] {
-			for _, q := range in.Required.Requirements {
-				if q.Chip == s.Chip && q.Engine == s.Engine && !s.Covers(q.Model, q.Layout) {
-					f.Problems.Field("sets", "no configuration runs %s on %s, which %s requires; the space in force covers every conformance scenario and dashboard model and layout of its chip and engine (D12)", q.Model, q.Layout, q.From)
-				}
+		if in.Required != nil && s.Version == vs[len(vs)-1] && !merged(in.Base, f.Rel) {
+			for _, q := range uncovered(s, in.Required) {
+				f.Problems.Field("sets", "no configuration runs %s on %s, which %s requires; the space in force covers every conformance scenario and dashboard model and layout of its chip and engine (D12)", q.Model, q.Layout, q.From)
 			}
 		}
 	}
@@ -201,6 +215,9 @@ func check(root string, in Inputs) ([]File, *Stewards, error) {
 	gf, err := checkGrids(root, st)
 	if err != nil {
 		return nil, nil, err
+	}
+	if in.Draws != nil {
+		in.Draws.checkRecorded(gf, st)
 	}
 	af, err := checkAttempts(root, st)
 	if err != nil {
@@ -290,6 +307,28 @@ func (s *Stewards) Steward(chip string) (*stewardship.Record, bool) {
 	return r, ok
 }
 
+func uncovered(s *stewardship.Space, r *Required) []Requirement {
+	var out []Requirement
+	for _, q := range r.Requirements {
+		if q.Chip == s.Chip && q.Engine == s.Engine && !s.Covers(q.Model, q.Layout) {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+// CoverageGaps returns, for each space in force, the requirements it does not cover. A merged
+// space is never refused for them; the nightly opens a refresh item instead (LIF-9).
+func CoverageGaps(st *Stewards, r *Required) map[*stewardship.Space][]Requirement {
+	out := map[*stewardship.Space][]Requirement{}
+	for _, s := range st.InForce() {
+		if q := uncovered(s, r); len(q) > 0 {
+			out[s] = q
+		}
+	}
+	return out
+}
+
 // Required is the input that states what spaces must cover.
 type Required struct {
 	Kind         string        `yaml:"kind"` // "RequiredConfigurations"
@@ -366,6 +405,33 @@ func (m *Membership) ActsFor(team, login, date string, window int) (bool, string
 		return false, ""
 	}
 	return true, "the membership input lists no team " + team
+}
+
+// RecordMembership is the record of the next night: each team's members are now's, and a
+// login on a team's members before and not now has left it today, added to the departures
+// kept from before. GitHub reports no departure, so the record is the only source of one.
+// A team now does not list keeps its record from before. Releases are left for the caller.
+func RecordMembership(before *Membership, now map[string][]string, today string) *Membership {
+	m := &Membership{Kind: "TeamMembership", Teams: []Team{}, Releases: []Release{}}
+	old := map[string]Team{}
+	for _, t := range before.Teams {
+		old[t.Team] = t
+	}
+	for _, name := range sortedKeys(now) {
+		t := Team{Team: name, Members: append([]string{}, now[name]...), Departed: append([]Departure{}, old[name].Departed...)}
+		sort.Strings(t.Members)
+		for _, login := range old[name].Members {
+			if !slices.ContainsFunc(t.Members, func(x string) bool { return strings.EqualFold(x, login) }) {
+				t.Departed = append(t.Departed, Departure{Login: login, Left: today})
+			}
+		}
+		m.Teams = append(m.Teams, t)
+		delete(old, name)
+	}
+	for _, name := range sortedKeys(old) {
+		m.Teams = append(m.Teams, old[name])
+	}
+	return m
 }
 
 // cuts counts the MINOR and MAJOR releases cut after from and on or before to.

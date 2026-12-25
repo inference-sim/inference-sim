@@ -45,9 +45,9 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: "release: write the published lists and draw the release grids; error: reduce one candidate run's predictions on validate units; gate-grid: draw a steward candidate's grid; gate-steward: judge a steward candidate after its grid's deadline"
+        description: "release: write the published lists; release-grids: after the tag, draw the release grids; error: reduce one candidate run's predictions on validate units; gate-grid: draw a steward candidate's grid; gate-steward: judge a steward candidate after its grid's deadline"
         type: choice
-        options: [release, error, gate-grid, gate-steward]
+        options: [release, release-grids, error, gate-grid, gate-steward]
         required: true
       run_id:
         description: "for error: the id of the ledger candidate run whose predictions to reduce"
@@ -57,6 +57,14 @@ on:
         description: "for gate-grid and gate-steward: the id of a merged steward pre-registration (registry/gates/steward/<id>.yaml)"
         type: string
         required: false
+      release:
+        description: "for release-grids: the tagged release, vX.Y.Z, which its grids judge"
+        type: string
+        required: false
+      dashboard_commit:
+        description: "for gate-steward: the accuracy-dashboard commit (40 hex) whose judgments or lanes to take"
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -64,14 +72,18 @@ permissions:
 env:
   GOTOOLCHAIN: local
 
+# A run that draws (release-grids, gate-grid) holds the group stewardship-draws from its draw to its
+# record, so a draw always reads every grid recorded before it. GitHub keeps one run pending per
+# group and cancels an older pending one: a run canceled before it starts drew nothing (no grid
+# exists until record-draws appends it), so it is dispatched again.
 concurrency:
-  group: ledger-${{ github.event_name }}-${{ github.event.workflow_run.id || github.run_id }}
+  group: ${{ (inputs.job == 'release-grids' || inputs.job == 'gate-grid') && 'stewardship-draws' || format('ledger-{0}-{1}', github.event_name, github.event.workflow_run.id || github.run_id) }}
   cancel-in-progress: false
 
 jobs:
-  # The release job (D7): computes the two published lists from the ledger at main. The
-  # release bot commits them in the release pull request; nothing here pushes. It also draws
-  # the release grids (D12), which the release bot commits under catalog/stewardship/grids.
+  # The release job (D7): computes the two published lists from the ledger at main, before the
+  # tag. The release bot commits them in the release pull request; nothing here pushes. With a
+  # steward recorded (D12) it reads the attempts at drawn grids under the times GitHub records.
   release:
     if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.job == 'release') || github.event_name == 'schedule')
     runs-on: ubuntu-latest
@@ -84,29 +96,83 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          # Full history and tags: the submission times date each attempt file by its last
+          # change, and the carry-forward reads earlier releases at their tags.
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/go-toolchain
-      - name: The release cuts and submission times GitHub records (D12)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
       - name: Compute fit and anchor
         env:
-          LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
-        run: go run ./ledger/cmd/ledger release -times "$RUNNER_TEMP/times.json" -out "$RUNNER_TEMP/published" catalog/ledger
-      # D12 draws a release grid at each release cut, so the nightly dry run draws none.
-      - name: Draw the release grids (D12)
-        if: github.event_name == 'workflow_dispatch'
-        env:
+          GH_TOKEN: ${{ github.token }}
           LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
         run: |
-          go run ./ledger/cmd/ledger draw-grids -release "$(git rev-parse HEAD)" -at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            -out "$RUNNER_TEMP/published/grids" catalog/ledger
+          set -euo pipefail
+          times=()
+          if compgen -G 'catalog/stewardship/records/*.yaml' > /dev/null; then
+            ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
+            times=(-times "$RUNNER_TEMP/times.json")
+          fi
+          go run ./ledger/cmd/ledger release "${times[@]}" -out "$RUNNER_TEMP/published" catalog/ledger
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: published
           path: ${{ runner.temp }}/published
+          retention-days: 7
+
+  # The release grids (D12): dispatched once the release is tagged, it draws a release grid for
+  # each active stewarded chip and engine at the commit the tag names, which must be on main,
+  # from main's stewardship records; only for the newest published release, and only once
+  # (`ledger draw-grids` refuses an older release or one already drawn). The
+  # release bot commits the grids (catalog/stewardship/grids); nothing here pushes. With no
+  # stewarded space it draws nothing.
+  release-grids:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.job == 'release-grids'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ledger
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      grids: ${{ steps.draw.outputs.grids }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.release }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is a release on main
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "release must be vX.Y.Z, got '$RELEASE'" >&2; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "tag $RELEASE names $(git rev-parse HEAD), which is not on main" >&2; exit 1; }
+      - uses: ./.github/actions/go-toolchain
+      - name: Draw the release grids (D12)
+        id: draw
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          # The stewards, spaces, grids and attempts are main's; the draw is at the tagged commit.
+          rm -rf catalog/stewardship
+          if git cat-file -e origin/main:substrate/catalog/stewardship 2> /dev/null; then git checkout -q origin/main -- catalog/stewardship; fi
+          if ! compgen -G 'catalog/stewardship/spaces/*.yaml' > /dev/null; then
+            echo "no stewarded space"; echo "grids=0" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
+          ./ledger/stewardship-draws.sh fetch "$RUNNER_TEMP/draws.yaml"
+          go run ./ledger/cmd/ledger draw-grids -release "$RELEASE" -commit "$(git rev-parse HEAD)" -draws "$RUNNER_TEMP/draws.yaml" \
+            -times "$RUNNER_TEMP/times.json" -at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" -out "$RUNNER_TEMP/grids" catalog/ledger
+          echo "grids=$(find "$RUNNER_TEMP/grids" -name '*.yaml' 2> /dev/null | wc -l)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: grids
+          path: ${{ runner.temp }}/grids
+          if-no-files-found: ignore
           retention-days: 7
 
   # The select job: aggregates on select units, for a candidate's predictions. Only a candidate
@@ -299,6 +365,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      grids: ${{ steps.draw.outputs.grids }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -306,31 +374,68 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/go-toolchain
-      - name: The release cuts and submission times GitHub records (D12)
+      - name: The release cuts and submission times GitHub records, and the grids drawn (D12)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
+        run: |
+          set -euo pipefail
+          ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
+          ./ledger/stewardship-draws.sh fetch "$RUNNER_TEMP/draws.yaml"
       - name: Draw the candidate's grid
+        id: draw
         env:
           LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
           CANDIDATE: ${{ inputs.candidate }}
         run: |
           set -euo pipefail
           case "$CANDIDATE" in ''|*[!a-z0-9.-]*) echo "candidate must be a pre-registration id, got '$CANDIDATE'" >&2; exit 1 ;; esac
-          go run ./ledger/cmd/ledger draw-grids -candidate "$CANDIDATE" -at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            -times "$RUNNER_TEMP/times.json" -out "$RUNNER_TEMP/grids" catalog/ledger
+          go run ./ledger/cmd/ledger draw-grids -candidate "$CANDIDATE" -draws "$RUNNER_TEMP/draws.yaml" \
+            -at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" -times "$RUNNER_TEMP/times.json" -out "$RUNNER_TEMP/grids" catalog/ledger
+          echo "grids=$(find "$RUNNER_TEMP/grids" -name '*.yaml' 2> /dev/null | wc -l)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: steward-grid
+          name: grids
           path: ${{ runner.temp }}/grids
+          if-no-files-found: ignore
           retention-days: 7
+
+  # The draws record (D12): appends the grids the release-grids or gate-grid job drew to draws.yaml on
+  # the branch stewardship-draws the moment they are drawn. It holds no seed and runs in no
+  # environment holding the seed; it is the only job that pushes, and pushes only that branch,
+  # with the deploy key of the environment "stewardship".
+  record-draws:
+    needs: [release-grids, gate-grid]
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      ((needs.release-grids.result == 'success' && needs.release-grids.outputs.grids != '0') ||
+       (needs.gate-grid.result == 'success' && needs.gate-grid.outputs.grids != '0'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: stewardship
+    permissions:
+      contents: read
+    steps:
+      # The push uses the deploy key, the one identity the branch's ruleset lets push it; this
+      # job's token cannot.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          ssh-key: ${{ secrets.STEWARDSHIP_DEPLOY_KEY }}
+      - uses: ./.github/actions/go-toolchain
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: grids
+          path: ${{ runner.temp }}/grids
+      - name: Record the grids drawn
+        run: ./ledger/stewardship-draws.sh record "$RUNNER_TEMP"/grids/*.yaml
 
   # The steward gate's verdict (VAL-6): after the candidate grid's deadline, the candidate's set
   # (committed by the steward at registry/gates/steward/sets/<id>.yaml) must hash to its
   # pre-registration and cite only fit units, and a missing point fails it on every lane. The
-  # lane statistic is the whole-run gate's (accuracy-dashboard, §13.5); until that gate
-  # publishes its StewardLanes report, no lane passes and the verdict passes nothing. The gate
-  # bot commits the verdict under registry/gates/steward/verdicts; nothing here pushes.
+  # lanes are the dashboard's scoring of the candidate grid (accuracy-dashboard
+  # data/supplemental/steward/lanes/<id>.json) at the commit the dispatch pins; without that
+  # file no lane passes. The verdict is sealed with the seed; the gate bot commits it under
+  # registry/gates/steward/verdicts; nothing here pushes.
   gate-steward:
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.job == 'gate-steward'
     runs-on: ubuntu-latest
@@ -346,20 +451,41 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/go-toolchain
-      - name: The release cuts and submission times GitHub records (D12)
+      - name: The release cuts and submission times GitHub records, and the grids drawn (D12)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
+        run: |
+          set -euo pipefail
+          ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
+          ./ledger/stewardship-draws.sh fetch "$RUNNER_TEMP/draws.yaml"
       - name: Judge the candidate
         env:
           LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
           CANDIDATE: ${{ inputs.candidate }}
+          DASHBOARD_COMMIT: ${{ inputs.dashboard_commit }}
         run: |
           set -euo pipefail
           case "$CANDIDATE" in ''|*[!a-z0-9.-]*) echo "candidate must be a pre-registration id, got '$CANDIDATE'" >&2; exit 1 ;; esac
+          [[ "$DASHBOARD_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "dashboard_commit must be 40 hex, got '$DASHBOARD_COMMIT'" >&2; exit 1; }
+          d="$RUNNER_TEMP/dashboard"
+          git init -q "$d"
+          git -C "$d" remote add origin https://github.com/inference-sim/accuracy-dashboard.git
+          git -C "$d" sparse-checkout set --no-cone "/data/supplemental/steward/lanes/$CANDIDATE.json"
+          # The pinned commit must be on the dashboard's main, so no branch's output is taken.
+          git -C "$d" fetch -q --filter=tree:0 origin main
+          git -C "$d" merge-base --is-ancestor "$DASHBOARD_COMMIT" FETCH_HEAD || { echo "$DASHBOARD_COMMIT is not on accuracy-dashboard's main" >&2; exit 1; }
+          git -C "$d" fetch -q --depth 1 --filter=blob:none origin "$DASHBOARD_COMMIT"
+          git -C "$d" checkout -q FETCH_HEAD
+          lanes=()
+          if [ -f "$d/data/supplemental/steward/lanes/$CANDIDATE.json" ]; then
+            lanes=(-lanes "$d/data/supplemental/steward/lanes/$CANDIDATE.json")
+          else
+            echo "::warning::the dashboard at $DASHBOARD_COMMIT has not scored $CANDIDATE's grid; no lane passes"
+          fi
           mkdir -p "$RUNNER_TEMP/verdicts"
           go run ./ledger/cmd/ledger steward-gate -candidate "$CANDIDATE" -set "registry/gates/steward/sets/$CANDIDATE.yaml" \
-            -times "$RUNNER_TEMP/times.json" -out "$RUNNER_TEMP/verdicts/$CANDIDATE.yaml" catalog/ledger
+            "${lanes[@]}" -times "$RUNNER_TEMP/times.json" -draws "$RUNNER_TEMP/draws.yaml" \
+            -out "$RUNNER_TEMP/verdicts/$CANDIDATE.yaml" catalog/ledger
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: steward-verdict
