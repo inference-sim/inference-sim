@@ -33,6 +33,23 @@ type dpReplica struct {
 	ranks []*InstanceSimulator
 }
 
+// DPReplicas returns each data-parallel lockstep replica's ranks, in rank order: one slice per
+// replica, and nil when every instance is an independent engine (internal or hybrid balancing
+// collapses a group to one instance, so each is independent in this sense). Unlike
+// EndpointRanks this is the lockstep grouping itself, not the routing view: the Result reads
+// it to report each replica at its slowest rank, rather than summing the same lockstep step
+// once per rank (design section 9.5, VAL-16).
+func (cs *ClusterSimulator) DPReplicas() [][]*InstanceSimulator {
+	if len(cs.dpReplicas) == 0 {
+		return nil
+	}
+	out := make([][]*InstanceSimulator, len(cs.dpReplicas))
+	for i, rep := range cs.dpReplicas {
+		out[i] = rep.ranks
+	}
+	return out
+}
+
 // buildDPReplicas groups each run of config.DPLockstepRanks consecutive instances into a
 // lockstep replica. A no-op when DPLockstepRanks <= 1. A deployment it cannot group -- an
 // instance count that is not a whole number of replicas, the autoscaler, or a rank startup
