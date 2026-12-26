@@ -24,7 +24,6 @@ import (
 // sequence of prompts and events, so it is the same in a run and its replay.
 type promptCanon struct {
 	seed      uint64
-	pageSize  int // tokens per hash in a BlockStored event
 	blockSize int // tokens per canonical chain
 	capacity  int
 	next      uint64 // canonical id of the next new chain
@@ -54,25 +53,24 @@ type chain struct {
 	dead bool          // forgotten by trim: the key now names a fresh chain, with a fresh id
 }
 
-func newPromptCanon(seed int64, pageSize, capacity int, indexes ...embed.PrefixIndex) *promptCanon {
-	pageSize = max(pageSize, 1)
-	// Use the largest unit that divides every producer's block. Each of those
-	// sizes already divides the engine page (checkEngineSignals).
-	blockSize := pageSize
+func newPromptCanon(seed int64, defaultSize, capacity int, indexes ...embed.PrefixIndex) *promptCanon {
+	// Each producer's key size divides every publishing engine's page
+	// (checkEngineSignals), even when the pages differ between pools.
+	// Cut at their greatest common divisor to preserve all key boundaries.
+	blockSize := 0
 	for _, index := range indexes {
 		for n := index.BlockSize; n > 0; {
 			blockSize, n = n, blockSize%n
 		}
 	}
-	c := &promptCanon{
-		seed: uint64(seed), pageSize: pageSize, blockSize: blockSize, capacity: max(capacity, 1),
+	if blockSize == 0 {
+		blockSize = max(defaultSize, 1)
+	}
+	return &promptCanon{
+		seed: uint64(seed), blockSize: blockSize, capacity: max(capacity, 1),
 		chains: map[string]*chain{}, lru: list.New(),
 		memos: map[string]*canonMemo{}, memoLRU: list.New(), memoCap: defaultMemoCap,
 	}
-	if blockSize < pageSize {
-		c.pages = make(map[string]*pinnedPage)
-	}
-	return c
 }
 
 // canonical returns the router's view of prompt. It records the prompt's chains, so it must be
@@ -100,10 +98,13 @@ type pinnedPage struct {
 	refs int
 }
 
-func (c *promptCanon) pinBlock(e sim.KVEvent) error {
-	if c.pages == nil {
+func (c *promptCanon) pinBlock(e sim.KVEvent, pageSize int) error {
+	if pageSize == c.blockSize {
 		c.pin(e.Hash)
 		return nil
+	}
+	if c.pages == nil {
+		c.pages = make(map[string]*pinnedPage)
 	}
 	page := c.pages[e.Hash]
 	if page == nil {
@@ -136,11 +137,11 @@ func (c *promptCanon) pinBlock(e sim.KVEvent) error {
 }
 
 func (c *promptCanon) unpinBlock(hash string) {
-	if c.pages == nil {
+	page := c.pages[hash]
+	if page == nil {
 		c.unpin(hash)
 		return
 	}
-	page := c.pages[hash]
 	page.refs--
 	if page.refs == 0 {
 		for _, key := range page.keys {

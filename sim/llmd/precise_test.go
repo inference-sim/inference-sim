@@ -163,6 +163,81 @@ func TestPrecisePrefix_ScoresSharedBlocksWithinEnginePages(t *testing.T) {
 	}
 }
 
+// With two decode context ranks, a 16-token block spans 32 tokens. The
+// router can also have a second engine without DCP publishing 16-token
+// pages. A producer's key must divide both.
+func TestPrecisePrefix_DecodeContextParallel(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		dcp        [2]int
+		key        int
+		score      string
+		refuseSize int
+	}{
+		{"split", [2]int{2, 2}, 16, "3.75", 0},
+		{"whole", [2]int{2, 2}, 32, "2.5", 0},
+		{"non-divisor", [2]int{2, 2}, 24, "", 32},
+		{"mixed", [2]int{2, 1}, 16, "3.75", 0},
+		{"too-large-for-second", [2]int{2, 1}, 32, "", 16},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dep := testDeployment(2)
+			editEngine(&dep, func(c *cengine.SimConfig) { c.TP = 2 })
+			dep.NewEngine = func(index int, cfg sim.InstanceConfig) (*sim.EngineDriver, error) {
+				extra := fmt.Sprintf("enable_scale_out: true\ndecode_context_parallel_size: %d\n", tc.dcp[index])
+				return compatEngineFactoryStating(false, pdTicks, extra)(index, cfg)
+			}
+			// Each cold prompt warms one engine. Its follow-up shares 48 of
+			// 128 tokens, or 3/8 of the 16-token keys and 1/4 of the 32-token
+			// keys. Only delivered stores can earn the score (weight 10).
+			reqs := prefixGroups(2, 2, 128, 500_000)
+			for i, r := range reqs {
+				r.InputTokens = r.InputTokens[:128]
+				if i%2 == 1 {
+					r.InputTokens[48] ^= 1
+				}
+			}
+			cs := newCluster(dep, cluster.NewSliceRequestSource(reqs), nil)
+			config := strings.Replace(preciseConfig("    speculativeIndexing: false\n"),
+				"blockSizeTokens: 16", fmt.Sprintf("blockSizeTokens: %d", tc.key), 1)
+			gw := New(Options{Model: "test-model", EPPFlags: append(DefaultEPPFlags(), "--config-text="+config)})
+			scores := map[string]string{}
+			gw.observe = func(kind, detail string) {
+				if kind == "score" {
+					fields := strings.Fields(detail)
+					scores[fields[0]] = fields[2]
+				}
+			}
+			cs.SetGateway(gw)
+			err := cs.Run()
+			if tc.refuseSize != 0 {
+				want := fmt.Sprintf("KV block size is %d", tc.refuseSize)
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("want a refusal containing %q, got %v", want, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reqs[0].AssignedInstance == reqs[2].AssignedInstance {
+				t.Fatal("the two cold prompts did not exercise both engines")
+			}
+			for _, i := range []int{0, 2} {
+				first, next := reqs[i], reqs[i+1]
+				if scores[next.ID] != tc.score || next.AssignedInstance != first.AssignedInstance {
+					t.Errorf("%s scored %q on %s, want %s on %s", next.ID, scores[next.ID], next.AssignedInstance, tc.score, first.AssignedInstance)
+				}
+			}
+			for _, inst := range cs.Instances() {
+				if err := gw.checkLatePod(inst); err != nil {
+					t.Errorf("the same engine must also be accepted at scale-up: %v", err)
+				}
+			}
+		})
+	}
+}
+
 // TestPrecisePrefix_EventDelay: the router learns of cached blocks only when their events arrive.
 // With no delay a group's later requests follow the first; with a delay longer than the run the
 // router never sees a block and the prefix scorer cannot keep the group together.

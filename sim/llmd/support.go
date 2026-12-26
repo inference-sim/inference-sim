@@ -258,15 +258,18 @@ func checkTopologyLabels(t embed.Topology) error {
 //     do not publish: the extractor picks each pod's mapping by its engine label or else its
 //     default engine, and the simulated engines publish vLLM's series. The router's implicit
 //     extractor is checked too.
-func checkEngineSignals(req embed.Requirements, podLabels []map[string]string, engineBlockSize int) error {
+func checkEngineSignals(req embed.Requirements, podLabels []map[string]string, engineBlockSizes ...int) error {
 	for _, p := range req.PrefixIndexes {
-		if engineBlockSize > 0 && (p.BlockSize <= 0 || engineBlockSize%p.BlockSize != 0) {
-			examples := ""
-			if engineBlockSize%2 == 0 {
-				examples = fmt.Sprintf(" (for example, %d or %d)", engineBlockSize, engineBlockSize/2)
+		// The router delivers every engine's stores to every precise producer.
+		for _, engineBlockSize := range engineBlockSizes {
+			if engineBlockSize > 0 && (p.BlockSize <= 0 || engineBlockSize%p.BlockSize != 0) {
+				examples := ""
+				if engineBlockSize%2 == 0 {
+					examples = fmt.Sprintf(" (for example, %d or %d)", engineBlockSize, engineBlockSize/2)
+				}
+				return fmt.Errorf("plugin %q cuts block keys every %d tokens, but the simulated engines' KV block size is %d; "+
+					"tokenProcessorConfig.blockSizeTokens must divide it evenly%s", p.Name, p.BlockSize, engineBlockSize, examples)
 			}
-			return fmt.Errorf("plugin %q cuts block keys every %d tokens, but the simulated engines' KV block size is %d; "+
-				"tokenProcessorConfig.blockSizeTokens must divide it evenly%s", p.Name, p.BlockSize, engineBlockSize, examples)
 		}
 		if p.EngineType != "" && p.EngineType != "vllm" {
 			return fmt.Errorf("plugin %q reads %s KV events; the simulated engines publish vLLM's", p.Name, p.EngineType)
