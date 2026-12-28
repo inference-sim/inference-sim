@@ -471,5 +471,26 @@ func CheckAgainstBase(base, cand *Ledger) error {
 			errs = append(errs, fmt.Errorf("%s: %d units in all are missing with no alias", src, missing))
 		}
 	}
+	errs = append(errs, checkAddedGrids(base, cand)...)
 	return errors.Join(errs...)
+}
+
+// checkAddedGrids refuses a grid added since the base whose partition version is not the base's
+// current one. A job draws only under the current secret, and an earlier version's seed hash is
+// public in past_seeds, so such a grid passes check but no job could have drawn it now (D12).
+// A grid drawn just before a version bump whose pull request merges after it is refused too, and
+// is drawn again under the new version.
+func checkAddedGrids(base, cand *Ledger) []error {
+	if cand.Stewards == nil {
+		return nil
+	}
+	var errs []error
+	for _, g := range cand.Stewards.Grids() {
+		merged := base.Stewards != nil && base.Stewards.Grid(g.ID()) != nil
+		if !merged && g.PartitionVersion != base.Config.PartitionVersion {
+			errs = append(errs, fmt.Errorf("grid %s: added with partition version %d, but the base's partition version is %d, the only one a job draws under; if it was drawn before the version changed, draw it again under version %d (D12)",
+				g.ID(), g.PartitionVersion, base.Config.PartitionVersion, base.Config.PartitionVersion))
+		}
+	}
+	return errs
 }

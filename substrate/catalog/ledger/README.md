@@ -50,7 +50,8 @@ go run ./ledger/cmd/ledger ingest-inferencex -rows rows.jsonl -partition partiti
 equal the committed one byte for byte (D4). It needs the dump, so it runs in the nightly
 `gate-nightly` job of the seed-holding ledger workflow, which is not part of this tree, and not on each pull request. Each pull request
 runs `ledger check`, `ledger scan-roles`, `ledger lint-workflows` and `ledger check-base`, which
-need no source data (`.github/workflows/ci.yml`, job `ledger`).
+need no source data (the repository's `.github/workflows/ci.yml`, jobs `substrate-checks` and
+`actionlint`); `check-base` compares with the base's whole catalog, extracted from its commit.
 
 The rules the ingest tool applies are those of design §10.2:
 
@@ -238,6 +239,8 @@ hash. A person with admin rights on the repository, or an agent acting for one, 
    version's `seed.sha256` to `past_seeds` under its version number (`ledger partition-prep
    -propose` does): `ledger check` refuses a stewardship grid whose seed is not the one its
    partition version recorded, and every genuine grid keeps judging its keys and candidate (D12).
+   `ledger check-base` refuses a grid added under any version but the base's current one, since
+   an earlier seed's hash is public; a grid drawn just before the bump is drawn again.
    The review question "Was the new seed generated as the ledger
    records?" (D7) is guidance for the review agent. The seed-holding jobs refuse a secret whose
    SHA-256 is not the recorded one, so a record without its secret draws no role.

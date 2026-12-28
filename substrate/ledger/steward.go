@@ -67,6 +67,9 @@ func StewardedRoleKey(chip string) RoleKeyFunc {
 			}
 			rk[k] = v
 		}
+		if _, ok := identity["concurrency"]; !ok {
+			return nil, errors.New("a stewarded unit's identity has no concurrency")
+		}
 		if rk["chip"] != chip {
 			return nil, fmt.Errorf("a unit of chip %v in a source stewarded for chip %s", rk["chip"], chip)
 		}

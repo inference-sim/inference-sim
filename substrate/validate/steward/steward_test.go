@@ -30,7 +30,7 @@ var cases = map[string][]string{
 	"misnamed":          {`stewardship/spaces/example-npu-vllm-v2.yaml: error: version: the file is example-npu-vllm-v2.yaml; version 1 of chip example-npu and engine vllm is example-npu-vllm-v1.yaml`},
 	"undecodable":       {`stewardship/spaces/example-npu-vllm-v1.yaml: stewardship/spaces/example-npu-vllm-v1.yaml: yaml: unmarshal errors`},
 	"malformed": {`stewardship/records/example.yaml: error: team: "" is not a GitHub team`,
-		`stewardship/spaces/example-npu-vllm-v1.yaml: `},
+		`stewardship/spaces/example-npu-vllm-v1.yaml: error: repeats: 0, want 1 or more`},
 	"unknown-model": {`error: sets[0].models[0]: "no-such-model" is not a catalog model`,
 		`error: sets[0].workloads[0]: "no-such-workload" is not a catalog workload`},
 	"uncovered": {`stewardship/spaces/example-npu-vllm-v1.yaml: error: sets: no configuration runs tiny-llm on tp2-pp1-dp1, which a dashboard point requires`},
@@ -233,6 +233,13 @@ func TestCheckSpacesAgainstBase(t *testing.T) {
 	err := CheckSpacesAgainstBase(base, cand)
 	if err == nil || !strings.Contains(err.Error(), "example-npu-vllm-v1.yaml: changed") || !strings.Contains(err.Error(), "example-npu-vllm-v3.yaml: removed") {
 		t.Errorf("a changed and a removed version: %v", err)
+	}
+	ledgerOnly := t.TempDir()
+	if err := os.Mkdir(filepath.Join(ledgerOnly, "ledger"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckSpacesAgainstBase(ledgerOnly, cand); err == nil || !strings.Contains(err.Error(), "not the merge base's whole catalog") {
+		t.Errorf("a base holding only the ledger: %v", err)
 	}
 }
 
