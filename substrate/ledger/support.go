@@ -94,10 +94,13 @@ type CandidateGrid struct {
 	Set       string `json:"set"`
 	// ValuesSHA256 is the pre-registered hash of the candidate's values, which the lanes
 	// are scored with.
-	ValuesSHA256 string        `json:"values_sha256"`
-	Closed       bool          `json:"closed"`
-	Missing      int           `json:"missing"`
-	Units        []GridUnitRef `json:"units"`
+	ValuesSHA256 string `json:"values_sha256"`
+	// Deadline is the grid's deadline, from which the lanes' scoring bounds its retries of a
+	// failing host.
+	Deadline string        `json:"deadline"`
+	Closed   bool          `json:"closed"`
+	Missing  int           `json:"missing"`
+	Units    []GridUnitRef `json:"units"`
 }
 
 // Condition is whether a level's condition holds, and why.
@@ -330,7 +333,7 @@ func candidateGrid(st *steward.Stewards, g *stewardship.Grid, c *StewardCandidat
 		return CandidateGrid{}, err
 	}
 	units, err := unitRefs(g, s)
-	return CandidateGrid{Grid: g.ID(), Candidate: g.Candidate, Set: c.Set, ValuesSHA256: c.ValuesSHA256, Closed: s.Closed, Missing: len(s.Missing), Units: units}, err
+	return CandidateGrid{Grid: g.ID(), Candidate: g.Candidate, Set: c.Set, ValuesSHA256: c.ValuesSHA256, Deadline: s.Deadline.Format(time.RFC3339), Closed: s.Closed, Missing: len(s.Missing), Units: units}, err
 }
 
 func releaseGrid(st *steward.Stewards, g *stewardship.Grid, times *steward.Times) (ReleaseGrid, error) {
