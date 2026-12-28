@@ -554,17 +554,21 @@ func TestAgentXInfiniteGraceEndsAtLastReturn(t *testing.T) {
 	})
 }
 
-// Start halfway through each trace. A's primer is 30 s before its snapshot,
-// B's is 1 s before. AIPerf caps each lead before aligning the two snapshots.
+// A's primer leads its snapshot by 30 s and B's by 1 s. Keep A in flight
+// so the system-idle timer can't pull B forward during warmup.
 func TestAgentXWarmupCapsEachLeadBeforeAlignment(t *testing.T) {
 	c := agxCorpus(t,
 		wekaLine(t, "A", wreq(0, 1, 128, 5, 1, 2), wreq(60, 1, 192, 5, 1, 2, 3)),
 		wekaLine(t, "B", wreq(0, 1, 128, 5, 4, 5), wreq(2, 1, 192, 5, 4, 5, 6)))
-	cfg := agxCfg(2, 0.5, 5)
-	cfg.IdleCapUs = 0
-	for _, tc := range []struct{ capUs, want int64 }{{0, 29 * sec}, {10 * sec, 9 * sec}} {
-		cfg.TraceIdleCapUs = tc.capUs
-		h := runAgentX(t, c, cfg, fixedService(sec))
+	for _, tc := range []struct{ traceCap, want int64 }{
+		{0, 29 * sec},
+		{300 * sec, 9 * sec},
+		{10 * sec, 9 * sec},
+		{5 * sec, 9 * sec},
+	} {
+		cfg := agxCfg(2, 0.5, 5) // 10 s system-idle cap
+		cfg.TraceIdleCapUs = tc.traceCap
+		h := runAgentX(t, c, cfg, fixedService(30*sec))
 		checkIssues(t, h, []agxWant{
 			{0, "A", 0, sim.PhaseWarmup},
 			{tc.want, "B", 0, sim.PhaseWarmup},
