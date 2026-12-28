@@ -10,6 +10,9 @@ global:
   vocab_size: 129280
   tie_word_embeddings: false
   weight_dtype: fp8
+  quant_block:
+  - 128
+  - 128
   architecture: DeepseekV3ForCausalLM
 layer_kinds:
 - id: attn_dense

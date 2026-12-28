@@ -12,6 +12,9 @@ global:
   weight_dtype: fp8
   architecture: MiniMaxM2ForCausalLM
   quant_method: fp8
+  quant_block:
+  - 128
+  - 128
   positions:
     length_keys:
       max_position_embeddings: 204800
