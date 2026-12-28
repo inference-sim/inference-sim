@@ -196,7 +196,7 @@ jobs:
           if ! compgen -G 'catalog/stewardship/spaces/*.yaml' > /dev/null; then
             echo "no stewarded space"; echo "grids=0" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
+          REV=origin/main ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
           ./ledger/stewardship-draws.sh fetch "$RUNNER_TEMP/draws.yaml"
           gh issue list --repo "$GITHUB_REPOSITORY" --label steward-refresh --state all --limit 1000 \
             --json number,state,body,createdAt,closedAt > "$RUNNER_TEMP/issues.json"

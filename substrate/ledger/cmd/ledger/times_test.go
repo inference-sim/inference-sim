@@ -84,4 +84,21 @@ func TestASubmissionTakesTheTimeOfItsLastMerge(t *testing.T) {
 	if len(times.Submissions) != 1 || times.Submissions[0].File != strings.TrimPrefix(file, "catalog/") || times.Submissions[0].At != "2027-03-10T00:00:00Z" {
 		t.Errorf("submissions %+v, want %s at its last merge, 2027-03-10", times.Submissions, file)
 	}
+
+	// The release-grids job checks out the tag with main's attempts and dates them against main
+	// (REV): an attempt merged after the tag has a time, and none is backdated to the tag.
+	branch := git("rev-parse", "--abbrev-ref", "HEAD")
+	git("tag", "v1.1.0", "HEAD~1")
+	merge("first\nappended\nafter the tag\n", "2027-04-01T00:00:00Z")
+	git("checkout", "-q", "--detach", "v1.1.0")
+	git("checkout", "-q", branch, "--", "catalog/stewardship")
+	cmd = exec.Command("bash", script)
+	cmd.Dir = repo
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REPOSITORY=example/repo", "REV="+branch)
+	if out, err = cmd.Output(); err != nil {
+		t.Fatalf("stewardship-times.sh at the tag: %v", err)
+	}
+	if !strings.Contains(string(out), `"at": "2027-04-01T00:00:00Z"`) {
+		t.Errorf("at the tag, the attempt is not dated by its merge to main after the tag:\n%s", out)
+	}
 }
