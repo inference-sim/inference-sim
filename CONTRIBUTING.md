@@ -243,7 +243,7 @@ A model runs **if and only if it is in the catalog** (NS-6). The catalog is `sub
 
 ### Adding an engine setting
 
-An engine's configuration fields are listed by `blis fields`: every field and environment variable of the modelled release, each with a status (`modelled` with evidence, `inert`, or `not_modelled` citing an open issue). Each engine generates its list from the upstream source and a hand-written status file; `engines/vllm/README.md` and `engines/sglang/fields/README.md` give the generator commands, and CI regenerates and compares them. Edit the status file, regenerate, and commit both; never edit `fields.json` or `surface.json` by hand. A setting the engine models changes behaviour only through the engine's code and is proven against the upstream project's own classes (the oracle jobs).
+An engine's configuration fields are listed by `blis fields`: every field and environment variable of the modelled release, each with a status (`modelled` with evidence, `inert`, or `not_modelled` citing an open issue). Each engine generates its list from the upstream source and a hand-written status file; `engines/vllm/README.md` and `engines/sglang/fields/README.md` give the generator commands, and CI regenerates and compares them. Edit the status file, regenerate, and commit both; never edit `fields.json` (committed gzipped, as `fields.json.gz`) or `surface.json` by hand. A setting the engine models changes behaviour only through the engine's code and is proven against the upstream project's own classes (the oracle jobs).
 
 ### Testing the substrate, engines and tools
 

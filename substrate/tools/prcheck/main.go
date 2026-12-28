@@ -59,6 +59,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -573,12 +575,23 @@ func treeCitations(repo string) ([]Citation, error) {
 			continue
 		}
 		src, err := os.ReadFile(f)
+		if err == nil && isList(strings.TrimSuffix(f, ".gz")) && strings.HasSuffix(f, ".gz") {
+			src, err = gunzip(src) // a list committed compressed (SUB-13)
+		}
 		if err != nil || isBinary(src) {
 			continue
 		}
 		out = append(out, Citations(repo, f, src)...)
 	}
 	return out, nil
+}
+
+func gunzip(b []byte) ([]byte, error) {
+	z, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(z)
 }
 
 func isBinary(b []byte) bool {

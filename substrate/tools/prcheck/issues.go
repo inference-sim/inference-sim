@@ -12,7 +12,8 @@ import (
 // fails on one whose issue is closed.
 //
 // A citation is any of these, in a tracked file:
-//   - in fields.json or surface.json, an "issue" value "<owner>/<repo>#<n>";
+//   - in fields.json or surface.json (or either committed as <name>.gz, read decompressed), an
+//     "issue" value "<owner>/<repo>#<n>";
 //   - on a line that contains a refusal or gap marker (refuse, unsupported, not modelled,
 //     not_modelled, gap, divergence, diverges, TODO, FIXME), a reference
 //     <owner>/<repo>#<n>, github.com/<owner>/<repo>/issues/<n>, or, with the repository
@@ -56,7 +57,7 @@ func Citations(repo, file string, src []byte) []Citation {
 		}
 		out = append(out, Citation{Issue{r, num}, file, line})
 	}
-	list := strings.HasSuffix(file, "fields.json") || strings.HasSuffix(file, "surface.json")
+	list := isList(strings.TrimSuffix(file, ".gz"))
 	for i, line := range strings.Split(string(src), "\n") {
 		ln := i + 1
 		if list {
@@ -81,6 +82,11 @@ func Citations(repo, file string, src []byte) []Citation {
 		}
 	}
 	return out
+}
+
+// isList reports whether file is a field or surface list, whose citations are its "issue" values.
+func isList(file string) bool {
+	return strings.HasSuffix(file, "fields.json") || strings.HasSuffix(file, "surface.json")
 }
 
 // IssueState answers whether an issue is open.

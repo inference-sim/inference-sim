@@ -259,6 +259,9 @@ func TestCitedIssues(t *testing.T) {
 	if c := Citations(repo, "fields.json", fields); len(c) != 1 || c[0].Issue.N != 48 {
 		t.Fatalf("fields.json citations %+v", c)
 	}
+	if c := Citations(repo, "fields.json.gz", fields); len(c) != 1 || c[0].Issue.N != 48 {
+		t.Fatalf("fields.json.gz citations %+v", c)
+	}
 	if c := Citations("x/y", "a.go", []byte("// refused: llm-d/llm-d#5\n")); len(c) != 0 {
 		t.Errorf("an issue outside BLIS is not covered: %+v", c)
 	}
