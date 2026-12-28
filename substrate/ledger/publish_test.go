@@ -3,6 +3,8 @@ package ledger_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -298,6 +300,18 @@ func TestARegressionCarriesTheLastUnregressedValues(t *testing.T) {
 			t.Errorf("%s: carried without refusing", name)
 		}
 	}
+	// Every passing verdict's seal is verified, also on a chip whose release grids regress nothing
+	// and on a lapsed one, since support-inputs counts its entries as landed.
+	for _, regressed := range []int{0, 1} {
+		in := carryFixture(t, regressed)
+		in.Lapsed["example-npu"] = regressed == 1
+		for _, v := range in.Verdicts {
+			v.Reason = "edited"
+		}
+		if _, err := ledger.CarryForward(in); err == nil || !strings.Contains(err.Error(), "is not the one the gate job sealed") {
+			t.Errorf("an edited verdict (regressed %d): %v", regressed, err)
+		}
+	}
 	// A release grid whose version never became a published release is void: it needs no
 	// judgment, and judges nothing.
 	void := carryFixture(t, 1)
@@ -338,8 +352,10 @@ func TestPriceChangesNameEveryPriceInput(t *testing.T) {
 			"substrate/catalog/models/m/graph.yaml":                   "{}",
 			"substrate/registry/gates/defaults.yaml":                  "min_points: 10",
 			"substrate/contracts/vocab/v.go":                          "package vocab",
-			"substrate/contracts/spec/stewardship/s.go":               "package stewardship",
-			"stack.json": `{"engines": [{"kind": "vllm", "version": "0.35.0"}]}`,
+			"substrate/contracts/c.go":                                "package contracts",
+			"substrate/contracts/invariants/i.go":                     "package invariants",
+			"substrate/catalog/networks/n.yaml":                       "{}",
+			"stack.json":                                              `{"engines": [{"kind": "vllm", "version": "0.35.0"}]}`,
 		}
 		for k, v := range files {
 			base[k] = v
@@ -370,10 +386,12 @@ func TestPriceChangesNameEveryPriceInput(t *testing.T) {
 		"the hardware entry":  {map[string]string{"substrate/catalog/hardware/example-npu.yaml": "{a: 1}"}, false, "the hardware entry of example-npu", false},
 		"a model":             {map[string]string{"substrate/catalog/models/m/graph.yaml": "{a: 1}"}, false, "the catalog models", false},
 		"the gate defaults":   {map[string]string{"substrate/registry/gates/defaults.yaml": "min_points: 12"}, false, "", false},
-		"another contract":    {map[string]string{"substrate/contracts/spec/stewardship/s.go": "package stewardship // changed"}, false, "", false},
-		"the vocabulary":      {map[string]string{"substrate/contracts/vocab/v.go": "package vocab // changed"}, false, "the cost model's contract substrate/contracts/vocab", false},
-		"the lowering":        {nil, true, "the lowering of vllm", false},
-		"the engine release":  {map[string]string{"stack.json": `{"engines": [{"kind": "vllm", "version": "0.36.0"}]}`}, false, "the engine release of vllm (0.35.0 to 0.36.0)", true},
+		"a package the cost model does not import": {map[string]string{"substrate/contracts/invariants/i.go": "package invariants // changed"}, false, "", false},
+		"an imported package":                      {map[string]string{"substrate/contracts/vocab/v.go": "package vocab // changed"}, false, "the package substrate/contracts/vocab, which the cost model imports", false},
+		"the root contracts package":               {map[string]string{"substrate/contracts/c.go": "package contracts // changed"}, false, "the package substrate/contracts, which the cost model imports", false},
+		"a network":                                {map[string]string{"substrate/catalog/networks/n.yaml": "{a: 1}"}, false, "the catalog networks", false},
+		"the lowering":                             {nil, true, "the lowering of vllm", false},
+		"the engine release":                       {map[string]string{"stack.json": `{"engines": [{"kind": "vllm", "version": "0.36.0"}]}`}, false, "the engine release of vllm (0.35.0 to 0.36.0)", true},
 	} {
 		got, upgraded, err := ledger.PriceChanges(from, tree(c.files), "example-npu", "vllm", c.lowered)
 		if err != nil {
@@ -381,6 +399,66 @@ func TestPriceChangesNameEveryPriceInput(t *testing.T) {
 		}
 		if strings.Join(got, ", ") != c.want || upgraded != c.upgraded {
 			t.Errorf("%s: %q (upgraded %v), want %q (%v)", name, got, upgraded, c.want, c.upgraded)
+		}
+	}
+}
+
+// KernelPackages is the cost model's import set, so no package it prices with is left out of the
+// price inputs (COV-14), and every file those packages embed is a price input or named here as
+// not a price.
+func TestKernelPackagesAreTheCostModelsImports(t *testing.T) {
+	cmd := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}|{{.Dir}}|{{join .EmbedFiles \",\"}}", "./kernel/...")
+	cmd.Dir = ".."
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mod = "github.com/inference-sim/inference-sim/"
+	var got []string
+	var embedded []string
+	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		f := strings.SplitN(l, "|", 3)
+		p, ok := strings.CutPrefix(f[0], mod)
+		if !ok || (p+"/" != "substrate/" && !strings.HasPrefix(p, "substrate/")) || strings.HasPrefix(p+"/", "substrate/kernel/") {
+			continue
+		}
+		got = append(got, p)
+		dir, err := filepath.Rel(root, f[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range strings.Split(f[2], ",") {
+			if e != "" {
+				embedded = append(embedded, filepath.ToSlash(filepath.Join(dir, e)))
+			}
+		}
+	}
+	sort.Strings(got)
+	if want := slices.Sorted(slices.Values(ledger.KernelPackages)); !slices.Equal(got, want) {
+		t.Errorf("the cost model imports %v; KernelPackages is %v", got, want)
+	}
+	// Registry entries are compared entry by entry; routers, workloads and measurement sources set
+	// no price.
+	notPrices := []string{"substrate/registry/", "substrate/catalog/routers/", "substrate/catalog/workloads/", "substrate/catalog/measurements/"}
+	covered := func(f string) bool {
+		for _, in := range ledger.PriceInputs("") {
+			if d, top := strings.CutSuffix(in[0], "/*"); top {
+				if path.Dir(f) == d {
+					return true
+				}
+			} else if f == in[0] || strings.HasPrefix(f, in[0]+"/") {
+				return true
+			}
+		}
+		return slices.ContainsFunc(notPrices, func(p string) bool { return strings.HasPrefix(f, p) })
+	}
+	for _, f := range embedded {
+		if !covered(f) {
+			t.Errorf("%s is embedded in a package the cost model imports, and is no price input", f)
 		}
 	}
 }

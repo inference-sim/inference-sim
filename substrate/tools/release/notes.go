@@ -132,9 +132,12 @@ func Notes(reg *invariants.Registry, st Step, dir string, levels []string) (stri
 func priceInputs() []string {
 	in := []string{"substrate/registry/coefficients", "engines", "stack.json"}
 	for _, p := range ledger.PriceInputs("") {
+		if d, ok := strings.CutSuffix(p[0], "/*"); ok {
+			p[0] = ":(glob)" + d + "/*" // the directory's own files only
+		}
 		in = append(in, p[0])
 	}
-	return in
+	return append(in, ":(exclude,glob)**/*_test.go")
 }
 
 // supportLevels lists each chip and engine's level from the dashboard's support.json of

@@ -1599,6 +1599,9 @@ jobs:
           if compgen -G 'catalog/stewardship/records/*.yaml' > /dev/null; then
             state stewardship-state members.yaml -members
             state stewardship-state required.yaml -require
+            # A scheduled or dispatched run has no base in its payload: main's head is its base, so
+            # a space in force on main is not judged again (drift is a refresh finding).
+            if [ -z "$BASE_SHA" ]; then BASE_SHA=$(git ls-remote -q --exit-code origin refs/heads/main | cut -f1); fi
             if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != 0000000000000000000000000000000000000000 ]; then
               git fetch -q --depth=1 origin "$BASE_SHA"
               mkdir -p "$RUNNER_TEMP/base"

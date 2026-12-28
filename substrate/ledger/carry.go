@@ -159,6 +159,13 @@ func CarryForward(in CarryInputs) ([]Carry, error) {
 	}
 	var out []Carry
 	var errs []error
+	// Every passing verdict is verified, whatever its chip's state: support-inputs, holding no
+	// seed, counts a passing verdict's entries as the steward's landing (COV-14).
+	for _, id := range sortedKeys(in.Verdicts) {
+		if v := in.Verdicts[id]; v.Passed && !in.Seals.VerdictSealed(v) {
+			errs = append(errs, fmt.Errorf("verdict %s is not the one the gate job sealed", id))
+		}
+	}
 	for p, gs := range grids {
 		r, ok := in.Stewards.Steward(p.chip)
 		if !ok || r.Inactive || in.Lapsed[p.chip] {
@@ -205,8 +212,7 @@ func CarryForward(in CarryInputs) ([]Carry, error) {
 				continue
 			}
 			if !in.Seals.VerdictSealed(v) {
-				errs = append(errs, fmt.Errorf("verdict %s is not the one the gate job sealed", v.Candidate))
-				continue
+				continue // refused above
 			}
 			switch {
 			case g.DrawnAt > regressed.DrawnAt:

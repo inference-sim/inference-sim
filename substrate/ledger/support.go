@@ -382,8 +382,8 @@ func stewardLanded(gates string, cur map[string]keyedEntry) (map[string]map[stri
 	}
 	for _, id := range sortedKeys(verdicts) {
 		c := cands[id]
-		// Only a verdict the gate job sealed lands anything; the seed-holding jobs verify the
-		// seal, which this job, holding no seed, cannot.
+		// Only a verdict the gate job sealed lands anything. This job holds no seed; the release
+		// job's carry-forward refuses every passing verdict whose seal does not verify.
 		if c == nil || !verdicts[id].Passed || verdicts[id].Seal == "" {
 			continue
 		}
@@ -453,21 +453,62 @@ func appliesTo(e coefficient.Entry, chip string) bool {
 	return false
 }
 
+// KernelPackages are the substrate packages the cost model imports, outside substrate/kernel
+// (`go list -deps ./kernel/...`; TestKernelPackagesAreTheCostModelsImports keeps the two equal).
+var KernelPackages = []string{
+	"substrate",
+	"substrate/contracts",
+	"substrate/contracts/check",
+	"substrate/contracts/engine/plan",
+	"substrate/contracts/enginefacts",
+	"substrate/contracts/kernel",
+	"substrate/contracts/metrics",
+	"substrate/contracts/spec/acceptance",
+	"substrate/contracts/spec/coefficient",
+	"substrate/contracts/spec/connector",
+	"substrate/contracts/spec/deployment",
+	"substrate/contracts/spec/evaluation",
+	"substrate/contracts/spec/frame",
+	"substrate/contracts/spec/hardware",
+	"substrate/contracts/spec/homes",
+	"substrate/contracts/spec/kernelimpls",
+	"substrate/contracts/spec/measurement",
+	"substrate/contracts/spec/model",
+	"substrate/contracts/spec/pointrecord",
+	"substrate/contracts/spec/result",
+	"substrate/contracts/spec/result/pluginrec",
+	"substrate/contracts/spec/router",
+	"substrate/contracts/spec/routertable",
+	"substrate/contracts/spec/routing",
+	"substrate/contracts/spec/scenario",
+	"substrate/contracts/spec/stewardship",
+	"substrate/contracts/spec/trace",
+	"substrate/contracts/spec/workload",
+	"substrate/contracts/units",
+	"substrate/contracts/vocab",
+	"substrate/load",
+	"substrate/validate/dataset",
+}
+
 // PriceInputs are the substrate files besides the registry entries whose change can move a
 // chip's prices (LIF-9, §13.3), each with what the change is called: the cost model, the chip's
-// hardware entry ("" names every chip's), the catalog models and the contracts the cost model
-// prices with. No machine-readable price-change report exists, so a change to any of them counts
-// as moving every chip it applies to. The engine's lowering is the caller's to state (Lowered):
-// the substrate reads no engine file (X7). The release notes list the commits that touch these,
-// the coefficients, the engines and stack.json.
+// hardware entry ("" names every chip's), the catalog models, devices and networks, the embedded
+// snapshot, and the files of each package the cost model imports (KernelPackages; a path ending
+// in /* names a directory's own files). No
+// machine-readable price-change report exists, so a change to any of them counts as moving every
+// chip it applies to: counting too much is safe, too little is not (COV-14). The engine's
+// lowering is the caller's to state (Lowered): the substrate reads no engine file (X7). The
+// release notes list the commits that touch these, the coefficients, the engines and stack.json.
 func PriceInputs(chip string) [][2]string {
 	hw := [2]string{"substrate/catalog/hardware/" + chip + ".yaml", "the hardware entry of " + chip}
 	if chip == "" {
 		hw = [2]string{"substrate/catalog/hardware", "the hardware entries"}
 	}
-	in := [][2]string{{"substrate/kernel", "the cost model (substrate/kernel)"}, hw, {"substrate/catalog/models", "the catalog models"}}
-	for _, c := range []string{"kernel", "engine/plan", "enginefacts", "spec/coefficient", "spec/hardware", "spec/model", "units", "vocab"} {
-		in = append(in, [2]string{"substrate/contracts/" + c, "the cost model's contract substrate/contracts/" + c})
+	in := [][2]string{{"substrate/kernel", "the cost model (substrate/kernel)"}, hw, {"substrate/catalog/models", "the catalog models"},
+		{"substrate/catalog/devices", "the catalog devices"}, {"substrate/catalog/networks", "the catalog networks"},
+		{"substrate/load/snapshot", "the embedded catalog snapshot (substrate/load/snapshot)"}}
+	for _, p := range KernelPackages {
+		in = append(in, [2]string{p + "/*", "the package " + p + ", which the cost model imports"})
 	}
 	return in
 }
@@ -537,8 +578,13 @@ func PriceChanges(from, to, chip, engine string, lowered bool) ([]string, bool, 
 	return out, va != vb, nil
 }
 
-// treeDigest hashes the non-test files under p (a file or a directory), "" when p is absent.
+// treeDigest hashes the non-test files under p (a file or a directory; dir/* names only the
+// directory's own files), "" when p is absent.
 func treeDigest(p string) (string, error) {
+	top := filepath.Base(p) == "*"
+	if top {
+		p = filepath.Dir(p)
+	}
 	if r, err := filepath.EvalSymlinks(p); err == nil {
 		p = r
 	} else if errors.Is(err, fs.ErrNotExist) {
@@ -550,7 +596,7 @@ func treeDigest(p string) (string, error) {
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == "testdata" {
+			if d.Name() == "testdata" || top && f != p {
 				return filepath.SkipDir
 			}
 			return nil
