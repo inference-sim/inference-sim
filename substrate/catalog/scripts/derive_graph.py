@@ -2111,11 +2111,10 @@ MTP_FINAL_NORM_ARCHS = frozenset({"HYV3ForCausalLM", "Glm4MoeForCausalLM"})
 TIED_BY_DEFAULT = frozenset({"OPTForCausalLM"})
 
 
-# Architectures whose head width this deriver reads from the fp8 exclusion list. Keyed
-# by architecture so adding a family is a deliberate act: five other fp8 configs exclude
-# lm_head too (glm-5, glm-5.2-fp8, glm-5.3, minimax-m2.5, minimax-m2.7) and are correct
-# to add here, but doing so re-derives their graphs, so they are not swept in as a side
-# effect of this entry. Until they are, each understates its head by vocab x hidden bytes.
+# Architectures whose head width this deriver reads from the fp8 exclusion list. Every fp8 and
+# compressed-tensors checkpoint's head is placed by head_left_unquantized, whatever its
+# architecture, so an entry here is needed only for a method that rule does not read (MiniMax-M3's
+# mxfp8). GLM-5.3-Flash's entry, an fp8 checkpoint's, gives the width the rule gives.
 HEAD_UNQUANTIZED = {
     "Glm5NextForConditionalGeneration": {"lm_head": "lm_head"},
     # MiniMax-M3-MXFP8 lists lm_head in ignored_layers, and its header holds it BF16
@@ -12316,18 +12315,13 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
 
     hidden = graph["global"]["hidden_size"]
     lm_head = gemm("lm_head", graph["global"]["vocab_size"], hidden)
-    # An fp8 checkpoint that excludes lm_head from quantization stores it at the base
-    # width, and six committed configs do (glm-5, glm-5.2-fp8, glm-5.3, glm-5.3-flash,
-    # minimax-m2.5, minimax-m2.7). Applied here only for the handler that asks for it,
-    # via its unquantized-role map, rather than globally: widening it for all six is a
-    # correct change but re-derives five other graphs, which belongs in the pass that
-    # takes the whole exclusion list rather than in this model's entry. Each of those
-    # five understates the head by vocab x hidden bytes until then.
+    # The head width an architecture's exclusion list gives, for a method head_left_unquantized
+    # does not read (HEAD_UNQUANTIZED).
     head_widths = fp8_unquantized_roles(cfg, raw, model,
                                         HEAD_UNQUANTIZED.get(arch, {}))
-    # A quantized global width does not reach a head vLLM builds unquantized: price it at
-    # the base width, as the checkpoints store it (minimax-m2.5's header: lm_head.weight BF16
-    # [200064, 3072] beside F8_E4M3 decoder weights).
+    # A quantized global width does not reach a head the method builds unquantized, for every
+    # architecture: price it at the base width, as the checkpoints store it (minimax-m2.5's
+    # header: lm_head.weight BF16 [200064, 3072] beside F8_E4M3 decoder weights).
     if (graph["global"]["weight_dtype"] not in UNQUANTIZED_WIDTHS
             and head_left_unquantized(cfg, raw, model)):
         head_widths = dict(head_widths, lm_head=base_dtype(cfg, raw, model))
