@@ -117,6 +117,12 @@ func TestStatusClassifiesEveryAttempt(t *testing.T) {
 		// The deadline is 2027-03-02 (60 days), v1.1.0 having come first.
 		{"late", []Submission{sub("a", att(1, 1, m, nil)), sub("b", att(2, 1, m, nil))},
 			map[string]string{"a": "2027-03-01T23:59:59Z", "b": "2027-03-02T00:00:00Z"}, []Class{Valid, Late}, 1},
+		// A late file repeating an on-time attempt's number leaves that attempt valid.
+		{"late repeat", []Submission{sub("a", att(1, 1, m, nil), att(2, 1, m, nil)), sub("b", att(1, 1, m, nil))},
+			map[string]string{"a": "2027-01-05T00:00:00Z", "b": "2027-05-01T00:00:00Z"}, []Class{Valid, Valid, Late}, 0},
+		// Nor does a late file fill the gap before an on-time attempt.
+		{"late gap", []Submission{sub("a", att(1, 2, m, nil), att(2, 1, m, nil)), sub("b", att(1, 1, f, nil))},
+			map[string]string{"a": "2027-01-05T00:00:00Z", "b": "2027-05-01T00:00:00Z"}, []Class{Misnumbered, Valid, Late}, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			st, g := statusFixture(c.subs...)

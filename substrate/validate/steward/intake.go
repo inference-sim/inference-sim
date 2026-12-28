@@ -149,7 +149,8 @@ type GridStatus struct {
 }
 
 // Status classifies every attempt at g: late if submitted at or after the deadline;
-// misnumbered if its number repeats or follows a gap in its configuration's numbering;
+// misnumbered if its number repeats or follows a gap in the numbering of its configuration's
+// attempts submitted in time;
 // over the repeat bound if its number exceeds the space's; wrong fingerprint if its
 // fingerprint differs from the space's; valid otherwise, in that order. times may be nil, for
 // a steward's offline check before the submission merges: then no attempt is late and the
@@ -173,9 +174,23 @@ func (s *Stewards) Status(g *stewardship.Grid, times *Times) (*GridStatus, error
 	} else {
 		st.Deadline = stewardship.NotBefore(drawn)
 	}
+	// A late attempt is classified late and never counts toward another's numbering, so a file
+	// merged after the deadline cannot change how an on-time attempt is judged.
+	subs, when := []Submission{}, map[string]time.Time{}
+	late := func(rel string) bool { return at != nil && st.Resolved && !when[rel].Before(st.Deadline) }
 	numbers := map[stewardship.Configuration]map[int]int{}
 	for _, sub := range s.Submissions {
 		if sub.Attempts.Grid != g.ID() {
+			continue
+		}
+		if at != nil {
+			var ok bool
+			if when[sub.Rel], ok = at[sub.Rel]; !ok {
+				return nil, fmt.Errorf("%s: the times input does not say when it was submitted", sub.Rel)
+			}
+		}
+		subs = append(subs, sub)
+		if late(sub.Rel) {
 			continue
 		}
 		for _, x := range sub.Attempts.Attempts {
@@ -185,23 +200,13 @@ func (s *Stewards) Status(g *stewardship.Grid, times *Times) (*GridStatus, error
 			numbers[x.Configuration][x.Number]++
 		}
 	}
-	for _, sub := range s.Submissions {
-		if sub.Attempts.Grid != g.ID() {
-			continue
-		}
-		var when time.Time
-		if at != nil {
-			var ok bool
-			if when, ok = at[sub.Rel]; !ok {
-				return nil, fmt.Errorf("%s: the times input does not say when it was submitted", sub.Rel)
-			}
-		}
+	for _, sub := range subs {
 		for i, x := range sub.Attempts.Attempts {
-			j := Judged{Rel: sub.Rel, Entry: i, Attempt: x, Class: Valid, Submitted: when}
+			j := Judged{Rel: sub.Rel, Entry: i, Attempt: x, Class: Valid, Submitted: when[sub.Rel]}
 			n := numbers[x.Configuration]
 			switch {
-			case at != nil && st.Resolved && !when.Before(st.Deadline):
-				j.Class, j.Detail = Late, fmt.Sprintf("submitted %s, at or after the deadline %s", when.Format(time.RFC3339), st.Deadline.Format(time.RFC3339))
+			case late(sub.Rel):
+				j.Class, j.Detail = Late, fmt.Sprintf("submitted %s, at or after the deadline %s", j.Submitted.Format(time.RFC3339), st.Deadline.Format(time.RFC3339))
 			case n[x.Number] > 1:
 				j.Class, j.Detail = Misnumbered, fmt.Sprintf("attempt %d is submitted %d times", x.Number, n[x.Number])
 			case gap(n, x.Number) != 0:
