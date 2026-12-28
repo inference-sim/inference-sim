@@ -132,11 +132,17 @@ func (c *Config) checkStewardedRules() []error {
 	return errs
 }
 
-// checkStewards refuses a stewarded source whose chip no stewardship record covers. The records
-// are in the catalog beside the ledger directory.
-func checkStewards(st *steward.Stewards, srcs *Sources) error {
+// checkStewards refuses a stewarded source whose chip no stewardship record covers, and a grid
+// of the current partition version whose seed is not the one ledger.yaml records: no job drew
+// it (D12). The records are in the catalog beside the ledger directory.
+func checkStewards(st *steward.Stewards, srcs *Sources, cfg *Config) error {
 	chips := srcs.stewardedChips()
 	var errs []error
+	for _, g := range st.Grids() {
+		if g.PartitionVersion == cfg.PartitionVersion && g.SeedSHA256 != cfg.Seed.SHA256 {
+			errs = append(errs, fmt.Errorf("grid %s: seed_sha256 %s is not the seed %s records for partition version %d; no job drew it (D12)", g.ID(), g.SeedSHA256, FileLedger, cfg.PartitionVersion))
+		}
+	}
 	for _, src := range sortedKeys(chips) {
 		if _, ok := st.Steward(chips[src]); !ok {
 			errs = append(errs, fmt.Errorf("%s: source %s is stewarded for chip %s, which no record under %s covers (LIF-8)", FileSources, src, chips[src], steward.RecordsDir))

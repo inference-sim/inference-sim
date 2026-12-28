@@ -80,6 +80,7 @@ func grid(typ stewardship.GridType, engine, drawn string) stewardship.Grid {
 // grid before the last cut do not count, and the third grid is refused.
 func TestCandidateGridBudget(t *testing.T) {
 	c, r := stewardship.GridCandidate, stewardship.GridRelease
+	seed := strings.Repeat("0", 64) // stewardGrids' grids are drawn under this seed
 	cuts := []steward.Cut{{Version: "v1.1.0", At: "2027-01-05T00:00:00Z"}, {Version: "v1.1.1", At: "2027-02-01T00:00:00Z"}}
 	at := time.Date(2027, 1, 20, 0, 0, 0, 0, time.UTC)
 	for _, x := range []struct {
@@ -95,28 +96,40 @@ func TestCandidateGridBudget(t *testing.T) {
 		{"two", []stewardship.Grid{grid(c, "vllm", "2027-01-06T00:00:00Z"), grid(c, "vllm", "2027-01-07T00:00:00Z")}, 2},
 	} {
 		st := stewardGrids(t, x.grids...)
-		if got := ledger.GridsSinceCut(st, "example-npu", "vllm", cuts, at); got != x.want {
+		if got := ledger.GridsSinceCut(st, seed, "example-npu", "vllm", cuts, at); got != x.want {
 			t.Errorf("%s: %d candidate grids counted, want %d", x.name, got, x.want)
 		}
 		cand := &ledger.StewardCandidate{ID: "example-new", Chip: "example-npu", Engine: "vllm", ValuesSHA256: strings.Repeat("e", 64)}
-		err := ledger.CheckDrawable(st, cand, cuts, at)
+		err := ledger.CheckDrawable(st, seed, cand, cuts, at)
 		if (err != nil) != (x.want >= ledger.StewardGridBudget) {
 			t.Errorf("%s: drawing another grid: %v", x.name, err)
 		}
 		// A cut after the two grids gives the chip and engine a new budget.
-		if err := ledger.CheckDrawable(st, cand, cuts, at.Add(30*24*time.Hour)); err != nil {
+		if err := ledger.CheckDrawable(st, seed, cand, cuts, at.Add(30*24*time.Hour)); err != nil {
 			t.Errorf("%s: after the next cut: %v", x.name, err)
 		}
 	}
 	st := stewardGrids(t, grid(c, "vllm", "2027-01-06T00:00:00Z"))
 	judged := &ledger.StewardCandidate{ID: "example-candidate-0", Chip: "example-npu", Engine: "vllm", ValuesSHA256: strings.Repeat("e", 64)}
-	if err := ledger.CheckDrawable(st, judged, cuts, at); err == nil {
+	if err := ledger.CheckDrawable(st, seed, judged, cuts, at); err == nil {
 		t.Error("a candidate was drawn a second grid")
 	}
 	judged.ID = "example-new"
 	st.Records()["example-npu"].Inactive = true
-	if err := ledger.CheckDrawable(st, judged, cuts, at); err == nil {
+	if err := ledger.CheckDrawable(st, seed, judged, cuts, at); err == nil {
 		t.Error("a chip with an inactive steward was drawn a candidate grid")
+	}
+	// A grid of another seed cannot be verified: it spends no budget and judges no candidate.
+	st = stewardGrids(t, grid(c, "vllm", "2027-01-06T00:00:00Z"), grid(c, "vllm", "2027-01-07T00:00:00Z"))
+	for _, g := range st.Grids() {
+		g.SeedSHA256 = strings.Repeat("f", 64)
+	}
+	judged.ID = "example-candidate-0"
+	if n := ledger.GridsSinceCut(st, seed, "example-npu", "vllm", cuts, at); n != 0 {
+		t.Errorf("%d grids of another seed counted against the budget", n)
+	}
+	if err := ledger.CheckDrawable(st, seed, judged, cuts, at); err != nil {
+		t.Errorf("a grid of another seed blocked a candidate: %v", err)
 	}
 	if ledger.StewardGridBudget != 2 {
 		t.Errorf("the budget is %d candidate grids; D12 sets it at two", ledger.StewardGridBudget)
