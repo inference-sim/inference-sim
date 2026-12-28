@@ -497,8 +497,13 @@ func yamlFiles(root, rel string) ([]string, error) {
 // CheckSpacesAgainstBase is D12's check against the catalog at the pull request's merge base:
 // a space version, a drawn grid or a submission of attempts, once merged, is never changed or
 // removed. A change to a space is a new version, which applies only to grids drawn after it
-// merges; a grid and its attempts are a record of what happened.
+// merges; a grid and its attempts are a record of what happened. baseRoot is the base's whole
+// catalog: a base that holds only part of it (its ledger alone, say) is refused, since in it
+// every merged file would look absent and the check would compare nothing.
 func CheckSpacesAgainstBase(baseRoot, root string) error {
+	if fi, err := os.Stat(filepath.Join(baseRoot, "models")); err != nil || !fi.IsDir() {
+		return fmt.Errorf("%s has no models/, so it is not the merge base's whole catalog; give check-base the base's whole catalog, or a merged file is compared with nothing (D12)", baseRoot)
+	}
 	base, err := yamlFiles(baseRoot, SpacesDir)
 	if err != nil {
 		return err

@@ -49,7 +49,8 @@ go run ./ledger/cmd/ledger ingest-inferencex -rows rows.jsonl -partition partiti
 equal the committed one byte for byte (D4). It needs the dump, so it runs in the nightly
 `gate-nightly` job of the seed-holding ledger workflow, which is not part of this tree, and not on each pull request. Each pull request
 runs `ledger check`, `ledger scan-roles`, `ledger lint-workflows` and `ledger check-base`, which
-need no source data (`.github/workflows/ci.yml`, job `ledger`).
+need no source data (the repository's `.github/workflows/ci.yml`, jobs `substrate-checks` and
+`actionlint`); `check-base` compares with the base's whole catalog, extracted from its commit.
 
 The rules the ingest tool applies are those of design §10.2:
 
