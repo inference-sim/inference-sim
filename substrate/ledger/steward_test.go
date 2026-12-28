@@ -188,6 +188,11 @@ func TestSpaceRoleKeysAreTheUnitsRoleKeys(t *testing.T) {
 	if _, err := StewardedRoleKey("other-npu")(stewardedUnit(t, 1, 1, 1).Identity); err == nil {
 		t.Error("a unit of another chip was given a role key")
 	}
+	id := stewardedUnit(t, 1, 1, 1).Identity
+	delete(id, "concurrency")
+	if _, err := StewardedRoleKey("example-npu")(id); err == nil || !strings.Contains(err.Error(), "no concurrency") {
+		t.Errorf("a unit with no concurrency: %v", err)
+	}
 }
 
 // §10.2, T-D2: a deployment's concurrencies are near-copies, so they share one role key and

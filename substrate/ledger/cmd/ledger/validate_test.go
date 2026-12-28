@@ -110,3 +110,44 @@ func TestValidateNamedFiles(t *testing.T) {
 		t.Errorf("no catalog: exit %d, want 2", code)
 	}
 }
+
+// D12 through check-base: a base laid out as CI extracts it (the base's whole substrate tree)
+// refuses a merged space edited in place, and a base holding only the ledger is refused rather
+// than compared with nothing.
+func TestCheckBaseComparesTheBasesSpaces(t *testing.T) {
+	ledgerDir, err := filepath.Abs(filepath.Join("..", "..", "..", "catalog", "ledger"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := filepath.Join("..", "..", "..", "validate", "steward", "testdata", "cases", "ok", "stewardship")
+	catalog := func(t *testing.T, root string) string {
+		t.Helper()
+		if err := copyTree(ledgerDir, filepath.Join(root, "ledger")); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(root, "ledger")
+	}
+	base, cand := catalog(t, catalogWith(t, ok)), catalog(t, catalogWith(t, ok))
+	checkBase := func(base string) (int, string) {
+		var out, errb bytes.Buffer
+		code := run([]string{"check-base", base, cand}, &out, &errb)
+		return code, errb.String()
+	}
+	if code, msg := checkBase(base); code != 0 {
+		t.Fatalf("an unchanged catalog: exit %d: %s", code, msg)
+	}
+	space := filepath.Join(filepath.Dir(cand), "stewardship", "spaces", "example-npu-vllm-v1.yaml")
+	b, err := os.ReadFile(space)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(space, bytes.Replace(b, []byte("repeats: 3"), []byte("repeats: 9"), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, msg := checkBase(base); code != 1 || !strings.Contains(msg, "example-npu-vllm-v1.yaml: changed") {
+		t.Errorf("a merged space edited in place: exit %d: %s", code, msg)
+	}
+	if code, msg := checkBase(catalog(t, t.TempDir())); code != 1 || !strings.Contains(msg, "not the merge base's whole catalog") {
+		t.Errorf("a base holding only the ledger: exit %d: %s", code, msg)
+	}
+}
