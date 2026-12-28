@@ -121,7 +121,7 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 			c = *commit
 		}
 		index := ledger.NextIndex(st, sp.Chip, sp.Engine)
-		used, err := ledger.UsedKeys(st, sp.Chip, sp.Engine, index)
+		used, err := ledger.UsedKeys(st, l.Config.Seed.SHA256, sp.Chip, sp.Engine, index)
 		if err != nil {
 			return nil, err
 		}
@@ -183,7 +183,7 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 		if c == nil {
 			return fmt.Errorf("no pre-registration %s under %s/%s; a candidate grid is drawn only for a merged pre-registration (D12)", *candidate, *gates, ledger.DirSteward)
 		}
-		if err := ledger.CheckDrawable(st, c, times.Cuts, drawnAt); err != nil {
+		if err := ledger.CheckDrawable(st, l.Config.Seed.SHA256, c, times.Cuts, drawnAt); err != nil {
 			return err
 		}
 		var sp *stewardship.Space

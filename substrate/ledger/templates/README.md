@@ -118,7 +118,7 @@ deadline is not yet set and the grid stays open.
 `ledger grid-status [-times FILE] catalog [GRID...]` classifies every attempt, in this order:
 
 1. **late**: submitted at or after the deadline;
-2. **misnumbered**: its number repeats, or follows a number with no attempt;
+2. **misnumbered**: an attempt submitted earlier (by time, then file path, then entry) holds its number, or it follows a number with no attempt;
 3. **over the repeat bound**: its number exceeds the space's `repeats`;
 4. **wrong fingerprint**: its fingerprint differs from the space's;
 5. **valid** otherwise.

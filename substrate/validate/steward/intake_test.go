@@ -111,7 +111,13 @@ func TestStatusClassifiesEveryAttempt(t *testing.T) {
 		{"valid", []Submission{sub("a", att(1, 1, f, nil), att(1, 2, m, nil), att(2, 1, m, nil))}, nil, []Class{Valid, Valid, Valid}, 0},
 		{"failed only", []Submission{sub("a", att(1, 1, f, nil), att(2, 1, m, nil))}, nil, []Class{Valid, Valid}, 1},
 		{"gap", []Submission{sub("a", att(1, 2, m, nil), att(2, 1, m, nil))}, nil, []Class{Misnumbered, Valid}, 1},
-		{"repeat", []Submission{sub("a", att(1, 1, m, nil)), sub("b", att(1, 1, m, nil))}, nil, []Class{Misnumbered, Misnumbered}, 2},
+		// The first copy of a number, in submission order (time, then path), keeps its class.
+		{"repeat", []Submission{sub("a", att(1, 1, m, nil)), sub("b", att(1, 1, m, nil))}, nil, []Class{Valid, Misnumbered}, 1},
+		{"earlier repeat", []Submission{sub("a", att(1, 1, m, nil)), sub("b", att(1, 1, m, nil))},
+			map[string]string{"a": "2027-01-06T00:00:00Z", "b": "2027-01-05T00:00:00Z"}, []Class{Misnumbered, Valid}, 1},
+		// A later on-time file repeating a measured attempt's number cannot void it.
+		{"on-time repeat", []Submission{sub("a", att(1, 1, m, nil), att(2, 1, m, nil)), sub("b", att(1, 1, f, nil)), sub("c", att(1, 2, m, nil))},
+			map[string]string{"a": "2027-01-05T00:00:00Z", "b": "2027-02-01T00:00:00Z", "c": "2027-02-02T00:00:00Z"}, []Class{Valid, Valid, Misnumbered, Valid}, 0},
 		{"over the bound", []Submission{sub("a", att(1, 1, f, nil), att(1, 2, f, nil), att(1, 3, m, nil))}, nil, []Class{Valid, Valid, OverBound}, 2},
 		{"fingerprint", []Submission{sub("a", att(1, 1, m, func(a *stewardship.Attempt) { a.Fingerprint.Clocks = "boost" }))}, nil, []Class{WrongFingerprint}, 2},
 		// The deadline is 2027-03-02 (60 days), v1.1.0 having come first.

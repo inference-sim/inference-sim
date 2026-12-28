@@ -311,10 +311,11 @@ func CheckCandidateValues(c *StewardCandidate, set *coefficient.Set, fit *Publis
 	return errors.Join(errs...)
 }
 
-// GridsSinceCut counts the candidate grids of chip and engine drawn after the last release
-// cut at or before at: what the chip and engine have spent of StewardGridBudget. Release grids
-// and other chips' grids do not count, and nothing here reads or moves the partition version.
-func GridsSinceCut(st *steward.Stewards, chip, engine string, cuts []steward.Cut, at time.Time) int {
+// GridsSinceCut counts the candidate grids of chip and engine drawn under seed after the last
+// release cut at or before at: what the chip and engine have spent of StewardGridBudget.
+// Release grids, other chips' grids and grids of another seed do not count, and nothing here
+// reads or moves the partition version.
+func GridsSinceCut(st *steward.Stewards, seed, chip, engine string, cuts []steward.Cut, at time.Time) int {
 	var last time.Time
 	for _, c := range cuts {
 		if t, err := time.Parse(time.RFC3339, c.At); err == nil && !t.After(at) && t.After(last) {
@@ -322,7 +323,7 @@ func GridsSinceCut(st *steward.Stewards, chip, engine string, cuts []steward.Cut
 		}
 	}
 	n := 0
-	for _, g := range st.Grids() {
+	for _, g := range seedGrids(st, seed) {
 		drawn, err := g.Drawn()
 		if g.Type == stewardship.GridCandidate && g.Chip == chip && g.Engine == engine && err == nil && drawn.After(last) {
 			n++
@@ -332,18 +333,18 @@ func GridsSinceCut(st *steward.Stewards, chip, engine string, cuts []steward.Cut
 }
 
 // CheckDrawable is the gate job's check before it draws a candidate's grid: the candidate's
-// chip has an active steward, its space exists, it has no grid yet, and the chip and engine
-// have budget left (D12).
-func CheckDrawable(st *steward.Stewards, c *StewardCandidate, cuts []steward.Cut, at time.Time) error {
+// chip has an active steward, its space exists, it has no grid drawn under seed yet, and the
+// chip and engine have budget left (D12). The job verifies the grids of seed first (VerifyGrids).
+func CheckDrawable(st *steward.Stewards, seed string, c *StewardCandidate, cuts []steward.Cut, at time.Time) error {
 	if r, ok := st.Steward(c.Chip); !ok || r.Inactive {
 		return fmt.Errorf("%s: chip %s has no active steward; a candidate grid is drawn only while the record is active (D12)", c.ID, c.Chip)
 	}
-	for _, g := range st.Grids() {
+	for _, g := range seedGrids(st, seed) {
 		if g.Candidate == c.ID || g.Judges == c.ValuesSHA256 {
 			return fmt.Errorf("%s: already judged on grid %s; a candidate is drawn one grid (D12)", c.ID, g.ID())
 		}
 	}
-	if n := GridsSinceCut(st, c.Chip, c.Engine, cuts, at); n >= StewardGridBudget {
+	if n := GridsSinceCut(st, seed, c.Chip, c.Engine, cuts, at); n >= StewardGridBudget {
 		return fmt.Errorf("%s: chip %s and engine %s have drawn %d candidate grids since the last release cut, the budget of %d (D12)", c.ID, c.Chip, c.Engine, n, StewardGridBudget)
 	}
 	return nil

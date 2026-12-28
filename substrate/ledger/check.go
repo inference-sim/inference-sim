@@ -124,7 +124,7 @@ func Load(dir string, roleKeys map[string]RoleKeyFunc) (*Ledger, error) {
 	if l.Stewards, err = steward.Load(filepath.Dir(dir)); err != nil {
 		errs = append(errs, err)
 	} else {
-		errs = append(errs, l.addGridUnits(), checkStewards(l.Stewards, l.Sources))
+		errs = append(errs, l.addGridUnits(), checkStewards(l.Stewards, l.Sources, l.Config))
 	}
 	if l.Aliases, err = LoadAliases(dir); err != nil {
 		errs = append(errs, err)

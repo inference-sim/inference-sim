@@ -164,10 +164,23 @@ func (a *Assigner) DrawGrid(d GridDraw, used map[string]bool) (*stewardship.Grid
 	return g, nil
 }
 
-// UsedKeys returns the role keys the grids of chip and engine before index drew.
-func UsedKeys(st *steward.Stewards, chip, engine string, before int) (map[string]bool, error) {
-	used := map[string]bool{}
+// seedGrids returns the grids drawn under the seed whose SHA-256 is seed. Only those can be
+// verified (VerifyGrids), so a grid of another seed draws no key, spends no budget and judges
+// no candidate.
+func seedGrids(st *steward.Stewards, seed string) []*stewardship.Grid {
+	var out []*stewardship.Grid
 	for _, g := range st.Grids() {
+		if g.SeedSHA256 == seed {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// UsedKeys returns the role keys the grids of chip and engine before index drew under seed.
+func UsedKeys(st *steward.Stewards, seed, chip, engine string, before int) (map[string]bool, error) {
+	used := map[string]bool{}
+	for _, g := range seedGrids(st, seed) {
 		if g.Chip != chip || g.Engine != engine || g.Index >= before {
 			continue
 		}
@@ -182,7 +195,8 @@ func UsedKeys(st *steward.Stewards, chip, engine string, before int) (map[string
 	return used, nil
 }
 
-// NextIndex returns the index the next grid of chip and engine takes.
+// NextIndex returns the index the next grid of chip and engine takes. It counts every grid,
+// of any seed, since the index is in the grid's file name.
 func NextIndex(st *steward.Stewards, chip, engine string) int {
 	n := 1
 	for _, g := range st.Grids() {
@@ -202,7 +216,7 @@ func (a *Assigner) VerifyGrid(st *steward.Stewards, g *stewardship.Grid) error {
 		return fmt.Errorf("grid %s: %w", g.ID(), err)
 	}
 	sp := st.Space(g.Chip, g.Engine, g.SpaceVersion)
-	used, err := UsedKeys(st, g.Chip, g.Engine, g.Index)
+	used, err := UsedKeys(st, a.seedSHA256, g.Chip, g.Engine, g.Index)
 	if err != nil || sp == nil {
 		return fmt.Errorf("grid %s: no space version %d (%v)", g.ID(), g.SpaceVersion, err)
 	}
@@ -241,10 +255,8 @@ func (a *Assigner) sealed(g *stewardship.Grid) bool {
 // another secret cannot be verified, and judges nothing.
 func (a *Assigner) VerifyGrids(st *steward.Stewards) error {
 	var errs []error
-	for _, g := range st.Grids() {
-		if g.SeedSHA256 == a.seedSHA256 {
-			errs = append(errs, a.VerifyGrid(st, g))
-		}
+	for _, g := range seedGrids(st, a.seedSHA256) {
+		errs = append(errs, a.VerifyGrid(st, g))
 	}
 	return errors.Join(errs...)
 }
@@ -262,10 +274,7 @@ func (a *Assigner) UseGrids(st *steward.Stewards, times *steward.Times) error {
 		return err
 	}
 	a.prospective = map[string]bool{}
-	for _, g := range st.Grids() {
-		if g.SeedSHA256 != a.seedSHA256 {
-			continue
-		}
+	for _, g := range seedGrids(st, a.seedSHA256) {
 		status, err := st.Status(g, times)
 		if err != nil {
 			return err

@@ -917,6 +917,62 @@ func TestAListedUnitCannotTakeAGridUnitsIdentity(t *testing.T) {
 	}
 }
 
+// A grid of another seed (D12): one naming the current partition version is refused by
+// `ledger check`, since no job drew it. One naming an earlier version cannot be verified, so it
+// spends no budget, does not judge its candidate and draws no key: the gate still draws.
+func TestAGridOfAnotherSeedCountsForNothing(t *testing.T) {
+	for _, forged := range [][]string{{"example-npu-vllm-step-2", "example-npu-vllm-step-3"}, {"example-npu-vllm-step-1"}} {
+		t.Run(strings.Join(forged, ","), func(t *testing.T) {
+			s := newStewardRun(t)
+			cuts := []steward.Cut{{Version: "v1.1.0", At: "2027-01-03T00:00:00Z"}}
+			s.drawRelease("2027-01-04T00:00:00Z", s.times("published", "2027-01-04T00:00:00Z", cuts, nil))
+			rel := s.grid("example-npu-vllm-1")
+			cands := map[string]string{"example-npu-vllm-step-1": "1100.0", "example-npu-vllm-step-2": "1000.0", "example-npu-vllm-step-3": "900.0"}
+			for _, id := range sortedKeys(cands) {
+				s.preregister(id, cands[id])
+			}
+			gates, _, err := ledger.LoadSteward(s.gates())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The forged grids list configurations the release grid did not draw.
+			var other []stewardship.Configuration
+			for _, c := range s.stewards().Space(rel.Chip, rel.Engine, rel.SpaceVersion).Configurations() {
+				if !slices.Contains(rel.Configurations, c) {
+					other = append(other, c)
+				}
+			}
+			forge := func(partition int) {
+				for i, id := range forged {
+					g := *rel
+					g.Type, g.Index, g.Candidate, g.Judges = stewardship.GridCandidate, i+2, id, gates[id].ValuesSHA256
+					g.PartitionVersion, g.Configurations, g.Commit = partition, other[:1], ""
+					g.SeedSHA256, g.Seal = strings.Repeat("0", 64), strings.Repeat("f", 64)
+					s.writeYAML("catalog/"+steward.GridsDir+"/"+g.ID()+".yaml", &g)
+				}
+			}
+			forge(rel.PartitionVersion)
+			s.refused(fmt.Sprintf("is not the seed ledger.yaml records for partition version %d", rel.PartitionVersion), "check", s.ledgerDir())
+			forge(rel.PartitionVersion - 1)
+			s.ledger("validate", s.path("catalog"))
+			s.ledger("check", s.ledgerDir())
+			used, err := ledger.UsedKeys(s.stewards(), rel.SeedSHA256, "example-npu", "vllm", 10)
+			if err != nil || len(used) != len(rel.Configurations) {
+				t.Fatalf("used keys: %d, want the release grid's %d (%v)", len(used), len(rel.Configurations), err)
+			}
+			out := s.path("scratch/draw")
+			s.ledger("draw-grids", "-candidate", "example-npu-vllm-step-1", "-draws", s.draws, "-at", "2027-01-10T00:00:00Z",
+				"-times", s.times("draw", "2027-01-12T00:00:00Z", []steward.Cut{{Version: "v1.1.0", At: "2027-01-05T00:00:00Z"}}, nil),
+				"-gates", s.gates(), "-out", out, s.ledgerDir())
+			// The draw reads the draws record, which holds no forged grid, so it numbers after the
+			// release grid alone.
+			if _, err := os.Stat(filepath.Join(out, "example-npu-vllm-2.yaml")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 // addSource adds a second source stewarded for example-npu, under the same rule.
 func (s *stewardRun) addSource(id string) {
 	s.t.Helper()

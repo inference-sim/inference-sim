@@ -297,7 +297,7 @@ func TestStewardedSourceNeedsARecord(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return checkStewards(st, srcs)
+		return checkStewards(st, srcs, &Config{PartitionVersion: 1})
 	}
 	if err := check(srcs); err == nil || !strings.Contains(err.Error(), "no record under stewardship/records covers") {
 		t.Errorf("a stewarded source with no record was not refused: %v", err)
