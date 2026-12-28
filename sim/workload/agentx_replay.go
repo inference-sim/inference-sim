@@ -452,6 +452,11 @@ func (x *AgentXReplay) Start() []*sim.Request {
 			}
 			s := x.streamForState(in, st)
 			lead := l.tStarMs - l.trace.convs[st.conv].turns[st.next-1].tsMs
+			// agentx-harness c1c37613af (_capped_warmup_lead_ms) caps each primer's
+			// lead at the system idle limit. The per-trace cap only applies during profiling.
+			if x.cfg.TraceIdleCapUs > 0 && x.cfg.IdleCapUs > 0 {
+				lead = min(lead, float64(x.cfg.IdleCapUs)/1000)
+			}
 			preps = append(preps, prep{&agxDispatch{inst: in, stream: s, turn: st.next - 1, warmup: true, start: true}, lead})
 			maxLead = math.Max(maxLead, lead)
 		}
