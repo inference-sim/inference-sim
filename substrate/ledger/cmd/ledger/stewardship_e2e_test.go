@@ -882,7 +882,8 @@ func TestAListedUnitCannotTakeAGridUnitsIdentity(t *testing.T) {
 	for _, other := range []bool{false, true} {
 		t.Run(fmt.Sprintf("other source %v", other), func(t *testing.T) {
 			s := newStewardRun(t)
-			s.drawRelease("2027-01-04T00:00:00Z")
+			cuts := []steward.Cut{{Version: "v1.1.0", At: "2027-01-03T00:00:00Z"}}
+			s.drawRelease("2027-01-04T00:00:00Z", s.times("published", "2027-01-04T00:00:00Z", cuts, nil))
 			rel := s.grid("example-npu-vllm-1")
 			s.attempt(rel.ID(), "first", rel.Configurations[0], "measured")
 			gs, err := s.stewards().Status(rel, nil)
