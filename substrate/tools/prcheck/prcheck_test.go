@@ -270,10 +270,10 @@ func TestCitedIssues(t *testing.T) {
 	if _, err := w.Write(fields); err != nil || w.Close() != nil {
 		t.Fatal(err)
 	}
-	if c, err := fileCitations(repo, "engines/vllm/fields.json.gz", gz.Bytes()); err != nil || len(c) != 1 || c[0].Issue.N != 48 {
+	if c, err := fileCitations(repo, "core/fields.json.gz", gz.Bytes()); err != nil || len(c) != 1 || c[0].Issue.N != 48 {
 		t.Fatalf("gzipped fields.json.gz citations %+v, err %v", c, err)
 	}
-	if _, err := fileCitations(repo, "engines/vllm/fields.json.gz", gz.Bytes()[:gz.Len()/2]); err == nil || !strings.Contains(err.Error(), "engines/vllm/fields.json.gz") {
+	if _, err := fileCitations(repo, "core/fields.json.gz", gz.Bytes()[:gz.Len()/2]); err == nil || !strings.Contains(err.Error(), "core/fields.json.gz") {
 		t.Fatalf("a truncated fields.json.gz gave err %v; want an error naming the file", err)
 	}
 	if c := Citations("x/y", "a.go", []byte("// refused: llm-d/llm-d#5\n")); len(c) != 0 {
