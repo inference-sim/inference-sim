@@ -312,7 +312,8 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	// method is the one the graph reads, so its nodes of another width are the method's unquantized
 	// modules (its BF16 head), not an unread method.
 	block := g.Global.QuantBlock
-	blockFP8 := len(block) == 2 && (g.Global.QuantMethod == "" || g.Global.QuantMethod == "fp8")
+	blockFP8 := g.Global.WeightDType == model.DTypeFP8 && len(block) == 2 &&
+		(g.Global.QuantMethod == "" || g.Global.QuantMethod == "fp8")
 	if g.Global.WeightDType == model.DTypeFP8 && !blockFP8 {
 		// An fp8 graph that is not block FP8 is refused by its own reason rather than given a block,
 		// and before the mixed-width check below, which would name none: another method (mxfp8,

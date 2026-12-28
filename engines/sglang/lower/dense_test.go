@@ -188,3 +188,24 @@ func TestAnFP8GraphOfAnotherQuantMethodIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// A block exempts only a block-FP8 graph from the mixed-width refusal: a graph whose global width is
+// another (here bf16) with one fp8 GEMM is refused for its mixed widths whether or not it states a
+// block, since its quantization method is not read from it.
+func TestABlockExemptsOnlyAnFP8GraphFromTheMixedWidthRefusal(t *testing.T) {
+	for _, block := range [][]int{{128, 128}, nil} {
+		g := catalogGraph(t, "qwen3-14b-fp8")
+		g.Global.WeightDType = model.DTypeBF16
+		g.Global.QuantBlock = block
+		for i, n := range g.LayerKinds[0].Nodes {
+			if n.Op == model.OpGEMM {
+				g.LayerKinds[0].Nodes[i].WeightDType = model.DTypeFP8
+				break
+			}
+		}
+		var nl *NotLowered
+		if _, err := ModelFactsOf(g); !errors.As(err, &nl) || !strings.Contains(err.Error(), "a fp8 weight_dtype on nodes of a bf16 graph") {
+			t.Errorf("a bf16 graph with an fp8 GEMM and block %v: got %v, want the mixed-width refusal", block, err)
+		}
+	}
+}
