@@ -1,0 +1,134 @@
+name: stewardship-approval-check
+
+# The approver of a measurement space (design LIF-8, D12) is the maintainer whose standing
+# APPROVED review of the pull request's head commit GitHub holds, with write access to the
+# repository, judged on the day of that review: never only the name and day the steward writes
+# in approval.by and approval.date. For each space the pull request adds, this job reads the
+# reviews and each reviewer's permission from the API and runs the catalog check with them
+# (`ledger validate -approvals`), against the steward's record on main. A pull request may add
+# spaces but never modify or delete one, nor change the record of a chip it adds a space for.
+#
+# The pull request cannot change the check that judges it. workflow_run runs this file as main
+# holds it, on main's checkout; the validator is built from main; the pull request's catalog is
+# read only as data (`git archive` of its head commit into a directory), never checked out or
+# run. The record of stewardship-approval.yml, which the pull request can change, gives only the
+# pull request's number, and is used only when GitHub's own record of that pull request names
+# the same head commit. The token cannot write code and the job reads no secret. The result is
+# the commit status `stewardship-approval` on the head commit, which a maintainer makes a
+# required check (substrate/ledger/templates/README.md, "Maintainer setup"); it passes at once
+# when no space is added.
+#
+# Every action is pinned by commit (X21).
+
+on:
+  workflow_run:
+    workflows: [stewardship-approval]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+  statuses: write
+
+env:
+  GOTOOLCHAIN: local
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  approver:
+    if: github.event.workflow_run.event != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: substrate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: The pull request, by GitHub's record of its head commit
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n pr -D "$RUNNER_TEMP/pr"
+          pr=$(head -c 20 "$RUNNER_TEMP/pr/number")
+          [[ "$pr" =~ ^[1-9][0-9]*$ ]] || { echo "the run's record names no pull request" >&2; exit 1; }
+          read -r head base < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '"\(.head.sha) \(.base.ref)"')
+          if [ "$head" != "$HEAD_SHA" ]; then echo "pull request $pr is at $head now, not $HEAD_SHA; its newer run judges it"; exit 0; fi
+          [ "$base" = main ] || { echo "pull request $pr targets $base; only main's spaces are judged"; exit 0; }
+          echo "number=$pr" >> "$GITHUB_OUTPUT"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state=pending -f context=stewardship-approval \
+            -f description="judging the approver of each new space" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+      - name: The spaces this pull request adds; it modifies or deletes none
+        id: spaces
+        if: steps.pr.outputs.number
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
+            --jq '.[] | select((.filename | startswith("substrate/catalog/stewardship/spaces/")) or ((.previous_filename // "") | startswith("substrate/catalog/stewardship/spaces/"))) | "\(.status)\t\(.filename)"' \
+            > "$RUNNER_TEMP/changed"
+          if awk -F'\t' '$1 != "added" {print; bad = 1} END {exit !bad}' "$RUNNER_TEMP/changed"; then
+            echo "a space in force is changed only through check-base, never in a pull request that adds spaces (D12)" >&2; exit 1
+          fi
+          cut -f2 "$RUNNER_TEMP/changed" | sed 's|^substrate/||' > "$RUNNER_TEMP/new"
+          if [ -s "$RUNNER_TEMP/new" ]; then echo "any=true" >> "$GITHUB_OUTPUT"; else echo "no new space"; fi
+      - if: steps.spaces.outputs.any == 'true'
+        uses: ./.github/actions/go-toolchain
+      - name: Each new space's approver approved its head commit on GitHub (LIF-8)
+        if: steps.spaces.outputs.any == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          # The validator is main's; the pull request's catalog is only its files.
+          go build -o "$RUNNER_TEMP/ledger" ./ledger/cmd/ledger
+          git fetch -q --depth=1 origin "$HEAD_SHA"
+          mkdir -p "$RUNNER_TEMP/head"
+          git -C .. archive "$HEAD_SHA:substrate" catalog | tar -x -C "$RUNNER_TEMP/head"
+          # A symbolic link would let the pull request's tree point the validator at runner files.
+          if find "$RUNNER_TEMP/head" -type l | grep .; then echo "the pull request's catalog holds symbolic links" >&2; exit 1; fi
+          r="repos/$GITHUB_REPOSITORY"
+          gh api --paginate "$r/pulls/$PR/reviews" \
+            --jq '.[] | select(.submitted_at != null) | {login: .user.login, state, submitted_at, commit_id}' | jq -s . > "$RUNNER_TEMP/reviews.json"
+          jq -n --arg h "$HEAD_SHA" '{kind: "SpaceApprovals", head: $h, reviews: []}' > "$RUNNER_TEMP/approvals.json"
+          for login in $(jq -r '.[].login' "$RUNNER_TEMP/reviews.json" | sort -u); do
+            perm=$(gh api "$r/collaborators/$login/permission" --jq .permission)
+            jq --arg l "$login" --arg p "$perm" --slurpfile rs "$RUNNER_TEMP/reviews.json" \
+              '.reviews += [$rs[0][] | select(.login == $l) | . + {permission: $p}]' "$RUNNER_TEMP/approvals.json" > "$RUNNER_TEMP/a"
+            mv "$RUNNER_TEMP/a" "$RUNNER_TEMP/approvals.json"
+          done
+          # Whether the approver acts for the steward is judged against the nightly's record of
+          # the team; a space with no such record is not approved.
+          rc=0; git ls-remote -q --exit-code origin refs/heads/stewardship-state > /dev/null || rc=$?
+          if [ "$rc" -ne 0 ]; then echo "stewardship-state holds no team record (git ls-remote exit $rc); the stewardship nightly writes it" >&2; exit 1; fi
+          git fetch -q --depth=1 origin stewardship-state
+          git show FETCH_HEAD:members.yaml > "$RUNNER_TEMP/members.yaml"
+          base="$PWD/catalog"
+          mapfile -t spaces < "$RUNNER_TEMP/new"
+          cd "$RUNNER_TEMP/head"
+          env -u GH_TOKEN "$RUNNER_TEMP/ledger" validate -base "$base" -approvals "$RUNNER_TEMP/approvals.json" \
+            -members "$RUNNER_TEMP/members.yaml" catalog "${spaces[@]}"
+      - name: The commit status on the head commit
+        if: always() && (steps.pr.outputs.number || steps.pr.outcome == 'failure')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          OUTCOME: ${{ job.status }}
+        run: |
+          case "$OUTCOME" in success) state=success d="each new space's approver is approved";; cancelled) exit 0;; *) state=failure d="a new space's approver is not approved, or the check failed";; esac
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$state" -f context=stewardship-approval \
+            -f description="$d" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null

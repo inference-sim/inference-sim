@@ -184,7 +184,9 @@ the next release cut the release job takes the judgments from the dashboard comm
 pins, by SHA-256, and seals them (`ledger seal-judgments`); a closed release grid without one, or
 whose judgment counts other missing points than the intake, stops the release. A unit the
 scoring lost is counted apart (`not_scored`): it makes the lane worse but does not stop the
-release. While the chip's latest judged release grid regressed, the release carries the
+release. A unit the release before cannot price (a model, layout or chip it lacks) is
+`unpaired`: it counts in the band from the release's score, stays out of the comparison and
+regresses nothing. While the chip's latest judged release grid regressed, the release carries the
 values of the last release whose grid did not, or, with none, of the release before the regressed
 one, until a candidate drawn after it passes.
 
@@ -207,9 +209,11 @@ which the catalog check reads.
 
 A new space's approver is the maintainer whose standing APPROVED review GitHub holds on the pull
 request's head commit, with write access, judged on the day of that review
-(`../.github/workflows/stewardship-approval.yml`); `approval.by` must name that maintainer. A
-review does not start the check, so the maintainer re-runs it after approving. A pull request
-adds spaces and never modifies or deletes one.
+(`../.github/workflows/stewardship-approval-check.yml`, which main runs on each completed run of
+`stewardship-approval.yml`, including one a review starts); `approval.by` must name that
+maintainer. A pull request adds spaces and never modifies or deletes one, and leaves the
+stewardship record of each chip it adds a space for as main holds it: the approver is judged
+against the team and refresh window in force.
 
 ## Maintainer setup
 
@@ -222,7 +226,8 @@ adds spaces and never modifies or deletes one.
 - A ruleset on the branches `stewardship-state` and `stewardship-draws` whose only bypass actor
   is deploy keys, so no workflow's `GITHUB_TOKEN` can push them, and that blocks force-pushes and
   deletion: the catalog check, the draw budget and the release take their inputs from them.
-- The check `stewardship-approval / approver` as a required status check on main.
+- The commit status `stewardship-approval` as a required status check on main (with the merge
+  queue, the same name: its `merge_group` run sets it).
 - A CODEOWNERS entry requiring a maintainer's review for `.github/`, so no pull request changes
   a workflow, or adds one, unreviewed.
 - At a release: dispatch the ledger workflow with `job: release`, `release` and

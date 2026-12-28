@@ -3,6 +3,7 @@ package ledger
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -152,9 +153,13 @@ func PlanRefresh(st *steward.Stewards, findings []Finding, issues []Issue, cuts 
 		}
 		plan.Items = append(plan.Items, s)
 	}
+	// The streak runs over the windows in time order, whatever order the cuts came in (the
+	// releases API gives the newest first).
+	ordered := slices.Clone(cuts)
+	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].At < ordered[j].At })
 	for _, chip := range sortedKeys(st.Records()) {
 		streak := 0
-		for _, c := range cuts {
+		for _, c := range ordered {
 			if l, ok := windows[chip][c.Version]; ok && l {
 				streak++
 			} else if ok {

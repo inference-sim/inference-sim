@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/invariants"
+	"github.com/inference-sim/inference-sim/substrate/ledger"
 )
 
 // Notes writes a release's notes from its changes (LIF-3, design §14.2). They are generated,
@@ -109,7 +110,7 @@ func Notes(reg *invariants.Registry, st Step, dir string, levels []string) (stri
 		}
 		section(g.title, l)
 	}
-	moved, err := gitIn(dir, append([]string{"log", "--reverse", "--format=%H %s", rng, "--"}, priceInputs...)...)
+	moved, err := gitIn(dir, append([]string{"log", "--reverse", "--format=%H %s", rng, "--"}, priceInputs()...)...)
 	if err != nil {
 		return "", err
 	}
@@ -125,11 +126,16 @@ func Notes(reg *invariants.Registry, st Step, dir string, levels []string) (stri
 	return b.String(), nil
 }
 
-// priceInputs are the paths whose change moves a price on some chip, as ledger.PriceChanges
-// reads them per chip: the coefficients, the kernel, the hardware entries, the gate defaults,
-// the method vocabulary and contracts, the engines' lowering and the engine releases.
-var priceInputs = []string{"substrate/registry/coefficients", "substrate/kernel", "substrate/catalog/hardware", "substrate/catalog/models",
-	"substrate/registry/gates/defaults.yaml", "substrate/contracts", "engines", "stack.json"}
+// priceInputs are the paths whose change moves a price on some chip: ledger.PriceInputs for every
+// chip, and the coefficients, the engines' lowering and the engine releases, which
+// ledger.PriceChanges reads per chip besides.
+func priceInputs() []string {
+	in := []string{"substrate/registry/coefficients", "engines", "stack.json"}
+	for _, p := range ledger.PriceInputs("") {
+		in = append(in, p[0])
+	}
+	return in
+}
 
 // supportLevels lists each chip and engine's level from the dashboard's support.json of
 // release prev; with none, one line saying so.

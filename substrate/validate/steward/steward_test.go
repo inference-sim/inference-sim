@@ -155,6 +155,30 @@ func TestTheApproverIsJudgedOnlyForSpacesNewAgainstTheBase(t *testing.T) {
 	if got := lines(files); !strings.Contains(got, "approval.by: example-former-member acts for the steward") {
 		t.Errorf("a space new against the base was not judged: %q", got)
 	}
+	// The approver is judged against the record in force: a pull request that adds a space and
+	// rewrites its steward's team or window, or writes its record, is refused.
+	rec := filepath.Join(root, RecordsDir, "example.yaml")
+	body, err := os.ReadFile(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, base string }{{"changed", "refresh_window_releases: 1"}, {"new", ""}} {
+		baseRec := filepath.Join(in.Base, RecordsDir, "example.yaml")
+		if c.base == "" {
+			if err := os.Remove(baseRec); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(baseRec, []byte(strings.Replace(string(body), c.base, "refresh_window_releases: 3", 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		files, err = Check(root, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lines(files); !strings.Contains(got, "chip: stewardship/records/example.yaml is not the merge base's") {
+			t.Errorf("a %s record in a pull request that adds a space: %q", c.name, got)
+		}
+	}
 }
 
 // LIF-8: a person acts for a steward while on its team and for one refresh window after

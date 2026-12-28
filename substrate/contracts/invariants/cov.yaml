@@ -321,6 +321,10 @@
     runs: pull_request
     status: ci
     test: orchestrator/steward/test_levels.py
+  thresholds:
+    # The support error bound: the most a band's median relative error, and the upper end of
+    # its 95 percent interval, may be on each headline metric for steward-checked or validated.
+    support_error_bound_pct: 20
   review: null
   status: ci
   target:

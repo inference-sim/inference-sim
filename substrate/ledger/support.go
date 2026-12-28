@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts"
+	"github.com/inference-sim/inference-sim/substrate/contracts/invariants"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/stewardship"
@@ -30,15 +31,19 @@ import (
 // computed by accuracy-dashboard's scoring, the only scorer (COV-1, RFC #3199 decision 5); this
 // file reads only the catalog, the registry and the stewardship files.
 
-const (
-	// KindSupportInputs is SupportInputs.Kind.
-	KindSupportInputs = "SupportInputs"
-	// SupportErrorBoundPct is the support error bound (COV-14): the most a band's median relative
-	// error, and the upper end of its 95 percent interval, may be on each headline metric for the
-	// level steward-checked or validated. The design leaves the number to the invariant
-	// registry, which holds none yet; it is a Go constant so that no gate pin moves.
-	SupportErrorBoundPct = 20
-)
+// KindSupportInputs is SupportInputs.Kind.
+const KindSupportInputs = "SupportInputs"
+
+// SupportErrorBoundPct is the support error bound (COV-14) the invariant registry holds: the
+// most a band's median relative error, and the upper end of its 95 percent interval, may be on
+// each headline metric for the level steward-checked or validated.
+func SupportErrorBoundPct(reg *invariants.Registry) (float64, error) {
+	inv, ok := reg.Get("COV-14")
+	if v := inv.Thresholds["support_error_bound_pct"]; ok && v > 0 {
+		return v, nil
+	}
+	return 0, errors.New("the invariant registry's COV-14 holds no thresholds.support_error_bound_pct")
+}
 
 // SupportInputs is one release's support inputs, one entry per catalog chip and engine.
 type SupportInputs struct {
@@ -224,8 +229,16 @@ func BuildSupportInputs(in SupportSources) (*SupportInputs, error) {
 	if err != nil {
 		return nil, err
 	}
+	reg, err := invariants.Embedded()
+	if err != nil {
+		return nil, err
+	}
+	bound, err := SupportErrorBoundPct(reg)
+	if err != nil {
+		return nil, err
+	}
 	out := &SupportInputs{Kind: KindSupportInputs, Release: in.Release, Commit: in.Commit, Previous: in.Previous, MinPoints: minPoints,
-		MarginPct: 100 * margin, ErrorBoundPct: SupportErrorBoundPct, Chips: []ChipSupport{}}
+		MarginPct: 100 * margin, ErrorBoundPct: bound, Chips: []ChipSupport{}}
 	stewarded := srcs.stewardedChips()
 	for _, p := range chips {
 		chip := dataset.Stem(p)
@@ -437,24 +450,28 @@ func appliesTo(e coefficient.Entry, chip string) bool {
 	return false
 }
 
-// priceInputs are the substrate files besides the registry whose change can move a chip's prices
-// (LIF-9, §13.3), each with what the change is called. No machine-readable price-change report
-// exists, so a change to any of them counts as moving every chip it applies to. The engine's
-// lowering is the caller's to state (Lowered): the substrate reads no engine file (X7).
-func priceInputs(chip string) [][2]string {
-	return [][2]string{
-		{"substrate/kernel", "the cost model (substrate/kernel)"},
-		{"substrate/catalog/hardware/" + chip + ".yaml", "the hardware entry of " + chip},
-		{"substrate/catalog/models", "the catalog models"},
-		{"substrate/registry/gates/defaults.yaml", "the gate defaults"},
-		{"substrate/contracts/vocab", "the method vocabulary"},
-		{"substrate/contracts", "the contracts"},
+// PriceInputs are the substrate files besides the registry entries whose change can move a
+// chip's prices (LIF-9, §13.3), each with what the change is called: the cost model, the chip's
+// hardware entry ("" names every chip's), the catalog models and the contracts the cost model
+// prices with. No machine-readable price-change report exists, so a change to any of them counts
+// as moving every chip it applies to. The engine's lowering is the caller's to state (Lowered):
+// the substrate reads no engine file (X7). The release notes list the commits that touch these,
+// the coefficients, the engines and stack.json.
+func PriceInputs(chip string) [][2]string {
+	hw := [2]string{"substrate/catalog/hardware/" + chip + ".yaml", "the hardware entry of " + chip}
+	if chip == "" {
+		hw = [2]string{"substrate/catalog/hardware", "the hardware entries"}
 	}
+	in := [][2]string{{"substrate/kernel", "the cost model (substrate/kernel)"}, hw, {"substrate/catalog/models", "the catalog models"}}
+	for _, c := range []string{"kernel", "engine/plan", "enginefacts", "spec/coefficient", "spec/hardware", "spec/model", "units", "vocab"} {
+		in = append(in, [2]string{"substrate/contracts/" + c, "the cost model's contract substrate/contracts/" + c})
+	}
+	return in
 }
 
 // PriceChanges names what moved chip's prices on engine from the release checked out at from to
 // the one at to: each registry entry applying to the chip that was added, removed or changed;
-// each price input that changed (priceInputs); the engine's lowering, when lowered says it
+// each price input that changed (PriceInputs); the engine's lowering, when lowered says it
 // changed; and the engine release, when stack.json moved it (the second result).
 func PriceChanges(from, to, chip, engine string, lowered bool) ([]string, bool, error) {
 	reg := func(t string) (map[string]keyedEntry, error) {
@@ -487,7 +504,7 @@ func PriceChanges(from, to, chip, engine string, lowered bool) ([]string, bool, 
 		}
 	}
 	sort.Strings(out)
-	for _, in := range priceInputs(chip) {
+	for _, in := range PriceInputs(chip) {
 		a, err := treeDigest(filepath.Join(from, in[0]))
 		if err != nil {
 			return nil, false, err

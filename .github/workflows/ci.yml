@@ -1587,12 +1587,14 @@ jobs:
         run: |
           set -euo pipefail
           args=()
-          state() { # BRANCH FILE FLAG: pass FILE of BRANCH as FLAG, or warn that it is absent
-            if git fetch -q --depth=1 origin "$1" 2> /dev/null && git show "FETCH_HEAD:$2" > "$RUNNER_TEMP/$2" 2> /dev/null; then
-              args+=("$3" "$RUNNER_TEMP/$2")
-            else
-              echo "::warning::$1 holds no $2 yet; its check does not run"
-            fi
+          state() { # BRANCH FILE FLAG: pass FILE of BRANCH as FLAG; an absent branch or file only warns
+            local rc=0
+            git ls-remote -q --exit-code origin "refs/heads/$1" > /dev/null || rc=$?
+            if [ "$rc" = 2 ]; then echo "::warning::there is no $1 branch yet; its $2 check does not run"; return; fi
+            if [ "$rc" != 0 ] || ! git fetch -q --depth=1 origin "$1"; then echo "::error::cannot read the $1 branch (git ls-remote exit $rc)"; exit 1; fi
+            if ! git cat-file -e "FETCH_HEAD:$2" 2> /dev/null; then echo "::warning::$1 holds no $2 yet; its check does not run"; return; fi
+            git show "FETCH_HEAD:$2" > "$RUNNER_TEMP/$2"
+            args+=("$3" "$RUNNER_TEMP/$2")
           }
           if compgen -G 'catalog/stewardship/records/*.yaml' > /dev/null; then
             state stewardship-state members.yaml -members

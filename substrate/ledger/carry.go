@@ -34,9 +34,13 @@ type ReleaseJudgment struct {
 	Previous string `yaml:"previous"`
 	// Missing counts the grid's missing points at its deadline: configurations with no valid
 	// measured attempt, as the intake counts them. NotScored counts the units the dashboard
-	// could not score on either release; each is a regression, but not a missing point.
+	// could not score on the release; each is a regression, but not a missing point. Unpaired
+	// counts the units the release scored and the release before it could not price (a model,
+	// layout or chip it lacks): they stay in the band and out of the comparison, and regress
+	// nothing (VAL-6 Reach).
 	Missing   int         `yaml:"missing"`
 	NotScored int         `yaml:"not_scored"`
+	Unpaired  int         `yaml:"unpaired"`
 	Lanes     []LaneWorse `yaml:"lanes"`
 	// Dashboard is the accuracy-dashboard commit the judgment was taken from, SHA256 the
 	// file's hash there, and Seal the release job's seal of the other fields: a judgment is

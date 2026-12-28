@@ -396,7 +396,18 @@ func (s *stewardRun) publish(base, times string, rel *stewardship.Grid) {
 		t.Fatal(err)
 	}
 	s.write("registry/gates/steward/sets/example-npu-vllm-step-1.yaml", string(set))
+	// A committed grid the draws record does not hold is no grid (D12): the support inputs read
+	// only recorded grids.
+	forged := "catalog/" + steward.GridsDir + "/example-npu-vllm-4.yaml"
+	g1, err := os.ReadFile(s.path("catalog/" + steward.GridsDir + "/" + rel.ID() + ".yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write(forged, strings.NewReplacer(fmt.Sprintf("index: %d\n", rel.Index), "index: 4\n", "judges: "+e2eRelease, "judges: v1.2.0").Replace(string(g1)))
 	in := s.supportInputs(base, times, "scratch/support.json")
+	if err := os.Remove(s.path(forged)); err != nil {
+		t.Fatal(err)
+	}
 	chips := map[string]ledger.ChipSupport{}
 	for _, c := range in.Chips {
 		chips[c.Chip] = c
@@ -407,7 +418,7 @@ func (s *stewardRun) publish(base, times string, rel *stewardship.Grid) {
 		!slices.Equal(npu.Sources, []string{e2eSource}) || !slices.Equal(npu.PricesChanged, landed) || !slices.Equal(npu.StewardLanded, landed) {
 		t.Errorf("example-npu: %+v", npu)
 	}
-	if in.MinPoints != 10 || in.ErrorBoundPct != ledger.SupportErrorBoundPct {
+	if in.MinPoints != 10 || in.ErrorBoundPct != 20 {
 		t.Errorf("thresholds: %d, %v", in.MinPoints, in.ErrorBoundPct)
 	}
 	if h100.Steward != nil || len(h100.ReleaseGrids) != 0 || len(h100.PricesChanged) != 0 {
@@ -491,7 +502,7 @@ func (s *stewardRun) judge(nightly, times string) {
 		}
 	} else {
 		s.write("scratch/dashboard/data/supplemental/steward/judgments/example-npu-vllm-1.json", `{"kind": "ReleaseGridJudgment", "grid": "example-npu-vllm-1",
-"release": "`+e2eRelease+`", "previous": "`+e2ePrevious+`", "missing": 4, "not_scored": 0, "lanes": [{"lane": "chip=example-npu engine=vllm", "worse": true}]}`)
+"release": "`+e2eRelease+`", "previous": "`+e2ePrevious+`", "missing": 4, "not_scored": 0, "unpaired": 0, "lanes": [{"lane": "chip=example-npu engine=vllm", "worse": true}]}`)
 	}
 	s.write("scratch/issues.json", "[]")
 	carry := []string{"carry-forward", "-issues", s.path("scratch/issues.json"), "-times", times, "-draws", s.draws, "-gates", s.gates(),

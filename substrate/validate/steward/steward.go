@@ -49,6 +49,8 @@ type Inputs struct {
 	// does not hold have their approver and coverage judged: a merged space cannot change (D12),
 	// so it is not judged again against members who joined the team after it merged, nor against
 	// requirements that grew after it merged; that drift is a refresh finding (CoverageGaps).
+	// A new space's chip must have the base's stewardship record, byte for byte, so its
+	// approver is judged against the record in force.
 	Base string
 	// Draws is the record of the drawn grids; when set, every committed grid must be one of them.
 	Draws *Draws
@@ -170,6 +172,11 @@ func check(root string, in Inputs) ([]File, *Stewards, error) {
 			}
 		}
 		if rec != nil && !merged(in.Base, rel) {
+			// The approver is judged against the steward's record in force, never one the same
+			// pull request writes: its team and refresh window are the base's.
+			if in.Base != "" && !sameFile(root, in.Base, owner[s.Chip]) {
+				f.Problems.Field("chip", "%s is not the merge base's; a pull request that adds a space leaves its chip's stewardship record as merged, so the approver is judged against the record in force (LIF-8)", owner[s.Chip])
+			}
 			day := s.Approval.Date
 			if in.Approvals != nil {
 				var ok bool
@@ -246,6 +253,13 @@ func merged(base, rel string) bool {
 	}
 	_, err := os.Stat(filepath.Join(base, filepath.FromSlash(rel)))
 	return err == nil
+}
+
+// sameFile reports whether the catalogs at root and base hold rel with the same bytes.
+func sameFile(root, base, rel string) bool {
+	a, errA := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	b, errB := os.ReadFile(filepath.Join(base, filepath.FromSlash(rel)))
+	return errA == nil && errB == nil && bytes.Equal(a, b)
 }
 
 // firstGap returns the first of 1, 2, ... missing from the versions, or 0 when none is

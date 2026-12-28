@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts"
+	"github.com/inference-sim/inference-sim/substrate/contracts/invariants"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/stewardship"
@@ -127,20 +129,24 @@ func TestTwoLapsedWindowsMakeTheStewardInactive(t *testing.T) {
 		"closed in time, then two lapses":    {[]item{{"2027-01-10", "2027-02-15"}, {"2027-02-10", ""}, {"2027-03-10", ""}}, true},
 		"one lapse, then one closed in time": {[]item{{"2027-01-10", ""}, {"2027-02-10", "2027-03-15"}}, false},
 	} {
-		var is []ledger.Issue
-		for i, it := range c.items {
-			x := ledger.Issue{Number: i + 1, State: "OPEN", Body: plan.Open[i].Body, CreatedAt: it.opened + "T00:00:00Z"}
-			if it.closed != "" {
-				x.State, x.ClosedAt = "CLOSED", it.closed+"T00:00:00Z"
+		newestFirst := slices.Clone(cuts)
+		slices.Reverse(newestFirst)
+		for _, cuts := range [][]steward.Cut{cuts, newestFirst} {
+			var is []ledger.Issue
+			for i, it := range c.items {
+				x := ledger.Issue{Number: i + 1, State: "OPEN", Body: plan.Open[i].Body, CreatedAt: it.opened + "T00:00:00Z"}
+				if it.closed != "" {
+					x.State, x.ClosedAt = "CLOSED", it.closed+"T00:00:00Z"
+				}
+				is = append(is, x)
 			}
-			is = append(is, x)
-		}
-		p, err := ledger.PlanRefresh(st, again, is, cuts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if p.IsInactive("example-npu") != c.inactive || (len(p.Open) == 0) != c.inactive {
-			t.Errorf("%s: inactive %v (%v), opened %d", name, p.IsInactive("example-npu"), p.Inactive, len(p.Open))
+			p, err := ledger.PlanRefresh(st, again, is, cuts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.IsInactive("example-npu") != c.inactive || (len(p.Open) == 0) != c.inactive {
+				t.Errorf("%s (cuts from %s): inactive %v (%v), opened %d", name, cuts[0].Version, p.IsInactive("example-npu"), p.Inactive, len(p.Open))
+			}
 		}
 	}
 }
@@ -261,6 +267,13 @@ func TestARegressionCarriesTheLastUnregressedValues(t *testing.T) {
 	if got := carries(unscored); len(got) != 1 {
 		t.Errorf("an unscored unit: carries %+v", got)
 	}
+	// A unit the release before could not price is unpaired: it regresses nothing.
+	unpaired := carryFixture(t, 0)
+	unpaired.Judgments["example-npu-vllm-3"].Unpaired = 3
+	reseal(t, unpaired)
+	if got := carries(unpaired); len(got) != 0 {
+		t.Errorf("unpaired units: carries %+v", got)
+	}
 	// With no clean release grid, the release before the regressed one is the value carried.
 	noClean := carryFixture(t, 1)
 	noClean.Judgments["example-npu-vllm-1"].Missing = 2
@@ -311,9 +324,9 @@ func TestARegressionCarriesTheLastUnregressedValues(t *testing.T) {
 }
 
 // A release's price changes on a chip are its registry entries that apply to the chip, and every
-// other price input: the cost model, the chip's hardware entry, the gate defaults, the method
-// vocabulary, the contracts, the engine's lowering and its upstream release (LIF-9, COV-14). A
-// test file, another chip's entry and an entry scoped to another chip move nothing.
+// other price input: the cost model, the chip's hardware entry, the catalog models, the contracts
+// the cost model prices with, the engine's lowering and its upstream release (LIF-9, COV-14). A
+// test file, another chip's entry, the gate defaults and another contract move nothing.
 func TestPriceChangesNameEveryPriceInput(t *testing.T) {
 	tree := func(files map[string]string) string {
 		root := t.TempDir()
@@ -325,7 +338,8 @@ func TestPriceChangesNameEveryPriceInput(t *testing.T) {
 			"substrate/catalog/models/m/graph.yaml":                   "{}",
 			"substrate/registry/gates/defaults.yaml":                  "min_points: 10",
 			"substrate/contracts/vocab/v.go":                          "package vocab",
-			"stack.json":                                              `{"engines": [{"kind": "vllm", "version": "0.35.0"}]}`,
+			"substrate/contracts/spec/stewardship/s.go":               "package stewardship",
+			"stack.json": `{"engines": [{"kind": "vllm", "version": "0.35.0"}]}`,
 		}
 		for k, v := range files {
 			base[k] = v
@@ -355,8 +369,9 @@ func TestPriceChangesNameEveryPriceInput(t *testing.T) {
 		"the cost model":      {map[string]string{"substrate/kernel/k.go": "package kernel // changed"}, false, "the cost model (substrate/kernel)", false},
 		"the hardware entry":  {map[string]string{"substrate/catalog/hardware/example-npu.yaml": "{a: 1}"}, false, "the hardware entry of example-npu", false},
 		"a model":             {map[string]string{"substrate/catalog/models/m/graph.yaml": "{a: 1}"}, false, "the catalog models", false},
-		"the gate defaults":   {map[string]string{"substrate/registry/gates/defaults.yaml": "min_points: 12"}, false, "the gate defaults", false},
-		"the vocabulary":      {map[string]string{"substrate/contracts/vocab/v.go": "package vocab // changed"}, false, "the method vocabulary, the contracts", false},
+		"the gate defaults":   {map[string]string{"substrate/registry/gates/defaults.yaml": "min_points: 12"}, false, "", false},
+		"another contract":    {map[string]string{"substrate/contracts/spec/stewardship/s.go": "package stewardship // changed"}, false, "", false},
+		"the vocabulary":      {map[string]string{"substrate/contracts/vocab/v.go": "package vocab // changed"}, false, "the cost model's contract substrate/contracts/vocab", false},
 		"the lowering":        {nil, true, "the lowering of vllm", false},
 		"the engine release":  {map[string]string{"stack.json": `{"engines": [{"kind": "vllm", "version": "0.36.0"}]}`}, false, "the engine release of vllm (0.35.0 to 0.36.0)", true},
 	} {
@@ -409,5 +424,38 @@ coefficients:
 	in.Required = nil
 	if got := triggers(in); got != ":unmatched_entry" {
 		t.Errorf("with no fit unit on the chip and no requirement: %q", got)
+	}
+}
+
+// COV-14: the support error bound is the invariant registry's, so a change to it is a registry
+// change; a registry without it is refused.
+func TestTheSupportErrorBoundIsTheRegistrys(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("../contracts/invariants")); err != nil {
+		t.Fatal(err)
+	}
+	cov := filepath.Join(dir, "cov.yaml")
+	raw, err := os.ReadFile(cov)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		value string
+		want  float64
+	}{{"15", 15}, {"", 0}} {
+		edited := strings.Replace(string(raw), "support_error_bound_pct: 20", "support_error_bound_pct: "+x.value, 1)
+		if x.value == "" {
+			edited = strings.Replace(string(raw), "    support_error_bound_pct: 20\n", "    other_pct: 20\n", 1)
+		}
+		if err := os.WriteFile(cov, []byte(edited), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		reg, err := invariants.Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := ledger.SupportErrorBoundPct(reg); got != x.want || (err == nil) != (x.want > 0) {
+			t.Errorf("bound %q: got %v, %v", x.value, got, err)
+		}
 	}
 }
