@@ -1,8 +1,10 @@
 package steward
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -149,8 +151,8 @@ type GridStatus struct {
 }
 
 // Status classifies every attempt at g: late if submitted at or after the deadline;
-// misnumbered if its number repeats or follows a gap in the numbering of its configuration's
-// attempts submitted in time;
+// misnumbered if an earlier submission (by time, then path, then entry) holds its number, or
+// it follows a gap in the numbering of its configuration's attempts submitted in time;
 // over the repeat bound if its number exceeds the space's; wrong fingerprint if its
 // fingerprint differs from the space's; valid otherwise, in that order. times may be nil, for
 // a steward's offline check before the submission merges: then no attempt is late and the
@@ -178,7 +180,6 @@ func (s *Stewards) Status(g *stewardship.Grid, times *Times) (*GridStatus, error
 	// merged after the deadline cannot change how an on-time attempt is judged.
 	subs, when := []Submission{}, map[string]time.Time{}
 	late := func(rel string) bool { return at != nil && st.Resolved && !when[rel].Before(st.Deadline) }
-	numbers := map[stewardship.Configuration]map[int]int{}
 	for _, sub := range s.Submissions {
 		if sub.Attempts.Grid != g.ID() {
 			continue
@@ -190,25 +191,36 @@ func (s *Stewards) Status(g *stewardship.Grid, times *Times) (*GridStatus, error
 			}
 		}
 		subs = append(subs, sub)
+	}
+	// first gives, by configuration and number, the earliest on-time copy in submission order
+	// (time, then path, then entry): a later copy cannot change how an earlier one is judged.
+	first := map[stewardship.Configuration]map[int]entry{}
+	order := slices.Clone(subs)
+	slices.SortStableFunc(order, func(a, b Submission) int {
+		return cmp.Or(when[a.Rel].Compare(when[b.Rel]), strings.Compare(a.Rel, b.Rel))
+	})
+	for _, sub := range order {
 		if late(sub.Rel) {
 			continue
 		}
-		for _, x := range sub.Attempts.Attempts {
-			if numbers[x.Configuration] == nil {
-				numbers[x.Configuration] = map[int]int{}
+		for i, x := range sub.Attempts.Attempts {
+			if first[x.Configuration] == nil {
+				first[x.Configuration] = map[int]entry{}
 			}
-			numbers[x.Configuration][x.Number]++
+			if _, ok := first[x.Configuration][x.Number]; !ok {
+				first[x.Configuration][x.Number] = entry{sub.Rel, i}
+			}
 		}
 	}
 	for _, sub := range subs {
 		for i, x := range sub.Attempts.Attempts {
 			j := Judged{Rel: sub.Rel, Entry: i, Attempt: x, Class: Valid, Submitted: when[sub.Rel]}
-			n := numbers[x.Configuration]
+			n := first[x.Configuration]
 			switch {
 			case late(sub.Rel):
 				j.Class, j.Detail = Late, fmt.Sprintf("submitted %s, at or after the deadline %s", j.Submitted.Format(time.RFC3339), st.Deadline.Format(time.RFC3339))
-			case n[x.Number] > 1:
-				j.Class, j.Detail = Misnumbered, fmt.Sprintf("attempt %d is submitted %d times", x.Number, n[x.Number])
+			case n[x.Number] != entry{sub.Rel, i}:
+				j.Class, j.Detail = Misnumbered, fmt.Sprintf("attempt %d is already submitted in %s, entry %d", x.Number, n[x.Number].rel, n[x.Number].i)
 			case gap(n, x.Number) != 0:
 				j.Class, j.Detail = Misnumbered, fmt.Sprintf("attempt %d follows no attempt %d", x.Number, gap(n, x.Number))
 			case x.Number > sp.Repeats:
@@ -233,10 +245,16 @@ func (s *Stewards) Status(g *stewardship.Grid, times *Times) (*GridStatus, error
 	return st, nil
 }
 
+// entry is an attempt's place: its submission file and its index there.
+type entry struct {
+	rel string
+	i   int
+}
+
 // gap returns the first number below n that has no attempt, or 0.
-func gap(numbers map[int]int, n int) int {
+func gap(numbers map[int]entry, n int) int {
 	for m := 1; m < n; m++ {
-		if numbers[m] == 0 {
+		if _, ok := numbers[m]; !ok {
 			return m
 		}
 	}
