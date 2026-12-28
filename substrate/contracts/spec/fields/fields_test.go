@@ -2,8 +2,11 @@ package fields
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -143,6 +146,39 @@ func TestLoadNamesTheFile(t *testing.T) {
 	}
 	if _, err := Load(path); err != nil {
 		t.Errorf("Load(valid) = %v", err)
+	}
+}
+
+// An engine commits fields.json as fields.json.gz (SUB-13); Load, named the plain path, reads it.
+func TestLoadReadsTheGzippedForm(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "fields.json")
+	var z bytes.Buffer
+	w := gzip.NewWriter(&z)
+	if _, err := w.Write([]byte(valid)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".gz", z.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load of the gzipped form = %v", err)
+	}
+	if len(l.Fields) == 0 {
+		t.Error("Load of the gzipped form read no fields")
+	}
+	if err := os.WriteFile(path+".gz", []byte(valid), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), path+".gz") {
+		t.Errorf("Load of a corrupt .gz = %v, want an error naming %s.gz", err, path)
+	}
+	if _, err := Load(filepath.Join(dir, "absent.json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Load of a missing file = %v, want fs.ErrNotExist", err)
 	}
 }
 

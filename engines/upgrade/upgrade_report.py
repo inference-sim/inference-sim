@@ -40,6 +40,7 @@ Usage (-B: no __pycache__ in the checkouts the generators are loaded from):
 
 import argparse
 import ast
+import gzip
 import importlib.util
 import inspect
 import json
@@ -425,6 +426,10 @@ def model_report(models, old_arch, new_arch, missing):
 
 
 def load_json(path):
+    """The JSON document at path, or at path + ".gz" when only that is committed (fields.json, SUB-13)."""
+    if not os.path.exists(path) and os.path.exists(path + ".gz"):
+        with gzip.open(path + ".gz", "rt", encoding="utf-8") as f:
+            return json.load(f)
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 

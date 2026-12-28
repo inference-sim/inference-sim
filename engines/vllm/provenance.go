@@ -15,8 +15,11 @@
 package blisvllm
 
 import (
+	"bytes"
+	"compress/gzip"
 	_ "embed"
 	"fmt"
+	"io"
 	"runtime/debug"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/harness"
@@ -108,6 +111,20 @@ func backportCommits(bs []upstream.Backport) []string {
 // configuration field and environment variable the modelled vLLM release reads, with its
 // status, evidence and estimation rule. Its type is blis-substrate's contracts/spec/fields;
 // inference-sim's fields command prints it.
+var FieldListJSON = mustGunzip(fieldListGz, "fields.json.gz")
+
+// fieldListGz is fields.json committed gzip-compressed, so the module stays under 100 MB (SUB-13).
 //
-//go:embed fields.json
-var FieldListJSON []byte
+//go:embed fields.json.gz
+var fieldListGz []byte
+
+func mustGunzip(gz []byte, name string) []byte {
+	z, err := gzip.NewReader(bytes.NewReader(gz))
+	if err == nil {
+		gz, err = io.ReadAll(z)
+	}
+	if err != nil {
+		panic(fmt.Sprintf("blisvllm: %s: %v", name, err))
+	}
+	return gz
+}

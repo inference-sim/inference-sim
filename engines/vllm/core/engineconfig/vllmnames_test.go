@@ -13,6 +13,8 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 	"gopkg.in/yaml.v3"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
 // notVLLMNames are the engine block keys that are not EngineArgs names, with why. env is a
@@ -213,7 +215,7 @@ func TestTheTranslationRoundTripsEveryKey(t *testing.T) {
 // fields.json lists with source env. engram_config is a config object; its leaves, which the
 // oracle is asked about, are fields.json names.
 func TestEveryBlockKeyIsAFieldsJSONName(t *testing.T) {
-	raw, err := os.ReadFile("../../fields.json")
+	raw, err := testgz.ReadFile("../../fields.json")
 	if err != nil {
 		t.Fatal(err)
 	}

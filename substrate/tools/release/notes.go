@@ -98,7 +98,7 @@ func Notes(reg *invariants.Registry, st Step, dir string) (string, error) {
 	} {
 		var l []string
 		for _, f := range files {
-			if g.prefix == "" && (f == "fields.json" || f == "surface.json") || g.prefix != "" && strings.HasPrefix(f, g.prefix) {
+			if g.prefix == "" && (f == "fields.json" || f == "fields.json.gz" || f == "surface.json") || g.prefix != "" && strings.HasPrefix(f, g.prefix) {
 				l = append(l, "- "+f)
 			}
 		}

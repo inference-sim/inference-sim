@@ -1728,6 +1728,12 @@ EXPECTED_IDENTICAL = {
         "scorers and their projections per forward pass — so grouping it here would "
         "assert away the very distinction the indexer-frequency derivation exists to "
         "capture",
+    frozenset({"qwen3-14b", "qwen3-14b-fp8"}):
+        "one checkpoint geometry under two weight widths: Qwen/Qwen3-14B-FP8 is the block-FP8 "
+        "quantization of Qwen/Qwen3-14B, whose config.json is the sibling's plus "
+        "quantization_config (fp8, e4m3, 128 x 128 blocks). The signature reads neither the "
+        "single global weight width nor the global weight_scale, so the two collide as "
+        "glm-5.3-mxfp4 and glm-5.3 do, while the kernel prices fp8 at its width",
     frozenset({"glm-5", "glm-5.1-fp8"}):
         "one checkpoint geometry: GLM-5.1-FP8 is a post-trained GLM-5-FP8 whose config.json "
         "differs from GLM-5-FP8's only in transformers_version",
@@ -1851,6 +1857,35 @@ def frozen(v):
     if isinstance(v, list):
         return tuple(frozen(x) for x in v)
     return v
+
+
+def test_a_quantized_graph_prices_its_head_at_the_width_its_method_leaves_it():
+    """A quantized checkpoint whose method leaves the LM head unquantized stores and serves it at
+    the base width: vLLM's Fp8Config builds a ParallelLMHead unquantized, and compressed-tensors
+    quantizes it only where a scheme targets it (head_left_unquantized). So every such graph's own
+    lm_head states the base width, for every architecture, rather than taking the quantized global
+    one: no per-architecture list decides it (inference-sim/inference-sim#3209). A head that
+    aliases the embedding owns no weights and is priced at the embedding's width, so it is left out."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import derive_graph  # noqa: E402
+    bad, checked = [], []
+    for d in model_dirs():
+        g = graph_of(d)
+        if g["global"]["weight_dtype"] in derive_graph.UNQUANTIZED_WIDTHS:
+            continue
+        raw = config_of(d)
+        cfg = derive_graph.text_config(raw)
+        if not derive_graph.head_left_unquantized(cfg, raw, d.name):
+            continue
+        want = derive_graph.base_dtype(cfg, raw, d.name)
+        for h in g["head"]:
+            if h.get("role") == "lm_head" and not h.get("aliases"):
+                checked.append(d.name)
+                got = h.get("weight_dtype", g["global"]["weight_dtype"])
+                if got != want:
+                    bad.append(f"{d.name}: lm_head at {got}, its checkpoint stores it at {want}")
+    assert not bad, bad
+    assert len(checked) >= 15, f"only {len(checked)} quantized heads checked: {checked}"
 
 
 def test_distinct_architectures_cost_differently():
@@ -5566,7 +5601,7 @@ def test_derive_refuses_a_head_width_that_contradicts_the_exclusion_list(
     monkeypatch.setitem(dg.HEAD_UNQUANTIZED, "StubForCausalLM", {"lm_head": "lm_head"})
     head = [dg.norm("final_norm"),
             {"op": "GEMM", "role": "lm_head", "n": 128, "k": 64, "weight_dtype": "fp32"}]
-    with pytest.raises(dg.DeriveError, match="exclusion list gives lm_head bf16"):
+    with pytest.raises(dg.DeriveError, match="quantization gives lm_head bf16 and the handler fp32"):
         derive_through_stub(
             tmp_path, monkeypatch, ({"head": head},),
             quantization_config={"quant_method": "fp8",
@@ -7066,7 +7101,7 @@ def test_the_graphs_that_state_a_scale_are_the_block_scaled_ones():
     assert {n for n, sc in scaled.items() if sc == block} == {
         "deepseek-r1-0528", "deepseek-v3", "glm-5", "glm-5.1-fp8", "glm-5.2-fp8", "glm-5.3", "glm-5.3-flash",
         "longcat-flash-lite-fp8", "mimo-v2-flash", "mimo-v2.5", "minimax-m2.5", "minimax-m2.7",
-        "mistral-large-3-675b-instruct-2512", "mistral-large-4-1t-a52b", "qwen3.5-397b-a17b-fp8", "qwen3.8-flash-next-fp8"}
+        "mistral-large-3-675b-instruct-2512", "mistral-large-4-1t-a52b", "qwen3-14b-fp8", "qwen3.5-397b-a17b-fp8", "qwen3.8-flash-next-fp8"}
     assert {n for n, sc in scaled.items() if sc != block} == {
         "minimax-m3-mxfp8", "minimax-m3-nvfp4", "minimax-m3.1-flash", "minimax-m3.1-flash-dspark",
         "deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"}
@@ -8113,9 +8148,10 @@ def test_m3_nvfp4_graph_charges_the_weights_the_checkpoint_stores():
 
 def test_m3_nvfp4_graph_differs_from_the_mxfp8_one_in_the_expert_widths_only():
     a, b = graph_of(MODELS / "minimax-m3-mxfp8"), graph_of(M3_NVFP4)
-    # The checkpoints declare different methods (global.quant_method, a fact of each); every other
-    # global is the same.
-    drop = lambda g: {k: v for k, v in g.items() if k != "quant_method"}
+    # The checkpoints declare different methods and blocks (global.quant_method and quant_block,
+    # facts of each: the MXFP8 one states its [1, 32] block, the NVFP4 one none); every other global
+    # is the same.
+    drop = lambda g: {k: v for k, v in g.items() if k not in ("quant_method", "quant_block")}
     assert drop(a["global"]) == drop(b["global"]) and a["head"] == b["head"] and a["stack"] == b["stack"]
     assert a["embedding"] == b["embedding"] and a["speculator"] == b["speculator"]
     ka, kb = {k["id"]: k for k in a["layer_kinds"]}, {k["id"]: k for k in b["layer_kinds"]}
