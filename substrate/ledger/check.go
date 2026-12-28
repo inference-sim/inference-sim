@@ -147,6 +147,21 @@ func (l *Ledger) addGridUnits() error {
 		return err
 	}
 	var errs []error
+	// A grid unit comes only from its attempt record: no unit list may hold its unit_id, or
+	// that unit would take the prospective role without being a valid attempt (D12).
+	listed := map[string]string{}
+	for _, src := range sortedKeys(l.Units) {
+		for _, u := range l.Units[src] {
+			listed[u.UnitID] = src
+		}
+	}
+	for _, src := range sortedKeys(gu) {
+		for _, u := range gu[src] {
+			if other, ok := listed[u.UnitID]; ok {
+				errs = append(errs, fmt.Errorf("source %s: unit %s holds the identity of a measured attempt at a grid; only the attempt record gives that unit (D12)", other, u.UnitID))
+			}
+		}
+	}
 	for _, src := range sortedKeys(gu) {
 		l.Units[src] = append(l.Units[src], gu[src]...)
 		if err := CheckMeasurementsUnique(l.Units[src]); err != nil {

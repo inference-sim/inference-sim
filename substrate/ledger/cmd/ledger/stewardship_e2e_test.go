@@ -491,3 +491,65 @@ func mustTimes(t *testing.T, p string) *steward.Times {
 	}
 	return times
 }
+
+// D12: a unit list may not hold a grid unit's identity, in the attempt's source or in another
+// source of the chip, or that unit would take the prospective role without being a valid attempt.
+func TestAListedUnitCannotTakeAGridUnitsIdentity(t *testing.T) {
+	for _, other := range []bool{false, true} {
+		t.Run(fmt.Sprintf("other source %v", other), func(t *testing.T) {
+			s := newStewardRun(t)
+			s.drawRelease("2027-01-04T00:00:00Z")
+			rel := s.grid("example-npu-vllm-1")
+			s.attempt(rel.ID(), "first", rel.Configurations[0], "measured")
+			gs, err := s.stewards().Status(rel, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			j := gs.Attempts[0]
+			u, err := ledger.GridUnit(rel, j.Rel, j.Entry, &j.Attempt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			u.Measurements = []ledger.Measurement{{Record: "forged", Measured: strings.Repeat("f", 64), Duplicates: []string{}, Merged: []ledger.MergedRecord{}, Recorded: map[string]any{}}}
+			src, units := e2eSource, []ledger.Unit{u}
+			if other {
+				src = e2eSource + "-2"
+				s.addSource(src)
+			} else {
+				listed, _, err := ledger.ReadUnitList(s.path("catalog/ledger/units/" + src + ".jsonl.gz"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				units = append(listed, u)
+			}
+			var gz bytes.Buffer
+			if err := ledger.EncodeUnits(&gz, units); err != nil {
+				t.Fatal(err)
+			}
+			s.write("catalog/ledger/units/"+src+".jsonl.gz", gz.String())
+			s.refused("holds the identity of a measured attempt", "check", s.ledgerDir())
+		})
+	}
+}
+
+// addSource adds a second source stewarded for example-npu, under the same rule.
+func (s *stewardRun) addSource(id string) {
+	s.t.Helper()
+	var cfg ledger.Config
+	var srcs ledger.Sources
+	for p, v := range map[string]any{"catalog/ledger/ledger.yaml": &cfg, "catalog/ledger/sources.yaml": &srcs} {
+		b, err := os.ReadFile(s.path(p))
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		if err := yaml.Unmarshal(b, v); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	cfg.Rules[id] = cfg.Rules[e2eSource]
+	src := srcs.Sources[0]
+	src.ID, src.Units = id, "units/"+id+".jsonl.gz"
+	srcs.Sources = append(srcs.Sources, src)
+	s.writeYAML("catalog/ledger/ledger.yaml", cfg)
+	s.writeYAML("catalog/ledger/sources.yaml", srcs)
+}
