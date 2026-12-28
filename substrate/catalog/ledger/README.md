@@ -12,7 +12,7 @@ check `ledger scan-roles` refuses any other committed file that pairs a unit wit
 
 | File | What it holds | Written by |
 |---|---|---|
-| `ledger.yaml` | the partition version, the seed's SHA-256 and who made it, and each source's cut-points | a ledger owner |
+| `ledger.yaml` | the partition version, the seed's SHA-256 and who made it, each earlier version's seed SHA-256 (`past_seeds`), and each source's cut-points | a ledger owner |
 | `sources.yaml` | each source, pinned to an exact revision (D3), with its licence and the quoted evidence (X12, D6) | a ledger owner or an agent |
 | `units/<source>.jsonl.gz` | the units: unit_id, role key, identifying fields, and each measurement's source record and the hash of its measured values. No measured value is committed. | the ingest tool |
 | `reports/<source>.yaml` | the ingest report: records read, units, role keys, duplicates, merged and joined records, and every record left out, by reason | the ingest tool |
@@ -233,7 +233,11 @@ hash. A person with admin rights on the repository, or an agent acting for one, 
 
 3. In a pull request, record the hash and the facts in `ledger.yaml`: `seed.sha256`,
    `seed.generated_by` (the ledger owner's GitHub login), `seed.generated_on` (YYYY-MM-DD)
-   and `seed.rotation_owner`. The review question "Was the new seed generated as the ledger
+   and `seed.rotation_owner`. When the record replaces an earlier version's seed, add that
+   version's `seed.sha256` to `past_seeds` under its version number (`ledger partition-prep
+   -propose` does): `ledger check` refuses a stewardship grid whose seed is not the one its
+   partition version recorded, and every genuine grid keeps judging its keys and candidate (D12).
+   The review question "Was the new seed generated as the ledger
    records?" (D7) is guidance for the review agent. The seed-holding jobs refuse a secret whose
    SHA-256 is not the recorded one, so a record without its secret draws no role.
 4. Run the seed-holding ledger workflow with `job: release` on main. The job checks the seed

@@ -3,9 +3,11 @@ package ledger
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -27,10 +29,13 @@ const (
 
 // Config is ledger.yaml.
 type Config struct {
-	Kind             string                `yaml:"kind"` // "Ledger"
-	PartitionVersion int                   `yaml:"partition_version"`
-	Seed             SeedRecord            `yaml:"seed"`
-	Rules            map[string]SourceRule `yaml:"rules"`
+	Kind             string     `yaml:"kind"` // "Ledger"
+	PartitionVersion int        `yaml:"partition_version"`
+	Seed             SeedRecord `yaml:"seed"`
+	// PastSeeds gives, by earlier partition version, the SHA-256 of the seed that version
+	// recorded, so `ledger check` checks a grid of an earlier version against its own seed (D12).
+	PastSeeds map[int]string        `yaml:"past_seeds,omitempty"`
+	Rules     map[string]SourceRule `yaml:"rules"`
 	// stewarded gives, by source id, the chip each stewarded source of sources.yaml is
 	// declared for (D12). LoadConfig reads it; without it no source is stewarded.
 	stewarded map[string]string
@@ -44,6 +49,28 @@ type SeedRecord struct {
 	GeneratedBy   string `yaml:"generated_by"`
 	GeneratedOn   string `yaml:"generated_on"`
 	RotationOwner string `yaml:"rotation_owner"`
+}
+
+// seedOf returns the SHA-256 of the seed partition version v recorded, and whether it recorded one.
+func (c *Config) seedOf(v int) (string, bool) {
+	if v == c.PartitionVersion {
+		return c.Seed.SHA256, c.Seed.Created()
+	}
+	s, ok := c.PastSeeds[v]
+	return s, ok
+}
+
+// nextPastSeeds is the past_seeds of the partition version after c: c's, and c's own seed if
+// it recorded one.
+func (c *Config) nextPastSeeds() map[int]string {
+	past := maps.Clone(c.PastSeeds)
+	if past == nil {
+		past = map[int]string{}
+	}
+	if c.Seed.Created() {
+		past[c.PartitionVersion] = c.Seed.SHA256
+	}
+	return past
 }
 
 // Created reports whether a ledger owner has recorded a seed.
@@ -86,6 +113,13 @@ func (c *Config) Validate() error {
 		}
 	} else if s.GeneratedBy != "" || s.GeneratedOn != "" || s.RotationOwner != "" {
 		errs = append(errs, errors.New("seed: who, when and rotation owner are recorded with seed.sha256, not without it"))
+	}
+	for _, v := range slices.Sorted(maps.Keys(c.PastSeeds)) {
+		if v < 1 || v >= c.PartitionVersion {
+			errs = append(errs, fmt.Errorf("past_seeds: partition version %d is not an earlier version than %d", v, c.PartitionVersion))
+		} else if !hex64.MatchString(c.PastSeeds[v]) {
+			errs = append(errs, fmt.Errorf("past_seeds: %d: %q is not 64 lowercase hex digits", v, c.PastSeeds[v]))
+		}
 	}
 	if len(c.Rules) == 0 {
 		errs = append(errs, errors.New("rules: no source has cut-points"))

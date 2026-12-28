@@ -133,14 +133,17 @@ func (c *Config) checkStewardedRules() []error {
 }
 
 // checkStewards refuses a stewarded source whose chip no stewardship record covers, and a grid
-// of the current partition version whose seed is not the one ledger.yaml records: no job drew
-// it (D12). The records are in the catalog beside the ledger directory.
+// whose seed is not the one ledger.yaml records for the partition version the grid names, now
+// (seed) or before (past_seeds): no job drew it (D12). The records are in the catalog beside
+// the ledger directory.
 func checkStewards(st *steward.Stewards, srcs *Sources, cfg *Config) error {
 	chips := srcs.stewardedChips()
 	var errs []error
 	for _, g := range st.Grids() {
-		if g.PartitionVersion == cfg.PartitionVersion && g.SeedSHA256 != cfg.Seed.SHA256 {
-			errs = append(errs, fmt.Errorf("grid %s: seed_sha256 %s is not the seed %s records for partition version %d; no job drew it (D12)", g.ID(), g.SeedSHA256, FileLedger, cfg.PartitionVersion))
+		if seed, ok := cfg.seedOf(g.PartitionVersion); !ok {
+			errs = append(errs, fmt.Errorf("grid %s: %s records no seed for partition version %d; no job drew it (D12)", g.ID(), FileLedger, g.PartitionVersion))
+		} else if g.SeedSHA256 != seed {
+			errs = append(errs, fmt.Errorf("grid %s: seed_sha256 %s is not the seed %s records for partition version %d; no job drew it (D12)", g.ID(), g.SeedSHA256, FileLedger, g.PartitionVersion))
 		}
 	}
 	for _, src := range sortedKeys(chips) {

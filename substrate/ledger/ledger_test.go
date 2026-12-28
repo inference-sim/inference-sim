@@ -652,11 +652,26 @@ func TestANewPartitionVersionIsASeedRotationTheCheckAccepts(t *testing.T) {
 	base := &Ledger{Config: seed(testConfig(), "seed one", 1), Units: units}
 	ledgerOf := func(c *Config) *Ledger { return &Ledger{Config: c, Units: units} }
 
-	rotated := seed(testConfig(), "seed two", 2)
+	rotate := func() *Config {
+		c := seed(testConfig(), "seed two", 2)
+		c.PastSeeds = map[int]string{1: base.Config.Seed.SHA256} // the earlier seed, for its grids (D12)
+		return c
+	}
+	rotated := rotate()
 	rotated.Rules["s"].CutPoints[0].To = 24 // the new version states its own cut-points
 	rotated.Rules["s"].CutPoints[1].From = 25
 	if err := CheckAgainstBase(base, ledgerOf(rotated)); err != nil {
 		t.Errorf("the next partition version with a new seed and its cut-points was refused: %v", err)
+	}
+	if err := rotated.Validate(); err != nil && strings.Contains(err.Error(), "past_seeds") {
+		t.Errorf("the earlier version's seed in past_seeds was refused: %v", err)
+	}
+	for v, past := range map[int]string{2: base.Config.Seed.SHA256, 0: base.Config.Seed.SHA256, 1: "not hex"} {
+		c := rotate()
+		c.PastSeeds = map[int]string{v: past}
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "past_seeds") {
+			t.Errorf("past_seeds %v was accepted: %v", c.PastSeeds, err)
+		}
 	}
 	// The first seed ever recorded needs no version change: nothing was drawn before it.
 	if err := CheckAgainstBase(&Ledger{Config: testConfig(), Units: units}, ledgerOf(seed(testConfig(), "first", 1))); err != nil {
@@ -683,7 +698,22 @@ func TestANewPartitionVersionIsASeedRotationTheCheckAccepts(t *testing.T) {
 			return c
 		}(),
 		"new version with no seed record": func() *Config { c := testConfig(); c.PartitionVersion = 2; return c }(),
-		"new seed with no new version":    seed(testConfig(), "seed two", 1),
+		"new version without the earlier seed in past_seeds": func() *Config {
+			c := rotate()
+			c.PastSeeds = nil
+			return c
+		}(),
+		"new version with another earlier seed in past_seeds": func() *Config {
+			c := rotate()
+			c.PastSeeds[1] = strings.Repeat("0", 64)
+			return c
+		}(),
+		"past_seeds added with no new version": func() *Config {
+			c := seed(testConfig(), "seed one", 1)
+			c.PastSeeds = map[int]string{1: c.Seed.SHA256}
+			return c
+		}(),
+		"new seed with no new version": seed(testConfig(), "seed two", 1),
 	} {
 		if err := CheckAgainstBase(base, ledgerOf(c)); err == nil {
 			t.Errorf("%s was accepted", name)

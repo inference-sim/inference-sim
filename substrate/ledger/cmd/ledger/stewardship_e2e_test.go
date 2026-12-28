@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -533,57 +532,81 @@ func TestAListedUnitCannotTakeAGridUnitsIdentity(t *testing.T) {
 	}
 }
 
-// A grid of another seed (D12): one naming the current partition version is refused by
-// `ledger check`, since no job drew it. One naming an earlier version cannot be verified, so it
-// spends no budget, does not judge its candidate and draws no key: the gate still draws.
-func TestAGridOfAnotherSeedCountsForNothing(t *testing.T) {
-	for _, forged := range [][]string{{"example-npu-vllm-step-2", "example-npu-vllm-step-3"}, {"example-npu-vllm-step-1"}} {
-		t.Run(strings.Join(forged, ","), func(t *testing.T) {
-			s := newStewardRun(t)
-			s.drawRelease("2027-01-04T00:00:00Z")
-			rel := s.grid("example-npu-vllm-1")
-			cands := map[string]string{"example-npu-vllm-step-1": "1100.0", "example-npu-vllm-step-2": "1000.0", "example-npu-vllm-step-3": "900.0"}
-			for _, id := range sortedKeys(cands) {
-				s.preregister(id, cands[id])
-			}
-			gates, _, err := ledger.LoadSteward(s.gates())
-			if err != nil {
-				t.Fatal(err)
-			}
-			// The forged grids list configurations the release grid did not draw.
-			var other []stewardship.Configuration
-			for _, c := range s.stewards().Space(rel.Chip, rel.Engine, rel.SpaceVersion).Configurations() {
-				if !slices.Contains(rel.Configurations, c) {
-					other = append(other, c)
-				}
-			}
-			forge := func(partition int) {
-				for i, id := range forged {
-					g := *rel
-					g.Type, g.Index, g.Candidate, g.Judges = stewardship.GridCandidate, i+2, id, gates[id].ValuesSHA256
-					g.PartitionVersion, g.Configurations = partition, other[:1]
-					g.SeedSHA256, g.Seal = strings.Repeat("0", 64), strings.Repeat("f", 64)
-					s.writeYAML("catalog/"+steward.GridsDir+"/"+g.ID()+".yaml", &g)
-				}
-			}
-			forge(rel.PartitionVersion)
-			s.refused(fmt.Sprintf("is not the seed ledger.yaml records for partition version %d", rel.PartitionVersion), "check", s.ledgerDir())
-			forge(rel.PartitionVersion - 1)
-			s.ledger("validate", s.path("catalog"))
-			s.ledger("check", s.ledgerDir())
-			used, err := ledger.UsedKeys(s.stewards(), rel.SeedSHA256, "example-npu", "vllm", 10)
-			if err != nil || len(used) != len(rel.Configurations) {
-				t.Fatalf("used keys: %d, want the release grid's %d (%v)", len(used), len(rel.Configurations), err)
-			}
-			out := s.path("scratch/draw")
-			s.ledger("draw-grids", "-candidate", "example-npu-vllm-step-1", "-at", "2027-01-10T00:00:00Z",
-				"-times", s.times("draw", "2027-01-12T00:00:00Z", []steward.Cut{{Version: "v1.1.0", At: "2027-01-05T00:00:00Z"}}, nil),
-				"-gates", s.gates(), "-out", out, s.ledgerDir())
-			if _, err := os.Stat(filepath.Join(out, fmt.Sprintf("example-npu-vllm-%d.yaml", len(forged)+2))); err != nil {
-				t.Fatal(err)
-			}
-		})
+// A new partition version, with a new seed, resets nothing (D12): the grids drawn under the
+// earlier version's seed still exclude their keys, judge their candidates and spend the budget.
+// A grid whose seed is not the one ledger.yaml records for the partition version it names, now
+// or in past_seeds, is refused by `ledger check`, since no job drew it.
+func TestAnEarlierPartitionsGridsStillCount(t *testing.T) {
+	s := newStewardRun(t)
+	cuts := []steward.Cut{{Version: "v1.1.0", At: "2027-01-05T00:00:00Z"}}
+	s.drawRelease("2027-01-04T00:00:00Z")
+	for id, v := range map[string]string{"example-npu-vllm-step-1": "1100.0", "example-npu-vllm-step-2": "1000.0", "example-npu-vllm-step-3": "900.0"} {
+		s.preregister(id, v)
 	}
+	s.drawCandidate("example-npu-vllm-step-1", "2027-01-10T00:00:00Z", s.times("draw", "2027-01-12T00:00:00Z", cuts, nil))
+	old := s.grid("example-npu-vllm-2")
+
+	// The next partition version, drawn from a new seed, records the old one in past_seeds.
+	var cfg ledger.Config
+	b, err := os.ReadFile(s.path("catalog/ledger/ledger.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(b, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	newSeed := strings.Repeat("6b", 32)
+	raw, _ := hex.DecodeString(newSeed)
+	sum := sha256.Sum256(raw)
+	cfg.PastSeeds = map[int]string{cfg.PartitionVersion: cfg.Seed.SHA256}
+	cfg.PartitionVersion++
+	cfg.Seed.SHA256 = hex.EncodeToString(sum[:])
+	s.writeYAML("catalog/ledger/ledger.yaml", cfg)
+	t.Setenv("LEDGER_SEED", newSeed)
+	s.ledger("check", s.ledgerDir())
+
+	used, err := ledger.UsedKeys(s.stewards(), "example-npu", "vllm", 10)
+	if want := len(s.grid("example-npu-vllm-1").Configurations) + len(old.Configurations); err != nil || len(used) != want {
+		t.Fatalf("used keys: %d, want the earlier grids' %d (%v)", len(used), want, err)
+	}
+	later := s.times("later", "2027-01-12T00:00:00Z", cuts, nil)
+	s.refused("a candidate is drawn one grid", "draw-grids", "-candidate", "example-npu-vllm-step-1", "-at", "2027-01-11T00:00:00Z",
+		"-times", later, "-gates", s.gates(), "-out", s.path("scratch/again"), s.ledgerDir())
+	s.drawCandidate("example-npu-vllm-step-2", "2027-01-11T00:00:00Z", later)
+	for _, c := range s.grid("example-npu-vllm-3").Configurations {
+		if id, _ := ledger.ID(ledger.SpaceRoleKey("example-npu", "vllm", c)); used[id] {
+			t.Errorf("the new version's grid drew %s, a key an earlier version's grid drew", c)
+		}
+	}
+	s.refused("budget of 2", "draw-grids", "-candidate", "example-npu-vllm-step-3", "-at", "2027-01-12T00:00:00Z",
+		"-times", later, "-gates", s.gates(), "-out", s.path("scratch/third"), s.ledgerDir())
+
+	// Forged grids: of an earlier version under a seed it did not record, and of a version
+	// ledger.yaml records no seed for.
+	gates, _, err := ledger.LoadSteward(s.gates())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		partition int
+		want      string
+	}{
+		{old.PartitionVersion, fmt.Sprintf("is not the seed ledger.yaml records for partition version %d", old.PartitionVersion)},
+		{old.PartitionVersion - 1, fmt.Sprintf("ledger.yaml records no seed for partition version %d", old.PartitionVersion-1)},
+		{cfg.PartitionVersion + 1, fmt.Sprintf("ledger.yaml records no seed for partition version %d", cfg.PartitionVersion+1)},
+	} {
+		g := *old
+		g.Index, g.Candidate, g.Judges = 4, "example-npu-vllm-step-3", gates["example-npu-vllm-step-3"].ValuesSHA256
+		g.PartitionVersion = x.partition
+		g.SeedSHA256, g.Seal = strings.Repeat("0", 64), strings.Repeat("f", 64)
+		at := "catalog/" + steward.GridsDir + "/" + g.ID() + ".yaml"
+		s.writeYAML(at, &g)
+		s.refused(x.want, "check", s.ledgerDir())
+		if err := os.Remove(s.path(at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.ledger("check", s.ledgerDir())
 }
 
 // addSource adds a second source stewarded for example-npu, under the same rule.

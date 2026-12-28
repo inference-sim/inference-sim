@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -166,6 +167,9 @@ func TestSeedKeptVersionBump(t *testing.T) {
 	if err := CheckAgainstBase(baseL, &Ledger{Config: next}); err != nil {
 		t.Fatalf("the seed-kept version the proposal states was refused: %v", err)
 	}
+	if want := map[int]string{base.PartitionVersion: base.Seed.SHA256}; !maps.Equal(next.PastSeeds, want) {
+		t.Errorf("the proposal's past_seeds is %v, want %v", next.PastSeeds, want)
+	}
 	for name, mutate := range map[string]func(c *Config){
 		"InferenceX cut-point moved": func(c *Config) {
 			r := c.Rules["inferencex"]
@@ -181,6 +185,7 @@ func TestSeedKeptVersionBump(t *testing.T) {
 		"InferenceX rule dropped": func(c *Config) { delete(c.Rules, "inferencex") },
 		"seed generator changed":  func(c *Config) { c.Seed.GeneratedBy = "someone else" },
 		"two versions ahead":      func(c *Config) { c.PartitionVersion = 3 },
+		"past_seeds dropped":      func(c *Config) { c.PastSeeds = nil },
 	} {
 		c, err := ProposeNextPartition(base, map[string]*PrepReport{"configiq": rep})
 		if err != nil {

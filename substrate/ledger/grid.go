@@ -161,9 +161,8 @@ func (a *Assigner) DrawGrid(d GridDraw, used map[string]bool) (*stewardship.Grid
 	return g, nil
 }
 
-// seedGrids returns the grids drawn under the seed whose SHA-256 is seed. Only those can be
-// verified (VerifyGrids), so a grid of another seed draws no key, spends no budget and judges
-// no candidate.
+// seedGrids returns the grids drawn under the seed whose SHA-256 is seed: the ones a job holding
+// that seed can verify (VerifyGrids).
 func seedGrids(st *steward.Stewards, seed string) []*stewardship.Grid {
 	var out []*stewardship.Grid
 	for _, g := range st.Grids() {
@@ -174,10 +173,11 @@ func seedGrids(st *steward.Stewards, seed string) []*stewardship.Grid {
 	return out
 }
 
-// UsedKeys returns the role keys the grids of chip and engine before index drew under seed.
-func UsedKeys(st *steward.Stewards, seed, chip, engine string, before int) (map[string]bool, error) {
+// UsedKeys returns the role keys the grids of chip and engine before index drew, of every
+// partition version, so a key judges once. `ledger check` refuses a grid no job drew.
+func UsedKeys(st *steward.Stewards, chip, engine string, before int) (map[string]bool, error) {
 	used := map[string]bool{}
-	for _, g := range seedGrids(st, seed) {
+	for _, g := range st.Grids() {
 		if g.Chip != chip || g.Engine != engine || g.Index >= before {
 			continue
 		}
@@ -213,7 +213,7 @@ func (a *Assigner) VerifyGrid(st *steward.Stewards, g *stewardship.Grid) error {
 		return fmt.Errorf("grid %s: %w", g.ID(), err)
 	}
 	sp := st.Space(g.Chip, g.Engine, g.SpaceVersion)
-	used, err := UsedKeys(st, a.seedSHA256, g.Chip, g.Engine, g.Index)
+	used, err := UsedKeys(st, g.Chip, g.Engine, g.Index)
 	if err != nil || sp == nil {
 		return fmt.Errorf("grid %s: no space version %d (%v)", g.ID(), g.SpaceVersion, err)
 	}
