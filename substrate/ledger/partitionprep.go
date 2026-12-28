@@ -102,7 +102,7 @@ func PrepareAnchorSource(source string, units []Unit, records []*Reads, require 
 // (D12), and the anchor-only sources set to anchor with the units the report leaves out. It is a proposal for a pull request; it
 // writes no real version, and the version it describes is drawn by the same secret as this one.
 func ProposeNextPartition(cur *Config, reports map[string]*PrepReport) (*Config, error) {
-	next := &Config{Kind: cur.Kind, PartitionVersion: cur.PartitionVersion + 1, Seed: cur.Seed, Rules: map[string]SourceRule{}, stewarded: cur.stewarded}
+	next := &Config{Kind: cur.Kind, PartitionVersion: cur.PartitionVersion + 1, Seed: cur.Seed, PastSeeds: cur.nextPastSeeds(), Rules: map[string]SourceRule{}, stewarded: cur.stewarded}
 	for src, r := range cur.Rules {
 		next.Rules[src] = SourceRule{CutPoints: append(CutPoints(nil), r.CutPoints...), Legacy: r.Legacy, LeftOut: r.LeftOut}
 	}

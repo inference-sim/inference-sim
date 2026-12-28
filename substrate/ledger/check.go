@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -408,6 +409,13 @@ func CheckAgainstBase(base, cand *Ledger) error {
 	}
 	if !newVersion && bc.Seed.Created() && bc.Seed != cc.Seed {
 		errs = append(errs, errors.New("seed record changed; a seed is rotated only with a new partition version"))
+	}
+	want := bc.PastSeeds
+	if newVersion {
+		want = bc.nextPastSeeds()
+	}
+	if !maps.Equal(want, cc.PastSeeds) {
+		errs = append(errs, fmt.Errorf("past_seeds is %v, want %v: an earlier version's seed is recorded once, when the version after it is made, and never changed (D7, D12)", cc.PastSeeds, want))
 	}
 	for src, br := range bc.Rules {
 		cr, ok := cc.Rules[src]
