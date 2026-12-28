@@ -145,3 +145,35 @@ func TestAModelWithRecurrentLayersBuildsAtAnySSMCacheDType(t *testing.T) {
 		}
 	}
 }
+
+// With 64-token chunks and 16-token blocks, the 145-token prompt has
+// a reusable Mamba checkpoint at 144, not at the first chunk boundary.
+func TestMambaDefaultRetentionSkipsIntermediateBlocks(t *testing.T) {
+	for _, tc := range []struct {
+		setting      string
+		shared, want int
+	}{
+		{"", 64, 0},
+		{"prefix_cache_retention_interval: 0\n", 64, 0},
+		{"", 144, 144},
+	} {
+		e := mustEngine(t, mambaLayers+tc.setting)
+		a := req("a", 145, 1)
+		if err := e.Add(a, 0); err != nil {
+			t.Fatal(err)
+		}
+		_, _, now := runOne(t, e, 0)
+		b := req("b", 145, 1)
+		b.Prompt[tc.shared]++
+		if err := e.Add(b, now); err != nil {
+			t.Fatal(err)
+		}
+		batch, err := e.Schedule(now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := batch.Reqs[0].CachedTokens; got != tc.want {
+			t.Errorf("setting %q, %d shared tokens: got %d cached, want %d", tc.setting, tc.shared, got, tc.want)
+		}
+	}
+}

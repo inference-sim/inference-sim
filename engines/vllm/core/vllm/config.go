@@ -624,6 +624,11 @@ func resolve(c Config) (settings, error) {
 		DraftPoolBlocks:       draftBlocks,
 		DCP:                   c.DecodeContextParallelSize,
 	}
+	// vLLM defaults to semantic checkpoints for Mamba. A nil interval
+	// would also cache intermediate chunk boundaries (cache.py:289@3b3ffc97).
+	if slices.ContainsFunc(groups, func(g kv.Group) bool { return g.Kind == kv.Mamba }) {
+		s.sched.RetentionInterval = new(int)
+	}
 	s.queueSize = queue
 	s.layout = offloadLayoutFacts{plainGroup: len(c.KVLayers) == 0, pp: pp}
 	if v, ok := e.Env["PYTHONHASHSEED"]; ok {
