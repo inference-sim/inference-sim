@@ -238,6 +238,8 @@ hash. A person with admin rights on the repository, or an agent acting for one, 
    version's `seed.sha256` to `past_seeds` under its version number (`ledger partition-prep
    -propose` does): `ledger check` refuses a stewardship grid whose seed is not the one its
    partition version recorded, and every genuine grid keeps judging its keys and candidate (D12).
+   `ledger check-base` refuses a grid added under any version but the base's current one, since
+   an earlier seed's hash is public; a grid drawn just before the bump is drawn again.
    The review question "Was the new seed generated as the ledger
    records?" (D7) is guidance for the review agent. The seed-holding jobs refuse a secret whose
    SHA-256 is not the recorded one, so a record without its secret draws no role.

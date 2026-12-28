@@ -564,6 +564,11 @@ func TestAnEarlierPartitionsGridsStillCount(t *testing.T) {
 	s.writeYAML("catalog/ledger/ledger.yaml", cfg)
 	t.Setenv("LEDGER_SEED", newSeed)
 	s.ledger("check", s.ledgerDir())
+	base := t.TempDir()
+	if err := copyTree(s.root, base); err != nil {
+		t.Fatal(err)
+	}
+	baseLedger := filepath.Join(base, "catalog", "ledger")
 
 	used, err := ledger.UsedKeys(s.stewards(), "example-npu", "vllm", 10)
 	if want := len(s.grid("example-npu-vllm-1").Configurations) + len(old.Configurations); err != nil || len(used) != want {
@@ -607,6 +612,22 @@ func TestAnEarlierPartitionsGridsStillCount(t *testing.T) {
 		}
 	}
 	s.ledger("check", s.ledgerDir())
+
+	// Against the base, the earlier version's grids, already merged, still count, and a grid
+	// drawn since under the current version is accepted. A grid added under the earlier version
+	// with the seed past_seeds records for it passes check, but check-base refuses it: no job
+	// draws under a retired version, so it is a forgery or a draw that a version bump overtook.
+	s.ledger("check-base", baseLedger, s.ledgerDir())
+	g := *old
+	g.Index, g.Candidate, g.Judges = 4, "example-npu-vllm-step-3", gates["example-npu-vllm-step-3"].ValuesSHA256
+	g.Seal = strings.Repeat("f", 64)
+	if g.SeedSHA256 != cfg.PastSeeds[g.PartitionVersion] {
+		t.Fatalf("the earlier grid's seed %s is not the one past_seeds records", g.SeedSHA256)
+	}
+	s.writeYAML("catalog/"+steward.GridsDir+"/"+g.ID()+".yaml", &g)
+	s.ledger("check", s.ledgerDir())
+	s.refused(fmt.Sprintf("grid %s: added with partition version %d, but the base's partition version is %d", g.ID(), old.PartitionVersion, cfg.PartitionVersion),
+		"check-base", baseLedger, s.ledgerDir())
 }
 
 // addSource adds a second source stewarded for example-npu, under the same rule.
