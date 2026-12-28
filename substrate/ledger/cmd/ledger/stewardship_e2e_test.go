@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -453,6 +454,16 @@ func (s *stewardRun) publish(base, times string, rel *stewardship.Grid) {
 	// A candidate grid's configurations are held, so its missing points are a count (COV-7).
 	if len(npu.CandidateGrids) != 2 || npu.CandidateGrids[1].Missing != 1 || npu.CandidateGrids[0].Missing != 0 {
 		t.Errorf("candidate grids: %+v", npu.CandidateGrids)
+	}
+	// Each candidate grid carries its deadline, from which the dashboard's lanes bound a retry.
+	for _, cg := range npu.CandidateGrids {
+		drawn, err := time.Parse(time.RFC3339, s.grid(cg.Grid).DrawnAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want, _ := steward.Deadline(drawn, mustTimes(t, times).Cuts); cg.Deadline != want.Format(time.RFC3339) {
+			t.Errorf("candidate grid %s: deadline %q, want %s", cg.Grid, cg.Deadline, want.Format(time.RFC3339))
+		}
 	}
 	if nightly := s.dashboard("scratch/support.json"); nightly != "" {
 		s.checkLevels(filepath.Join(nightly, "support.json"))
