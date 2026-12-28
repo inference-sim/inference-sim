@@ -306,11 +306,27 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	// A compressed-tensors int4 graph states its method (quant_method), so its bf16 attention nodes are the
 	// method's ignore list, not an unread method; the int4 branch below decides whether its layout is one taken.
 	ctInt4 := g.Global.WeightDType == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors"
-	// A checkpoint that states its quantization block (quantization_config.weight_block_size, the
-	// graph's quant_block) is one whose method the graph reads, so its nodes of another width are the
-	// method's unquantized modules (a block-FP8 checkpoint's BF16 head), not an unread method.
+	// A block-FP8 checkpoint states its block (quantization_config.weight_block_size, the graph's
+	// quant_block) and the fp8 method, or none: SGLang serves each other method through its own
+	// config (mxfp8 is Fp8Config with use_mxfp8, layers/quantization/fp8.py:338-341@c4af57ff). Its
+	// method is the one the graph reads, so its nodes of another width are the method's unquantized
+	// modules (its BF16 head), not an unread method.
 	block := g.Global.QuantBlock
-	if len(block) == 0 && !t.mixedWidths && !ctInt4 && !mxfp4 && !modeloptMixed {
+	blockFP8 := len(block) == 2 && (g.Global.QuantMethod == "" || g.Global.QuantMethod == "fp8")
+	if g.Global.WeightDType == model.DTypeFP8 && !blockFP8 {
+		// An fp8 graph that is not block FP8 is refused by its own reason rather than given a block,
+		// and before the mixed-width check below, which would name none: another method (mxfp8,
+		// whose Fp8Config needs compute capability 100, fp8.py:318-331@c4af57ff; compressed-tensors),
+		// or no block at all (a per-tensor or per-channel checkpoint, or a graph derived before the
+		// deriver recorded the block).
+		if q := g.Global.QuantMethod; q != "" && q != "fp8" {
+			return config.ModelFacts{}, &NotLowered{Name: "fp8 weights of quant method " + q, Issue: issueLower}
+		}
+		if len(block) != 2 {
+			return config.ModelFacts{}, &NotLowered{Name: "fp8 weights whose graph states no quant_block (a per-tensor or per-channel checkpoint, or a graph derived before the deriver recorded quantization_config.weight_block_size: re-derive it)", Issue: issueLower}
+		}
+	}
+	if !blockFP8 && !t.mixedWidths && !ctInt4 && !mxfp4 && !modeloptMixed {
 		var mixed model.DType
 		g.EachNode(func(_ string, n model.Node) {
 			if n.WeightDType != "" && n.WeightDType != g.Global.WeightDType {
@@ -333,12 +349,10 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		f.QuantMethod = &m
 	case model.DTypeBF16:
 	case model.DTypeFP8:
-		// A block-FP8 checkpoint states its block, the quant_weight_block_size SGLang's ModelConfig
-		// reads from quantization_config (the oracle's model_facts). An fp8 graph that states none is
-		// scaled per tensor or per channel, which this lowering does not model; one whose resident
-		// scale is not its block's (cmp.Or: DeepSeek-V4.1 holds one scale per 1 x 32 of a 32 x 32
-		// block) is a different method. Both are refused rather than given a block.
-		if s := g.Global.WeightScale; len(block) != 2 || s != nil && s.Elements != cmp.Or(t.scaleElements, block[0]*block[1]) {
+		// The block is the quant_weight_block_size SGLang's ModelConfig reads from quantization_config
+		// (the oracle's model_facts); a resident scale that is not its block's is a different method
+		// (cmp.Or: DeepSeek-V4.1 holds one scale per 1 x 32 of a 32 x 32 block).
+		if s := g.Global.WeightScale; s != nil && s.Elements != cmp.Or(t.scaleElements, block[0]*block[1]) {
 			return config.ModelFacts{}, &NotLowered{Name: "fp8 weights of another block scale", Issue: issueLower}
 		}
 		m := "fp8"

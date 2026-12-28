@@ -153,11 +153,38 @@ func TestAnFP8GraphIsLoweredWithTheBlockItsCheckpointStates(t *testing.T) {
 		}
 		g.Global.QuantBlock = nil
 		var nl *NotLowered
-		if _, err := ModelFactsOf(g); !errors.As(err, &nl) {
-			t.Errorf("%s without its block: got %v, want NotLowered", e.Name(), err)
+		if _, err := ModelFactsOf(g); !errors.As(err, &nl) || !strings.Contains(err.Error(), "states no quant_block") {
+			t.Errorf("%s without its block: got %v, want NotLowered naming quant_block", e.Name(), err)
 		}
 	}
 	if lowered < 10 {
 		t.Errorf("only %d catalog fp8 graphs lowered with a block; the law checked too few", lowered)
+	}
+}
+
+// An fp8 graph whose checkpoint declares another method is refused by that method, never lowered as
+// block FP8 because its block and scale agree: SGLang serves mxfp8 through Fp8Config with use_mxfp8,
+// which needs compute capability 100 (layers/quantization/fp8.py:318-341@c4af57ff), so lowering it as
+// fp8 would accept on h100 what SGLang refuses at load. The graph is qwen3-14b-fp8's under what the
+// deriver writes for an MXFP8 checkpoint (minimax-m3-mxfp8): quant_method mxfp8, a [1, 32] block and
+// one E8M0 byte per 32 elements; the same graph under fp8, or no method, still lowers.
+func TestAnFP8GraphOfAnotherQuantMethodIsRefused(t *testing.T) {
+	mxfp8 := func(method string) *model.Graph {
+		g := catalogGraph(t, "qwen3-14b-fp8")
+		g.Global.QuantMethod = method
+		g.Global.QuantBlock = []int{1, 32}
+		g.Global.WeightScale = &model.WeightScale{Elements: 32, Bytes: 1}
+		return g
+	}
+	for _, m := range []string{"mxfp8", "compressed-tensors"} {
+		var nl *NotLowered
+		if _, err := ModelFactsOf(mxfp8(m)); !errors.As(err, &nl) || !strings.Contains(err.Error(), "quant method "+m) {
+			t.Errorf("an fp8 graph under %s: got %v, want NotLowered naming the method", m, err)
+		}
+	}
+	for _, m := range []string{"fp8", ""} {
+		if _, err := ModelFactsOf(mxfp8(m)); err != nil {
+			t.Errorf("an fp8 graph under %q with a [1, 32] block: %v, want it lowered", m, err)
+		}
 	}
 }

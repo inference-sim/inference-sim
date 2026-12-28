@@ -212,15 +212,15 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "a bf16 weight_dtype on nodes of a fp8 graph (the checkpoint's quantization method is not read from the graph) is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 35,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
    "cause": "architecture OPTForCausalLM is not lowered (inference-sim/inference-sim#2344)",
    "cases": 35,
    "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "fp8 weights of quant method compressed-tensors is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 35,
+   "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
@@ -698,12 +698,6 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "a bf16 weight_dtype on nodes of a fp8 graph (the checkpoint's quantization method is not read from the graph) is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 14,
-   "pr_cases": 1
-  },
-  {
-   "class": "coverage_gap",
    "cause": "architecture DeepseekV2ForCausalLM is not lowered (inference-sim/inference-sim#2344)",
    "cases": 14,
    "pr_cases": 1
@@ -717,6 +711,12 @@
   {
    "class": "coverage_gap",
    "cause": "architecture Qwen3VLForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 14,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "fp8 weights of quant method compressed-tensors is not lowered (inference-sim/inference-sim#2344)",
    "cases": 14,
    "pr_cases": 1
   },
