@@ -295,6 +295,16 @@ class GenFieldsTest(unittest.TestCase):
         self.assertIn("modelled", diff)
         self.assertIn("regenerate", err)
 
+    def test_check_reads_the_gzipped_file(self):
+        # fields.json is committed as fields.json.gz (SUB-13); --check names the plain path.
+        _, out, _ = self.run_main(self.src, self.status_path)
+        path = os.path.join(self.src, "fields.json")
+        gen_fields.goldengz.store(path, out)
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.run_main(self.src, self.status_path, "--check", path)[0], 0)
+        gen_fields.goldengz.store(path, out.replace('"not_modelled"', '"modelled"', 1))
+        self.assertEqual(self.run_main(self.src, self.status_path, "--check", path)[0], 1)
+
     def test_write_as_is_written_after_the_source_for_every_field(self):
         _, out, _ = self.run_main(self.src, self.status_path)
         names = [(f["source"], f["name"]) for f in json.loads(out)["fields"]]

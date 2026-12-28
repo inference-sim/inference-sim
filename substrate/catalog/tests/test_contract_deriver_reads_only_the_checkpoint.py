@@ -76,7 +76,7 @@ def test_the_guard_refuses_what_it_names(tmp_path):
     or connects to the network fails under it."""
     probes = {
         "import vllm": "the deriver imported vllm",
-        f"open({str(REPO / 'engines' / 'vllm' / 'fields.json')!r})": "a file of an engine",
+        f"open({str(REPO / 'engines' / 'vllm' / 'fields.json.gz')!r})": "a file of an engine",
         "import socket; socket.create_connection(('huggingface.co', 443))": "network connection",
     }
     for body, said in probes.items():

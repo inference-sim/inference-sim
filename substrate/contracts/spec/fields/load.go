@@ -2,10 +2,12 @@ package fields
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strconv"
 	"strings"
@@ -37,9 +39,11 @@ func keySet(keys ...string) map[string]bool {
 	return m
 }
 
-// Load reads and validates the field list at path.
+// Load reads and validates the field list at path, or at path+".gz" gunzipped when path does not
+// exist: an engine commits its fields.json gzip-compressed (SUB-13: the module zip stays under
+// 100 MB), and every reader names the plain path.
 func Load(path string) (*FieldList, error) {
-	data, err := os.ReadFile(path)
+	data, err := readMaybeGzipped(path)
 	if err != nil {
 		return nil, err
 	}
@@ -48,6 +52,26 @@ func Load(path string) (*FieldList, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return l, nil
+}
+
+func readMaybeGzipped(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return data, err
+	}
+	f, zerr := os.Open(path + ".gz")
+	if zerr != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	z, zerr := gzip.NewReader(f)
+	if zerr == nil {
+		data, zerr = io.ReadAll(z)
+	}
+	if zerr != nil {
+		return nil, &fs.PathError{Op: "gunzip", Path: path + ".gz", Err: zerr}
+	}
+	return data, nil
 }
 
 // Parse reads a field list strictly and validates it. It refuses a key the schema does not
