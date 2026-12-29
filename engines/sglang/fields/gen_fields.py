@@ -8,8 +8,11 @@ name has no status entry, or a status entry names a field SGLang does not have, 
 complete by construction (SGL-3, under the rules of VLM-3) and cannot carry a stale entry. The
 method is blis-vllm's fields/gen_fields.py, applied to SGLang's sources.
 
+fields.json is committed gzip-compressed, as fields.json.gz (SUB-13): oracle/goldengz.py store writes it,
+and --check reads either form.
+
 Usage:
-    go run ./cmd/writeas | python3 -I fields/gen_fields.py <sglang-source> fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin > fields.json
+    go run ./cmd/writeas | python3 -I fields/gen_fields.py <sglang-source> fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin | python3 -I oracle/goldengz.py store fields.json
     go run ./cmd/writeas | python3 -I fields/gen_fields.py <sglang-source> fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin --check fields.json
     go run ./cmd/writeas | python3 -I fields/gen_fields.py <sglang-source> fields/status.json --write-as /dev/stdin
                                     (also write each field's write_as: where a scenario states it, as
@@ -95,10 +98,26 @@ static argument (design §7.4); that is work for its issue, not a reason to leav
 import argparse
 import ast
 import difflib
+import importlib.util
 import json
 import os
 import re
 import sys
+
+
+def _load_goldengz():
+    """oracle/goldengz.py, which reads a file committed as itself or as <name>.gz (fields.json is
+    committed gzipped, SUB-13). -I keeps the script's directory off sys.path, so it is loaded by path."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "oracle", "goldengz.py")
+    spec = importlib.util.spec_from_file_location("goldengz", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit("gen_fields: cannot load %s" % path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+goldengz = _load_goldengz()
 
 ENGINE_KIND = "sglang"
 SRT = "python/sglang/srt"
@@ -954,8 +973,7 @@ def render_declarations(doc):
 
 
 def compare(path, out, what):
-    with open(path, encoding="utf-8") as f:
-        have = f.read()
+    have = goldengz.read_bytes(path).decode("utf-8")
     if have != out:
         sys.stdout.writelines(difflib.unified_diff(have.splitlines(True), out.splitlines(True), path, "generated"))
         print("gen_fields: %s is not what the generator writes; regenerate it (%s)" % (path, what), file=sys.stderr)

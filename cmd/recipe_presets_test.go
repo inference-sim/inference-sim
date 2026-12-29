@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	blisvllm "github.com/inference-sim/inference-sim/engines/vllm"
 )
 
 // Table DC4.1 (M3.2 row 9): the two vLLM recipes for Mistral-Large-4 and Inkling-2-Small, simulated
@@ -765,13 +767,9 @@ func classifiedNames(argv []string, env map[string]string) (cfg, envs []string) 
 	return cfg, envs
 }
 
-// fieldStatuses is engines/vllm/fields.json by "config:<name>" / "env:<name>".
+// fieldStatuses is engines/vllm/fields.json (the engine's embedded copy) by "config:<name>" / "env:<name>".
 func fieldStatuses(t *testing.T) map[string]string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "engines", "vllm", "fields.json"))
-	if err != nil {
-		t.Fatalf("reading the field list: %v", err)
-	}
 	var doc struct {
 		Engine struct {
 			Version string `json:"version"`
@@ -782,7 +780,7 @@ func fieldStatuses(t *testing.T) map[string]string {
 			Status string `json:"status"`
 		} `json:"fields"`
 	}
-	if err := json.Unmarshal(b, &doc); err != nil {
+	if err := json.Unmarshal(blisvllm.FieldListJSON, &doc); err != nil {
 		t.Fatalf("parsing the field list: %v", err)
 	}
 	if !strings.HasSuffix(doc.Engine.Version, recipesCommit) {

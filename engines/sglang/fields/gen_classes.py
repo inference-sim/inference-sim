@@ -95,8 +95,8 @@ INF = float("inf")
 
 
 def read_json(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+    """The JSON document at path, or at path + ".gz" when only that is committed (fields.json, SUB-13)."""
+    return goldengz.load(path)
 
 
 class Field:

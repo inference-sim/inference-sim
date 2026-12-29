@@ -1,6 +1,6 @@
 # The field list
 
-`fields.json` is the field list SGL-3 asks for. It holds every configuration field and every
+`fields.json` is the field list SGL-3 asks for, committed gzip-compressed as `fields.json.gz` (SUB-13). It holds every configuration field and every
 environment variable the pinned SGLang release reads, each with a status, its evidence and an
 estimation rule. Its form is the `FieldList` document of `substrate/contracts/spec/fields`,
 the one the vLLM engine publishes.
@@ -42,7 +42,7 @@ With an SGLang checkout at the pinned commit in `sglang-source`:
 
 ```sh
 go run ./cmd/writeas | python3 -I fields/gen_fields.py sglang-source fields/status.json \
-    --value-classes fields/value_classes.json --write-as /dev/stdin > fields.json
+    --value-classes fields/value_classes.json --write-as /dev/stdin | python3 -I oracle/goldengz.py store fields.json
 python3 -I fields/gen_fields.py sglang-source --declarations > fields/declarations.json
 python3 -I fields/gen_classes.py sglang-source fields.json fields/declarations.json > fields/value_classes.json
 ```

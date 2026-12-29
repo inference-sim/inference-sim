@@ -30,7 +30,7 @@ the cost model, a hardware fact, a coefficient or a router; those are the substr
   patch only the GPU, the clock, transports and external services, never a decision; each patch
   is listed in `oracle/mocks.json`. A golden trace's decisions change only with a
   `golden-reviewed: <trace>: <reason>` trailer.
-- **Every configuration field has a status.** `fields.json` lists each field and environment
+- **Every configuration field has a status.** `fields.json` (committed gzipped, as `fields.json.gz`) lists each field and environment
   variable the release reads, with its status (`modelled` with evidence, `inert`, or
   `not_modelled` citing an open issue), written from `fields/status.json` and vLLM's own source.
   Each entry's `write_as` says where a scenario states it (the engine block, its `env`, the
@@ -78,7 +78,7 @@ communication coefficients and have not been validated against GPU latency measu
 | `core/` | the engine, diff-tested against vLLM's own classes, and the configuration, cost-model glue and run types inference-sim builds it from (`core/build`, `core/kernelmodel`, `core/runconfig`) |
 | `vllmengine/` | how a simulator gets the engine: it registers the factory, prices steps with the cost model and sizes the KV cache |
 | `core/rulepack/`, `core/engineconfig/` | the per-release validation rules and the engine block's configuration |
-| `fields/`, `fields.json` | the field list, its generator and hand-written statuses |
+| `fields/`, `fields.json.gz` | the field list, its generator and hand-written statuses |
 | `kernels/`, `kernel_impls.json`, `kernelimpls.go` | the kernel-implementation table, its generator, and the lookup the lowering uses |
 | `oracle/` | the Python side: vLLM's classes with the GPU mocked, goldens, fuzz corpora, metric manifest (`oracle/metrics/`); `oracle/README.md` gives each runner's command |
 | `kerneltests/` | the cost model's tests that open a kernel from a vLLM engine block |
@@ -101,7 +101,7 @@ of each generator gives its full usage:
 
 ```sh
 go run ./cmd/writeas | python3 -I fields/gen_fields.py vllm-source fields/status.json \
-    --value-classes fields/value_classes.json --write-as /dev/stdin > fields.json
+    --value-classes fields/value_classes.json --write-as /dev/stdin | python3 -I oracle/goldengz.py store fields.json
 python3 -I fields/gen_classes.py vllm-source fields.json > fields/value_classes.json
 python3 -I kernels/regen.py            # kernel_impls.json; needs the network
 go run ./cmd/metricsmanifest -vllm vllm-source
