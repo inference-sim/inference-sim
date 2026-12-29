@@ -210,7 +210,8 @@ func TestActsFor(t *testing.T) {
 	}
 }
 
-// D12: a merged space version is never changed or removed; a new version may be added.
+// D12: a merged space version or request is never changed or removed; a new version may be
+// added.
 func TestCheckSpacesAgainstBase(t *testing.T) {
 	base, _ := fixture(t, "version-gap")
 	cand, _ := fixture(t, "version-gap")
@@ -233,6 +234,22 @@ func TestCheckSpacesAgainstBase(t *testing.T) {
 	err := CheckSpacesAgainstBase(base, cand)
 	if err == nil || !strings.Contains(err.Error(), "example-npu-vllm-v1.yaml: changed") || !strings.Contains(err.Error(), "example-npu-vllm-v3.yaml: removed") {
 		t.Errorf("a changed and a removed version: %v", err)
+	}
+	// A merged request for a release grid is kept as merged.
+	req := []byte("kind: ReleaseGridRequest\nchip: example-npu\nengine: vllm\nrelease: v1.1.0\n")
+	for _, dir := range []string{base, cand} {
+		if err := os.MkdirAll(filepath.Join(dir, RequestsDir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, RequestsDir, "example-npu-vllm-v1.1.0.yaml"), req, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(cand, RequestsDir, "example-npu-vllm-v1.1.0.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckSpacesAgainstBase(base, cand); err == nil || !strings.Contains(err.Error(), "example-npu-vllm-v1.1.0.yaml: removed") {
+		t.Errorf("a removed request: %v", err)
 	}
 	ledgerOnly := t.TempDir()
 	if err := os.Mkdir(filepath.Join(ledgerOnly, "ledger"), 0o755); err != nil {
@@ -390,6 +407,40 @@ func TestTheApproverIsTheGitHubReviewer(t *testing.T) {
 			"example-maintainer acts for the steward"},
 	} {
 		in.Approvals = &Approvals{Kind: ApprovalsKind, Head: head, Reviews: c.reviews}
+		files, err := Check(root, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lines(files); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// D12: a request for a release grid names a stewarded chip, an engine with a space in force and
+// a release version, under the file name they give.
+func TestARequestNamesAStewardedSpace(t *testing.T) {
+	root, in := fixture(t, "ok")
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(root, RequestsDir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, RequestsDir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ name, file, body, want string }{
+		{"requested", "example-npu-vllm-v1.1.0.yaml", "kind: ReleaseGridRequest\nchip: example-npu\nengine: vllm\nrelease: v1.1.0\n", ""},
+		{"another chip", "h100-vllm-v1.1.0.yaml", "kind: ReleaseGridRequest\nchip: h100\nengine: vllm\nrelease: v1.1.0\n", "is in no stewardship record"},
+		{"another engine", "example-npu-sglang-v1.1.0.yaml", "kind: ReleaseGridRequest\nchip: example-npu\nengine: sglang\nrelease: v1.1.0\n", "has no measurement space"},
+		{"not a release", "example-npu-vllm-next.yaml", "kind: ReleaseGridRequest\nchip: example-npu\nengine: vllm\nrelease: next\n", "is not a release version"},
+		{"misnamed", "example-npu-vllm-v9.yaml", "kind: ReleaseGridRequest\nchip: example-npu\nengine: vllm\nrelease: v1.1.0\n", "the file is example-npu-vllm-v9.yaml"},
+	} {
+		if err := os.RemoveAll(filepath.Join(root, RequestsDir)); err != nil {
+			t.Fatal(err)
+		}
+		write(c.file, c.body)
 		files, err := Check(root, in)
 		if err != nil {
 			t.Fatal(err)

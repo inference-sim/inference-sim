@@ -33,6 +33,7 @@ const (
 	SpacesDir   = "stewardship/spaces"
 	GridsDir    = "stewardship/grids"
 	AttemptsDir = "stewardship/attempts"
+	RequestsDir = "stewardship/requests"
 )
 
 // Inputs are what Check reads besides the catalog. Each is optional: when absent, its check
@@ -230,9 +231,55 @@ func check(root string, in Inputs) ([]File, *Stewards, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	out = append(append(out, gf...), af...)
+	rf, err := checkRequests(root, st)
+	if err != nil {
+		return nil, nil, err
+	}
+	out = append(append(append(out, gf...), af...), rf...)
 	sort.Slice(out, func(i, j int) bool { return out[i].Rel < out[j].Rel })
 	return out, st, nil
+}
+
+// checkRequests reads the requests for release grids: each names a stewarded chip and an engine
+// with a space in force, under the file name its fields give.
+func checkRequests(root string, st *Stewards) ([]File, error) {
+	paths, err := yamlFiles(root, RequestsDir)
+	if err != nil {
+		return nil, err
+	}
+	var out []File
+	for _, rel := range paths {
+		f := File{Rel: rel}
+		r, err := parse(root, rel, contracts.ParseReleaseGridRequest)
+		if err != nil {
+			f.Err = err
+			out = append(out, f)
+			continue
+		}
+		f.Problems = r.Validate()
+		if path.Base(rel) != r.FileName() {
+			f.Problems.Field("release", "the file is %s; a request of chip %s, engine %s and release %s is %s", path.Base(rel), r.Chip, r.Engine, r.Release, r.FileName())
+		}
+		if _, ok := st.byChip[r.Chip]; !ok {
+			f.Problems.Field("chip", "%q is in no stewardship record; a release grid is requested for a stewarded chip (D12)", r.Chip)
+		} else if len(st.spaces[r.Chip+"/"+r.Engine]) == 0 {
+			f.Problems.Field("engine", "chip %s has no measurement space for engine %q", r.Chip, r.Engine)
+		}
+		st.Requests = append(st.Requests, r)
+		f.Summary = fmt.Sprintf("a release grid of %s %s for %s", r.Chip, r.Engine, r.Release)
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// Requested reports whether a release grid of chip and engine for release is requested.
+func (s *Stewards) Requested(chip, engine, release string) bool {
+	for _, r := range s.Requests {
+		if r.Chip == chip && r.Engine == engine && r.Release == release {
+			return true
+		}
+	}
+	return false
 }
 
 // parse reads root/rel and decodes it, naming it by rel, so the refusal reads the same from
@@ -286,6 +333,8 @@ type Stewards struct {
 	// spaces holds each chip and engine's versions, by "<chip>/<engine>", in version order.
 	spaces map[string][]*stewardship.Space
 	grids  map[string]*stewardship.Grid
+	// Requests are the stewards' requests for release grids, in file order.
+	Requests []*stewardship.Request
 	// Submissions are the submissions of attempts, in path order.
 	Submissions []Submission
 }
@@ -575,7 +624,7 @@ func yamlFiles(root, rel string) ([]string, error) {
 }
 
 // CheckSpacesAgainstBase is D12's check against the catalog at the pull request's merge base:
-// a space version, a drawn grid or a submission of attempts, once merged, is never changed or
+// a space version, a drawn grid, a submission of attempts or a request, once merged, is never changed or
 // removed. A change to a space is a new version, which applies only to grids drawn after it
 // merges; a grid and its attempts are a record of what happened. baseRoot is the base's whole
 // catalog: a base that holds only part of it (its ledger alone, say) is refused, since in it
@@ -592,7 +641,11 @@ func CheckSpacesAgainstBase(baseRoot, root string) error {
 	if err != nil {
 		return err
 	}
-	base = append(base, grids...)
+	requests, err := yamlFiles(baseRoot, RequestsDir)
+	if err != nil {
+		return err
+	}
+	base = append(append(base, grids...), requests...)
 	dirs, err := os.ReadDir(filepath.Join(baseRoot, filepath.FromSlash(AttemptsDir)))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

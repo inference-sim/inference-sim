@@ -68,12 +68,13 @@ func useGrids(a *ledger.Assigner, l *ledger.Ledger, timesPath string) error {
 	return a.UseGrids(l.Stewards, times)
 }
 
-// cmdDrawGrids draws the release grid of every active stewarded chip and engine at a release
-// cut, or a pre-registered candidate's grid, and writes each to -out as <grid id>.yaml. The
-// drawing workflow appends them to the draws record at once (record-draws); the release bot or
-// a maintainer then commits copies under catalog/stewardship/grids/. The used keys, the next
-// index and the budget are counted from the record, and a release already drawn for a chip and
-// engine is not drawn again.
+// cmdDrawGrids draws the release grid of each active stewarded chip and engine whose steward
+// requested one for the release (catalog/stewardship/requests), or a pre-registered candidate's
+// grid, and writes each to -out as <grid id>.yaml. The drawing workflow appends them to the
+// draws record at once (record-draws); the release bot or a maintainer then commits copies under
+// catalog/stewardship/grids/. The used keys, the next index and the budget are counted from the
+// record, and a release already drawn for a chip and engine is not drawn again, so a request
+// is answered once.
 func cmdDrawGrids(args []string, stdout io.Writer) error {
 	fs := flags("draw-grids")
 	release := fs.String("release", "", "the release version (vX.Y.Z) the grids judge")
@@ -138,9 +139,10 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 		if n := times.Newest(); n != *release {
 			return fmt.Errorf("%s is not the newest published release (%q); release grids are drawn only for it (D12)", *release, n)
 		}
+		drawn := map[string]bool{}
 		for _, g := range draws.Grids {
 			if g.Type == stewardship.GridRelease && g.Judges == *release {
-				return fmt.Errorf("release grids of %s are already drawn (%s); a release is drawn once (D12)", *release, g.ID())
+				drawn[g.Chip+"/"+g.Engine] = true
 			}
 		}
 		plan := &ledger.RefreshPlan{}
@@ -153,7 +155,7 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 			}
 		}
 		for _, sp := range st.InForce() {
-			if r, ok := st.Steward(sp.Chip); !ok || r.Inactive {
+			if r, ok := st.Steward(sp.Chip); !ok || r.Inactive || !st.Requested(sp.Chip, sp.Engine, *release) || drawn[sp.Chip+"/"+sp.Engine] {
 				continue
 			}
 			if plan.IsInactive(sp.Chip) {

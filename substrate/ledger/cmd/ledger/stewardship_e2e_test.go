@@ -215,10 +215,20 @@ func (s *stewardRun) writeSet(rel, value string) {
 	s.write(rel, "kind: CoefficientSet\nname: cost-model-example\ncoefficients:\n"+entry)
 }
 
-// drawRelease is the release-grids job's draw once the release is published; the record job
-// appends the grids to the draws record and the release bot commits them.
+// request is the steward's pull request asking for a release grid of example-npu and vllm.
+func (s *stewardRun) request(release string) {
+	s.t.Helper()
+	s.write("catalog/"+steward.RequestsDir+"/example-npu-vllm-"+release+".yaml",
+		"kind: ReleaseGridRequest\nchip: example-npu\nengine: vllm\nrelease: "+release+"\n")
+	s.ledger("validate", s.path("catalog"))
+}
+
+// drawRelease is the steward's request for a release grid of the published release, and the
+// release-grids job's draw once it merges; the record job appends the grids to the draws record
+// and the release bot commits them.
 func (s *stewardRun) drawRelease(at, times string) {
 	s.t.Helper()
+	s.request(e2eRelease)
 	out := s.path("scratch/release")
 	s.ledger("draw-grids", "-release", e2eRelease, "-commit", e2eCommit, "-draws", s.draws, "-at", at, "-times", times, "-gates", s.gates(), "-out", out, s.ledgerDir())
 	s.commitGrids(out)
@@ -610,19 +620,38 @@ func TestStewardshipEndToEnd(t *testing.T) {
 	s := newStewardRun(t)
 	cuts := []steward.Cut{{Version: "v1.1.0", At: "2027-01-03T00:00:00Z"}}
 
-	// Release cut: once v1.1.0 is published the release-grids job draws a release grid; its
-	// deadline is no earlier than 60 days after the draw.
+	// Release cut: v1.1.0 is published. With no request no grid is drawn; once the steward's
+	// request merges the release-grids job draws a release grid, whose deadline is no earlier
+	// than 60 days after the draw.
 	published := s.times("published", "2027-01-04T00:00:00Z", cuts, nil)
+	if out := s.ledger("draw-grids", "-release", e2eRelease, "-commit", e2eCommit, "-draws", s.draws, "-at", "2027-01-04T00:00:00Z", "-times", published,
+		"-gates", s.gates(), "-out", s.path("scratch/unrequested"), s.ledgerDir()); !strings.Contains(out, "no grid drawn") {
+		t.Errorf("a release no steward asked a grid of: %s", out)
+	}
+	// Asking for no grid owes nothing: releases pass with no request and no item, and the
+	// steward stays active.
+	s.write("scratch/no-items.json", "[]")
+	quiet := s.times("quiet", "2027-09-02T00:00:00Z", append(slices.Clone(cuts), steward.Cut{Version: "v1.2.0", At: "2027-05-01T00:00:00Z"},
+		steward.Cut{Version: "v1.3.0", At: "2027-07-01T00:00:00Z"}, steward.Cut{Version: "v1.4.0", At: "2027-09-01T00:00:00Z"}), nil)
+	var idle ledger.RefreshPlan
+	if err := json.Unmarshal([]byte(s.ledger("refresh-items", "-issues", s.path("scratch/no-items.json"), "-times", quiet, s.path("catalog"))), &idle); err != nil {
+		t.Fatal(err)
+	}
+	if len(idle.Inactive) != 0 || len(idle.Open) != 0 {
+		t.Errorf("releases with no request: %+v", idle)
+	}
 	s.drawRelease("2027-01-04T00:00:00Z", published)
 	rel := s.grid("example-npu-vllm-1")
 	if rel.Type != stewardship.GridRelease || len(rel.Configurations) != 10 || rel.DeadlineNotBefore != "2027-03-05T00:00:00Z" {
 		t.Fatalf("release grid: %+v", rel)
 	}
-	// A release is drawn once, and only the newest published one.
-	for refusal, release := range map[string]string{"already drawn": e2eRelease, "not the newest": e2ePrevious} {
-		s.refused(refusal, "draw-grids", "-release", release, "-commit", e2eCommit, "-draws", s.draws, "-at", "2027-01-04T01:00:00Z", "-times", published,
-			"-gates", s.gates(), "-out", s.path("scratch/rerun"), s.ledgerDir())
+	// A request is answered once, and only the newest published release is drawn.
+	if out := s.ledger("draw-grids", "-release", e2eRelease, "-commit", e2eCommit, "-draws", s.draws, "-at", "2027-01-04T01:00:00Z", "-times", published,
+		"-gates", s.gates(), "-out", s.path("scratch/rerun"), s.ledgerDir()); !strings.Contains(out, "no grid drawn") {
+		t.Errorf("a request answered again: %s", out)
 	}
+	s.refused("not the newest", "draw-grids", "-release", e2ePrevious, "-commit", e2eCommit, "-draws", s.draws, "-at", "2027-01-04T01:00:00Z", "-times", published,
+		"-gates", s.gates(), "-out", s.path("scratch/rerun"), s.ledgerDir())
 
 	// Two candidates, pre-registered by hash, each drawn a candidate grid; a third is refused
 	// until the next release cut.
@@ -841,6 +870,7 @@ func TestStewardshipEndToEnd(t *testing.T) {
 	s.write("scratch/lapsed.json", string(b))
 	later := s.times("later", "2027-07-02T00:00:00Z", append(cuts, steward.Cut{Version: "v1.3.0", At: "2027-05-01T00:00:00Z"},
 		steward.Cut{Version: "v1.4.0", At: "2027-06-01T00:00:00Z"}, steward.Cut{Version: "v1.5.0", At: "2027-07-01T00:00:00Z"}), nil)
+	s.request("v1.5.0")
 	if out := s.ledger("draw-grids", "-release", "v1.5.0", "-commit", e2eCommit, "-draws", s.draws, "-issues", s.path("scratch/lapsed.json"), "-times", later,
 		"-at", "2027-07-01T00:00:00Z", "-gates", s.gates(), "-out", s.path("scratch/lapsed"), s.ledgerDir()); len(open) != 2 ||
 		!strings.Contains(out, "no release grid for example-npu vllm: its steward lapsed 2 refresh windows") {

@@ -10,10 +10,11 @@ import (
 	validate "github.com/inference-sim/inference-sim/substrate/contracts/check"
 )
 
-// The values of Grid.Kind and Attempts.Kind.
+// The values of Grid.Kind, Attempts.Kind and Request.Kind.
 const (
 	GridKind     = "StewardshipGrid"
 	AttemptsKind = "StewardshipAttempts"
+	RequestKind  = "ReleaseGridRequest"
 )
 
 // GridType is what a grid judges: a release, or a steward's pre-registered candidate (D12).
@@ -63,6 +64,38 @@ type Grid struct {
 	// Seal is the partition secret's HMAC over every other field, so a grid whose draw time,
 	// deadline or configurations were edited after the draw is refused.
 	Seal string `yaml:"seal"`
+}
+
+// Request is a steward's request for a release grid,
+// catalog/stewardship/requests/<chip>-<engine>-<release>.yaml. A release grid is drawn only on
+// request: once the request merges, the release-grids job draws the grid of the chip and engine
+// for the release, which must then be the newest published one.
+type Request struct {
+	Kind    string `yaml:"kind"`
+	Chip    string `yaml:"chip"`
+	Engine  string `yaml:"engine"`
+	Release string `yaml:"release"`
+}
+
+// FileName is the request's file name.
+func (r *Request) FileName() string { return fmt.Sprintf("%s-%s-%s.yaml", r.Chip, r.Engine, r.Release) }
+
+// Validate checks a request on its own.
+func (r *Request) Validate() *validate.Problems {
+	p := &validate.Problems{}
+	if r.Kind != RequestKind {
+		p.Field("kind", "%q, want %q", r.Kind, RequestKind)
+	}
+	if !slug.MatchString(r.Chip) {
+		p.Field("chip", "%q is not a catalog chip name", r.Chip)
+	}
+	if !slug.MatchString(r.Engine) {
+		p.Field("engine", "%q is not an engine kind", r.Engine)
+	}
+	if !ReleaseVersion.MatchString(r.Release) {
+		p.Field("release", "%q is not a release version vX.Y.Z", r.Release)
+	}
+	return p
 }
 
 // ID is the grid's name: its file name without .yaml.

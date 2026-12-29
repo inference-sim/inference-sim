@@ -45,7 +45,7 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: "release: write the published lists; release-grids: after the tag, draw the release grids; error: reduce one candidate run's predictions on validate units; gate-grid: draw a steward candidate's grid; gate-steward: judge a steward candidate after its grid's deadline"
+        description: "release: write the published lists; release-grids: draw the requested release grids now; error: reduce one candidate run's predictions on validate units; gate-grid: draw a steward candidate's grid; gate-steward: judge a steward candidate after its grid's deadline"
         type: choice
         options: [release, release-grids, error, gate-grid, gate-steward]
         required: true
@@ -58,7 +58,7 @@ on:
         type: string
         required: false
       release:
-        description: "for release-grids: the tagged release, vX.Y.Z, which its grids judge"
+        description: "for release with stewardship: the release being cut, vX.Y.Z"
         type: string
         required: false
       dashboard_commit:
@@ -77,7 +77,7 @@ env:
 # group and cancels an older pending one: a run canceled before it starts drew nothing (no grid
 # exists until record-draws appends it), so it is dispatched again.
 concurrency:
-  group: ${{ (inputs.job == 'release-grids' || inputs.job == 'gate-grid') && 'stewardship-draws' || format('ledger-{0}-{1}', github.event_name, github.event.workflow_run.id || github.run_id) }}
+  group: ${{ (github.event_name == 'schedule' || inputs.job == 'release-grids' || inputs.job == 'gate-grid') && 'stewardship-draws' || format('ledger-{0}-{1}', github.event_name, github.event.workflow_run.id || github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -119,54 +119,52 @@ jobs:
           path: ${{ runner.temp }}/published
           retention-days: 7
 
-  # The release grids (D12): dispatched once the release is tagged, it draws a release grid for
-  # each active stewarded chip and engine at the commit the tag names, which must be on main,
-  # from main's stewardship records; only for the newest published release, and only once
-  # (`ledger draw-grids` refuses an older release or one already drawn). The
-  # release bot commits the grids (catalog/stewardship/grids); nothing here pushes. With no
-  # stewarded space it draws nothing.
+  # The release grids (D12), drawn only on a steward's request: for each request under
+  # catalog/stewardship/requests for the newest published release, of an active stewarded chip
+  # and engine with no grid of that release yet, a release grid drawn from main's stewardship
+  # records and recorded at the commit the release's tag names, which must be on main
+  # (`ledger draw-grids` refuses an older release and draws a request once). The release bot
+  # commits the grids (catalog/stewardship/grids); nothing here pushes. With no request it draws
+  # nothing.
   release-grids:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.job == 'release-grids'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.job == 'release-grids'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: ledger
     permissions:
       contents: read
+      issues: read
       pull-requests: read
     outputs:
       grids: ${{ steps.draw.outputs.grids }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.release }}
+          ref: main
           fetch-depth: 0
           persist-credentials: false
-      - name: The tag is a release on main
-        env:
-          RELEASE: ${{ inputs.release }}
-        run: |
-          set -euo pipefail
-          [[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "release must be vX.Y.Z, got '$RELEASE'" >&2; exit 1; }
-          git merge-base --is-ancestor HEAD origin/main || { echo "tag $RELEASE names $(git rev-parse HEAD), which is not on main" >&2; exit 1; }
       - uses: ./.github/actions/go-toolchain
-      - name: Draw the release grids (D12)
+      - name: Draw the requested release grids (D12)
         id: draw
         env:
           GH_TOKEN: ${{ github.token }}
           LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
-          RELEASE: ${{ inputs.release }}
         run: |
           set -euo pipefail
-          # The stewards, spaces, grids and attempts are main's; the draw is at the tagged commit.
-          rm -rf catalog/stewardship
-          if git cat-file -e origin/main:substrate/catalog/stewardship 2> /dev/null; then git checkout -q origin/main -- catalog/stewardship; fi
-          if ! compgen -G 'catalog/stewardship/spaces/*.yaml' > /dev/null; then
-            echo "no stewarded space"; echo "grids=0" >> "$GITHUB_OUTPUT"; exit 0
+          if ! compgen -G 'catalog/stewardship/requests/*.yaml' > /dev/null; then
+            echo "no release grid requested"; echo "grids=0" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          REV=origin/main ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
+          ./ledger/stewardship-times.sh > "$RUNNER_TEMP/times.json"
+          release=$(jq -r '.cuts | max_by(.at) | .version // empty' "$RUNNER_TEMP/times.json")
+          [[ "$release" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "no published release"; echo "grids=0" >> "$GITHUB_OUTPUT"; exit 0; }
+          commit=$(git rev-parse "refs/tags/$release^{commit}")
+          git merge-base --is-ancestor "$commit" HEAD || { echo "tag $release names $commit, which is not on main" >&2; exit 1; }
           ./ledger/stewardship-draws.sh fetch "$RUNNER_TEMP/draws.yaml"
-          go run ./ledger/cmd/ledger draw-grids -release "$RELEASE" -commit "$(git rev-parse HEAD)" -draws "$RUNNER_TEMP/draws.yaml" \
-            -times "$RUNNER_TEMP/times.json" -at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" -out "$RUNNER_TEMP/grids" catalog/ledger
+          gh issue list --repo "$GITHUB_REPOSITORY" --label steward-refresh --state all --limit 1000 \
+            --json number,state,body,createdAt,closedAt > "$RUNNER_TEMP/issues.json"
+          go run ./ledger/cmd/ledger draw-grids -release "$release" -commit "$commit" -draws "$RUNNER_TEMP/draws.yaml" \
+            -issues "$RUNNER_TEMP/issues.json" -times "$RUNNER_TEMP/times.json" \
+            -at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" -out "$RUNNER_TEMP/grids" catalog/ledger
           echo "grids=$(find "$RUNNER_TEMP/grids" -name '*.yaml' 2> /dev/null | wc -l)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -15,13 +15,26 @@ says a job runs it.
 A grid is a set of configurations of the space in force, drawn from the partition secret, at
 which the steward measures. Nobody chooses it, and nothing about it can be known before the draw.
 
-- **Release grid.** Once each release is published, the release-grids job
-  (`.github/workflows/ledger.yml`) draws one grid for every active stewarded chip and engine, from
-  main's stewardship records, only for the newest published release and only once.
-  A measured attempt on it is a prospective anchor unit of the release. It judges the release
-  version (`vX.Y.Z`), so the dashboard scores the same release, and is drawn only at the commit
-  the release's tag names, which it records. A grid whose version never became a published
-  release is void: no job judges it.
+- **Release grid.** A release grid is drawn only when the steward asks for one, by a pull
+  request adding `catalog/stewardship/requests/<chip>-<engine>-<release>.yaml`:
+
+  ```yaml
+  kind: ReleaseGridRequest
+  chip: example-npu
+  engine: vllm
+  release: v1.1.0   # the newest published release
+  ```
+
+  CI checks the chip is stewarded and the engine has a space in force; a merged request is never
+  changed or removed. Each night, and when dispatched, the release-grids job
+  (`.github/workflows/ledger.yml`) draws one grid for each request of the newest published
+  release, from main's stewardship records, once per chip, engine and release; a request for an
+  older release draws nothing, so ask again for the newest. A steward who does not ask owes
+  nothing: no grid is drawn, nothing lapses, and the chip keeps its level while the releases move
+  none of its prices (section 4). A measured attempt on a release grid is a prospective anchor
+  unit of the release. It judges the release version (`vX.Y.Z`), so the dashboard scores the
+  same release, and records the commit the release's tag names. A grid whose version never
+  became a published release is void: no job judges it.
 - **Candidate grid.** When a steward's pre-registered candidate (step 3) merges, the gate job
   draws one grid for it. Its configurations are held: they judge the candidate and no fit reads
   them.
@@ -170,9 +183,11 @@ Every night the dashboard computes a support level for each catalog chip and eng
 (the cost model prices it), **calibrated** (every selected coefficient is measured, calibrated or
 not charged), **steward-checked** (a closed release grid judging the release, with no missing
 point and no lane worse than the margin, has a band within the bound) or **validated** (independent
-anchors at `min_points` role keys within the bound; they override the steward's). A release that
-moved the chip's prices, other than entries a passing verdict landed, publishes no level above
-calibrated until a grid judges it. The stewarded band is published per chip with its interval,
+anchors at `min_points` role keys within the bound; they override the steward's). A level stands
+while the releases after the one it judged move none of the chip's prices, still naming the
+release it judged; a release that moves them, other than entries a passing verdict landed,
+publishes no level above calibrated until a grid requested for a release with those prices
+judges it. The stewarded band is published per chip with its interval,
 beside the headline and never in it; the release publishes the stewarded sources' units on its
 lists in `stewarded.yaml` beside the published lists, so the dashboard keeps them out of the
 headline. A release grid's missing configurations are published; a candidate grid's only as a
@@ -199,11 +214,14 @@ fit units on it (`fit_available`), an entry keyed to a kernel no pinned engine r
 (`coverage_drift`; a merged space is never refused for it); and a steward team GitHub no longer
 has. GitHub cannot assign an issue to a team, so the item carries the label `steward-refresh`
 and mentions the team. Its window closes at the second MINOR or MAJOR release cut after it
-opened. An item still open then, or closed after it, lapses: it stops the stewarded evidence
+opened. The steward answers an item by closing it before then, whether it fixed the cause,
+requested a release grid, or accepts the lower level (a `prices_moved` item asks for no grid).
+An item still open then, or closed after it, lapses: it stops the stewarded evidence
 counting and the release's carry-forward of the chip's values, and refuses no run. An item of
 the record (a missing team) lapses every engine of the chip. A steward whose items lapsed in two
-consecutive windows is inactive: it gets no new item and the release draws it no grid; a window
-that closes with no lapse starts the count again. The
+consecutive windows is inactive: it gets no new item and its requests draw no grid; a window
+that closes with no lapse starts the count again. Inactivity comes only from items left open;
+requesting no grid is never a lapse. The
 nightly also records each team's members and departures on the `stewardship-state` branch,
 which the catalog check reads.
 
@@ -231,9 +249,9 @@ against the team and refresh window in force.
 - A CODEOWNERS entry requiring a maintainer's review for `.github/`, so no pull request changes
   a workflow, or adds one, unreviewed.
 - At a release: dispatch the ledger workflow with `job: release`, `release` and
-  `dashboard_commit` before the tag, as the published lists are committed then; once the
-  release is published, dispatch it with `job: release-grids` and `release`, which draws the release grids at
-  the tagged commit and records that commit in each grid.
+  `dashboard_commit` before the tag, as the published lists are committed then. Release grids
+  need no dispatch: the nightly run of the same workflow draws the requested ones (`job:
+  release-grids` draws them at once), recording the commit the release's tag names.
 
 ## Commands
 
