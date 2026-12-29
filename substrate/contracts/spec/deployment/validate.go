@@ -102,6 +102,28 @@ func (d *Deployment) validateRouter(p *validate.Problems) {
 			p.Field(fmt.Sprintf("router.manifests[%d]", i), "must name a file")
 		}
 	}
+	seenInstances := map[string]bool{}
+	for i, il := range r.InstanceLabels {
+		at := fmt.Sprintf("router.instance_labels[%d]", i)
+		if strings.TrimSpace(il.Instance) == "" {
+			p.Field(at+".instance", "must name an instance ID such as instance_0")
+		} else if seenInstances[il.Instance] {
+			p.Field(at+".instance", "names %q another entry already names", il.Instance)
+		} else {
+			seenInstances[il.Instance] = true
+		}
+		for k, v := range il.Labels {
+			if k == RoleLabel {
+				p.Field(at+".labels."+k, "is derived from the pool's role and cannot be overridden per instance")
+			}
+			if !validLabelKey(k) {
+				p.Field(at+".labels", "%q is not a valid Kubernetes label key", k)
+			}
+			if !validLabelValue(v) {
+				p.Field(at+".labels."+k, "%q is not a valid Kubernetes label value", v)
+			}
+		}
+	}
 }
 
 // validLabelKey reports whether k is a Kubernetes label key: an optional prefix (a lowercase

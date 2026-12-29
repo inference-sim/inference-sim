@@ -83,6 +83,10 @@ type EngineMetrics struct {
 	Preemptions int64
 	// Prompt is the prompt and prefix-cache portion of this publication.
 	Prompt PromptCounters
+	// PromptTokensHistogram is the engine's vllm:request_prompt_tokens histogram, used by
+	// the router's length-class scorer to derive the short/long boundary from observed
+	// prompt lengths. Nil for an engine that does not publish the family.
+	PromptTokensHistogram *engine.Family
 	// RunningAdapters and WaitingAdapters are the LoRA adapters with at least one running or
 	// waiting request (vllm:lora_requests_info), sorted.
 	RunningAdapters []string
@@ -105,10 +109,19 @@ type EngineMetrics struct {
 func (m EngineMetrics) sameState(o EngineMetrics) bool {
 	return m.PublishedAt == o.PublishedAt && m.Waiting == o.Waiting && m.Running == o.Running &&
 		m.KVUsage == o.KVUsage && m.Preemptions == o.Preemptions && m.Prompt == o.Prompt &&
+		sameFamilyPtr(m.PromptTokensHistogram, o.PromptTokensHistogram) &&
 		slices.Equal(m.RunningAdapters, o.RunningAdapters) && slices.Equal(m.WaitingAdapters, o.WaitingAdapters) &&
 		slices.Equal(m.OffloadInfoKeys, o.OffloadInfoKeys) && len(m.OffloadInfo) == len(o.OffloadInfo) &&
 		m.OffloadLoadBytes == o.OffloadLoadBytes && m.OffloadStoreBytes == o.OffloadStoreBytes &&
 		sameFamilies(m.OffloadTiering, o.OffloadTiering)
+}
+
+// sameFamilyPtr reports whether two optional families carry the same samples and values.
+func sameFamilyPtr(a, b *engine.Family) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return sameFamilies([]engine.Family{*a}, []engine.Family{*b})
 }
 
 // sameFamilies reports whether two published family lists carry the same samples and values. The

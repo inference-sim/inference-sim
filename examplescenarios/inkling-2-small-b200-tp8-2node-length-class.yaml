@@ -1,0 +1,42 @@
+# Inkling-2-Small on two 8-GPU B200 nodes over 400G InfiniBand: two aggregated
+# TP8 EP replicas, one per node. The length-class router labels instance_0 short
+# and instance_1 long; the other settings follow the Inkling-2-Small GB200 TP8
+# scenario (max_model_len 1M, prefix caching, async scheduling).
+kind: Scenario
+name: inkling-2-small-b200-tp8-2node-length-class
+engine: {kind: vllm}
+model: inkling-2-small
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric]
+cluster:
+  hardware: b200
+  fabric: ib-400g
+  nodes: 2
+  gpus_per_node: 8
+---
+kind: Deployment
+name: inkling-2-small-b200-tp8-2node-length-class
+pools:
+  - role: colocated
+    nodes: 2
+    parallel: {tp: 8, pp: 1, dp: 1, enable_expert_parallel: true}
+    engine:
+      block_size: 16
+      max_num_seqs: 256
+      max_num_batched_tokens: 8192
+      max_model_len: 1048576
+      enable_prefix_caching: true
+      gpu_memory_utilization: 0.9
+      async_scheduling: true
+router:
+  epp_flags:
+  - --endpoint-selector=llm-d.ai/inference-serving=true
+  - --endpoint-target-ports=8000
+  - --allow-experimental-plugins
+  endpoint_picker_config: router/length-class.yaml
+  instance_labels:
+  - instance: instance_0
+    labels:
+      llm-d.ai/length-class: short
+  - instance: instance_1
+    labels:
+      llm-d.ai/length-class: long

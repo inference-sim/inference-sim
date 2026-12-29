@@ -1,0 +1,33 @@
+# Length-class decode routing for an aggregated deployment. One instance is the
+# short class (llm-d.ai/length-class: short); every other instance is long. The
+# length-class scorer derives the short/long prompt-token threshold from the
+# engines' vllm:request_prompt_tokens histogram scraped through the metrics
+# data source listed under dataLayer.sources.
+apiVersion: llm-d.ai/v1
+kind: EndpointPickerConfig
+plugins:
+- type: single-profile-handler
+- type: metrics-data-source
+  name: isl-metrics-source
+  parameters:
+    interval: 1s
+- type: inflight-load-producer
+- type: length-class
+  name: decode-length-class
+  parameters:
+    thresholdPercentile: 50
+    updateInterval: 10m
+    loadLead: 4
+    loadRatio: 4
+- type: max-score-picker
+schedulingProfiles:
+- name: default
+  plugins:
+  - pluginRef: decode-length-class
+    weight: 1
+  - pluginRef: max-score-picker
+dataLayer:
+  sources:
+  - pluginRef: isl-metrics-source
+    extractors:
+    - pluginRef: decode-length-class
