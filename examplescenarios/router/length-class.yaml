@@ -1,33 +1,116 @@
-# Length-class decode routing for an aggregated deployment. One instance is the
-# short class (llm-d.ai/length-class: short); every other instance is long. The
-# length-class scorer derives the short/long prompt-token threshold from the
-# engines' vllm:request_prompt_tokens histogram scraped through the metrics
-# data source listed under dataLayer.sources.
+# Staging tail decode policy for Inkling-2-Small, expressed as one BLIS P/D
+# router. Staging uses a separate tail coordinator + tail decode EPP and the
+# shared g5 prefill EPP; BLIS combines them into one disagg-profile-handler.
+# Values follow deployment/isl-length/10-decode-epp-tail-configmap.yaml:
+# p25 threshold, weight 3 = 1 + prefix-cache 1 + active-request 1, short cap 48,
+# long cap 28, loadRatio 3, loadLead 4, ISL metrics scrape interval 10s.
 apiVersion: llm-d.ai/v1
 kind: EndpointPickerConfig
+featureGates:
+- flowControl
 plugins:
-- type: single-profile-handler
-- type: metrics-data-source
-  name: isl-metrics-source
+- type: always-disagg-pd-decider
+- type: disagg-profile-handler
   parameters:
-    interval: 1s
+    deciders:
+      prefill: always-disagg-pd-decider
+- type: prefill-filter
+- type: decode-filter
+- type: token-producer
+  parameters:
+    modelName: thinkingmachines/Inkling-2-Small
+    vllm:
+      prefillOnly: true
+      messagesRenderMode: native
+      responsesRenderMode: native
+      timeout: 15s
+      url: http://inkling-2-small-renderer:8000
+      omitMMKwargs: true
+- type: endpoint-notification-source
+# Staging uses separate prefill/decode precise producers with requiredKVCacheGroups
+# 13, draftWindowGroup 12 and indexSlidingWindowGroups true. BLIS v1.1.0 does not
+# support those fields; one hosted producer indexes both roles. blockSizeTokens is
+# 16 to divide the modelled H100 engine block size (staging indexes 256).
+- type: precise-prefix-cache-producer
+  name: prefix-producer
+  parameters:
+    tokenProcessorConfig:
+      blockSizeTokens: 16
+    speculativeIndexing: false
+    indexerConfig:
+      kvBlockIndexConfig:
+        enableMetrics: true
+        inMemoryConfig:
+          size: 10000000
+          podCacheSize: 1024
+      kvCacheBackendConfigs:
+      - name: gpu
+        weight: 1.0
+      - name: cpu
+        weight: 0.7
 - type: inflight-load-producer
+- type: prefix-cache-scorer
+  name: decode-prefix-scorer
+  parameters:
+    prefixMatchInfoProducerName: prefix-producer
+- type: active-request-scorer
+- name: metrics-source
+  type: metrics-data-source
+- name: metrics-extractor
+  type: core-metrics-extractor
+- type: concurrency-detector
+  name: decode-concurrency
+  parameters:
+    maxConcurrency: 28
+    endpointOverrides:
+    - matchLabels:
+        llm-d.ai/length-class: short
+      maxConcurrency: 48
 - type: length-class
   name: decode-length-class
   parameters:
-    thresholdPercentile: 50
+    thresholdPercentile: 25
     updateInterval: 10m
     loadLead: 4
-    loadRatio: 4
+    loadRatio: 3
+- type: metrics-data-source
+  name: isl-metrics-source
+  parameters:
+    scheme: "http"
+    path: "/metrics"
+    interval: 10s
 - type: max-score-picker
-schedulingProfiles:
-- name: default
-  plugins:
-  - pluginRef: decode-length-class
-    weight: 1
-  - pluginRef: max-score-picker
+- type: round-robin-fairness-policy
+- type: fcfs-ordering-policy
 dataLayer:
+  injectDefaults: false
   sources:
+  - pluginRef: endpoint-notification-source
+    extractors:
+    - pluginRef: prefix-producer
+  - pluginRef: metrics-source
+    extractors:
+    - pluginRef: metrics-extractor
   - pluginRef: isl-metrics-source
     extractors:
     - pluginRef: decode-length-class
+schedulingProfiles:
+- name: prefill
+  plugins:
+  - pluginRef: prefill-filter
+  - pluginRef: max-score-picker
+- name: decode
+  plugins:
+  - pluginRef: decode-filter
+  - pluginRef: decode-concurrency
+  # length-class weight = 1 + sum of the other scorer weights (1 + 1)
+  - pluginRef: decode-length-class
+    weight: 3
+  - pluginRef: decode-prefix-scorer
+    weight: 1
+  - pluginRef: active-request-scorer
+    weight: 1
+  - pluginRef: max-score-picker
+flowControl:
+  saturationDetector:
+    pluginRef: decode-concurrency
