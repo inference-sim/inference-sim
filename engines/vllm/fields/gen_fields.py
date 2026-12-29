@@ -7,8 +7,11 @@ which people edit. The generator refuses to write a list in which a derived name
 entry, or a status entry names a field vLLM does not have, so the list is complete by construction
 (VLM-3) and cannot carry a stale entry.
 
+fields.json is committed gzip-compressed, as fields.json.gz (SUB-13): oracle/goldengz.py store writes it,
+and --check reads either form.
+
 Usage:
-    go run ./cmd/writeas | python3 -I fields/gen_fields.py <vllm-source> fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin > fields.json
+    go run ./cmd/writeas | python3 -I fields/gen_fields.py <vllm-source> fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin | python3 -I oracle/goldengz.py store fields.json
     go run ./cmd/writeas | python3 -I fields/gen_fields.py <vllm-source> fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin --check fields.json
     python3 -I fields/gen_fields.py <vllm-source> fields/status.json --value-classes fields/value_classes.json
                                     (also write each modelled and proven-inert field's value_classes, VLM-3)
@@ -94,10 +97,26 @@ argument; that is work for the variable's issue, not a reason to leave it off th
 import argparse
 import ast
 import difflib
+import importlib.util
 import json
 import os
 import re
 import sys
+
+
+def _load_goldengz():
+    """oracle/goldengz.py, which reads a file committed as itself or as <name>.gz (fields.json is
+    committed gzipped, SUB-13). -I keeps the script's directory off sys.path, so it is loaded by path."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "oracle", "goldengz.py")
+    spec = importlib.util.spec_from_file_location("goldengz", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit("gen_fields: cannot load %s" % path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+goldengz = _load_goldengz()
 
 ENGINE_KIND = "vllm"
 
@@ -868,8 +887,7 @@ def main(argv):
             placements = json.load(f)["fields"]
     out = render(build(a.vllm_source, status, classes, placements))
     if a.check:
-        with open(a.check, encoding="utf-8") as f:
-            have = f.read()
+        have = goldengz.read_bytes(a.check).decode("utf-8")
         if have != out:
             sys.stdout.writelines(difflib.unified_diff(
                 have.splitlines(True), out.splitlines(True), a.check, "generated"))

@@ -168,6 +168,14 @@ type GlobalShape struct {
 	// checkpoint's).
 	QuantMethod string `yaml:"quant_method,omitempty"`
 
+	// QuantBlock is the quantization_config.weight_block_size the checkpoint declares, [rows,
+	// columns] of the weight elements one stored scale covers: [128, 128] for a block-FP8 checkpoint,
+	// [1, 32] for MXFP8. Empty when the checkpoint declares none. Like QuantMethod it is a fact of
+	// the checkpoint, not of what is resident: WeightScale states the resident layout, which an
+	// engine may expand at load (DeepSeek-V4.1 ships [32, 32] blocks and holds one scale per 1 x 32).
+	// An engine that keys a layout on the checkpoint's block reads it here.
+	QuantBlock []int `yaml:"quant_block,omitempty"`
+
 	// PipelineBoundaryBytesPerToken is what one token costs to hand from one pipeline
 	// stage to the next: the intermediate tensors the engine sends at a stage boundary.
 	// Zero means vLLM's standard pair, hidden_states and residual, each one hidden-width

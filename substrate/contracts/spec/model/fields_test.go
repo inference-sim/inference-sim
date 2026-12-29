@@ -187,6 +187,10 @@ func TestV41FieldRejects(t *testing.T) {
 		{"bias on an attention node", "only a GEMM or GroupedGEMM", func(g *Graph) { source(g)[1].BiasDType = DTypeBF16 }},
 		{"bias of an unknown dtype", "bias_dtype: \"nope\" is not a recognized dtype", func(g *Graph) { source(g)[0].BiasDType = "nope" }},
 		{"zero scale group", "global.weight_scale.elements: must be positive", func(g *Graph) { g.Global.WeightScale.Elements = 0 }},
+		// The checkpoint's quantization block.
+		{"block of one size", "global.quant_block: must be two positive sizes", func(g *Graph) { g.Global.QuantBlock = []int{128} }},
+		{"block of three sizes", "global.quant_block: must be two positive sizes", func(g *Graph) { g.Global.QuantBlock = []int{1, 32, 32} }},
+		{"block of a zero size", "global.quant_block: must be two positive sizes", func(g *Graph) { g.Global.QuantBlock = []int{0, 128} }},
 		// Aliases.
 		{"alias on an attention node", "only a GEMM or Gather", func(g *Graph) { source(g)[1].Aliases = "head.lm_head" }},
 		{"malformed alias", "must be <layer kind>.<role>", func(g *Graph) { g.Speculator.Head[0].Aliases = "lm_head" }},
@@ -576,5 +580,20 @@ func TestBaseCapabilityFamilies(t *testing.T) {
 		if p := g.Validate(); p.OK() || !strings.Contains(p.Error(), c.want) {
 			t.Errorf("%s: want %q, got:\n%s", c.name, c.want, p.Error())
 		}
+	}
+}
+
+// A graph's checkpoint block validates as two positive sizes, and a copy of the graph owns its own:
+// a served graph an engine adjusts per chip must not write the catalog's.
+func TestQuantBlockValidatesAndIsCopiedWithTheGraph(t *testing.T) {
+	g := validGraph()
+	g.Global.QuantBlock = []int{128, 128}
+	if p := g.Validate(); !p.OK() {
+		t.Fatalf("a [128, 128] block: %s", p.Error())
+	}
+	c := g.clone()
+	c.Global.QuantBlock[0] = 1
+	if g.Global.QuantBlock[0] != 128 {
+		t.Errorf("writing the copy's block wrote the graph's: %v", g.Global.QuantBlock)
 	}
 }

@@ -29,7 +29,7 @@
 // Usage, from engines/sglang:
 //
 //	go run ./cmd/writeas [-status fields/status.json] | python3 -I fields/gen_fields.py <source> fields/status.json \
-//	    --value-classes fields/value_classes.json --write-as /dev/stdin > fields.json
+//	    --value-classes fields/value_classes.json --write-as /dev/stdin | python3 -I oracle/goldengz.py store fields.json
 package main
 
 import (

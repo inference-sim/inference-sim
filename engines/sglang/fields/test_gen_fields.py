@@ -4,6 +4,7 @@
 Run: python3 -I fields/test_gen_fields.py
 """
 
+import gzip
 import io
 import json
 import os
@@ -316,6 +317,21 @@ class GenFieldsTest(unittest.TestCase):
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(gen_fields.main([self.src, sp, "--check", good]), 1)
 
+
+    def test_check_mode_reads_the_gzipped_file(self):
+        # fields.json is committed as fields.json.gz (SUB-13); --check names the plain path.
+        st = status_for(self.src, ["SGLANG_DYN"])
+        with tempfile.TemporaryDirectory() as d:
+            sp = os.path.join(d, "status.json")
+            with open(sp, "w") as f:
+                json.dump(st, f)
+            good = os.path.join(d, "fields.json")
+            text = gen_fields.render(gen_fields.build(self.src, st))
+            for body, want in ((text, 0), (text.replace('"page_size"', '"page_size_renamed"'), 1)):
+                with gzip.open(good + ".gz", "wt", encoding="utf-8") as f:
+                    f.write(body)
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    self.assertEqual(gen_fields.main([self.src, sp, "--check", good]), want)
 
 if __name__ == "__main__":
     unittest.main()

@@ -278,3 +278,4 @@ head:
   role: lm_head
   n: 202048
   k: 5120
+  weight_dtype: bf16

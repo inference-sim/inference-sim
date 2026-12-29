@@ -238,8 +238,8 @@ def main(argv: list) -> int:
     import gen_classes
 
     base = os.path.dirname(HERE)
-    with open(os.path.join(base, "fields.json")) as f:
-        entry = next(x for x in json.load(f)["fields"] if x["name"] == proof["field"])
+    entry = next(x for x in gen_classes.read_json(os.path.join(base, "fields.json"))["fields"]
+                 if x["name"] == proof["field"])
     reads = gen_classes.reads_of(root, entry)
     proof["reads"] = proof.get("reads") or reads
     observed = observe(root, proof, reads)
