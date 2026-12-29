@@ -163,25 +163,7 @@ func newStewardRun(t *testing.T) *stewardRun {
 		Licence: ledger.Licence{SPDX: "CC-BY-4.0", Evidence: []ledger.LicenceQuote{{URL: "https://github.com/example-accelerators/npu-data/blob/" + rev + "/LICENSE",
 			SHA256: strings.Repeat("a", 64), Lines: "1", Quote: "Creative Commons Attribution 4.0"}}},
 	}}})
-	// One training measurement at every configuration of the space.
-	sp, err := contracts.LoadMeasurementSpace(s.path("catalog/stewardship/spaces/example-npu-vllm-v1.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var units []ledger.Unit
-	for i, c := range sp.Configurations() {
-		id := ledger.SpaceRoleKey("example-npu", "vllm", c)
-		rk, _ := ledger.ID(id)
-		id["record"], id["concurrency"] = i, c.Concurrency
-		uid, _ := ledger.ID(id)
-		units = append(units, ledger.Unit{UnitID: uid, RoleKey: rk, Identity: id, Measurements: []ledger.Measurement{{Record: fmt.Sprint(i),
-			Measured: fmt.Sprintf("%064x", i+1), Duplicates: []string{}, Merged: []ledger.MergedRecord{}, Recorded: map[string]any{}}}})
-	}
-	var gz bytes.Buffer
-	if err := ledger.EncodeUnits(&gz, units); err != nil {
-		t.Fatal(err)
-	}
-	s.write("catalog/ledger/units/"+e2eSource+".jsonl.gz", gz.String())
+	units := s.writeUnits("example-npu", e2eSource, 1)
 
 	defaults, err := os.ReadFile(filepath.Join("..", "..", "..", "registry", "gates", "defaults.yaml"))
 	if err != nil {
@@ -1115,6 +1097,31 @@ func TestAnEarlierPartitionsGridsStillCount(t *testing.T) {
 }
 
 // addSource adds a second source stewarded for example-npu, under the same rule.
+// writeUnits writes the source's units: one training measurement at every configuration of the
+// chip's vllm space, their measured hashes counting from first; it returns them.
+func (s *stewardRun) writeUnits(chip, src string, first int) []ledger.Unit {
+	s.t.Helper()
+	sp, err := contracts.LoadMeasurementSpace(s.path("catalog/stewardship/spaces/" + chip + "-vllm-v1.yaml"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var units []ledger.Unit
+	for i, c := range sp.Configurations() {
+		id := ledger.SpaceRoleKey(chip, "vllm", c)
+		rk, _ := ledger.ID(id)
+		id["record"], id["concurrency"] = i, c.Concurrency
+		uid, _ := ledger.ID(id)
+		units = append(units, ledger.Unit{UnitID: uid, RoleKey: rk, Identity: id, Measurements: []ledger.Measurement{{Record: fmt.Sprint(i),
+			Measured: fmt.Sprintf("%064x", i+first), Duplicates: []string{}, Merged: []ledger.MergedRecord{}, Recorded: map[string]any{}}}})
+	}
+	var gz bytes.Buffer
+	if err := ledger.EncodeUnits(&gz, units); err != nil {
+		s.t.Fatal(err)
+	}
+	s.write("catalog/ledger/units/"+src+".jsonl.gz", gz.String())
+	return units
+}
+
 func (s *stewardRun) addSource(id string) {
 	s.t.Helper()
 	var cfg ledger.Config
@@ -1134,4 +1141,55 @@ func (s *stewardRun) addSource(id string) {
 	srcs.Sources = append(srcs.Sources, src)
 	s.writeYAML("catalog/ledger/ledger.yaml", cfg)
 	s.writeYAML("catalog/ledger/sources.yaml", srcs)
+}
+
+// A request is answered for its own chip and engine only (D12): with two stewarded chips, a
+// request for one draws no grid of the other, and the other's grid never answers it.
+func TestARequestIsAnsweredForItsOwnChip(t *testing.T) {
+	s := newStewardRun(t)
+	chip, err := os.ReadFile(s.path("catalog/hardware/example-npu.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write("catalog/hardware/example-npu2.yaml", string(chip))
+	s.write("catalog/stewardship/records/example.yaml", "kind: StewardshipRecord\norganization: Example Accelerators\n"+
+		"team: example-accelerators/stewards\ncontact: stewards@example.com\nchips: [example-npu, example-npu2]\nrefresh_window_releases: 1\n")
+	s.write("catalog/stewardship/spaces/example-npu2-vllm-v1.yaml",
+		strings.Replace(fmt.Sprintf(e2eSpace, e2eLayouts(60)), "chip: example-npu\n", "chip: example-npu2\n", 1))
+	s.addSource(e2eSource + "-2")
+	var srcs ledger.Sources
+	b, err := os.ReadFile(s.path("catalog/ledger/sources.yaml"))
+	if err != nil || yaml.Unmarshal(b, &srcs) != nil {
+		t.Fatal(err)
+	}
+	srcs.Sources[1].Stewarded = &ledger.Stewarded{Chip: "example-npu2"}
+	s.writeYAML("catalog/ledger/sources.yaml", srcs)
+	s.writeUnits("example-npu2", e2eSource+"-2", 1001)
+	published := s.times("published", "2027-01-04T00:00:00Z", []steward.Cut{{Version: "v1.1.0", At: "2027-01-03T00:00:00Z"}}, nil)
+	draw := func(name, at string) string {
+		out := s.path("scratch/" + name)
+		got := s.ledger("draw-grids", "-release", e2eRelease, "-commit", e2eCommit, "-draws", s.draws, "-at", at, "-times", published,
+			"-gates", s.gates(), "-out", out, s.ledgerDir())
+		s.commitGrids(out)
+		return got
+	}
+
+	s.drawRelease("2027-01-04T00:00:00Z", published)
+	d, err := steward.LoadDraws(s.draws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Grids) != 1 || d.Grids[0].Chip != "example-npu" {
+		t.Fatalf("a request for example-npu drew %+v", d.Grids)
+	}
+	s.write("catalog/"+steward.RequestsDir+"/example-npu2-vllm-1.yaml", "kind: ReleaseGridRequest\nchip: example-npu2\nengine: vllm\n")
+	if got := draw("npu2", "2027-01-05T00:00:00Z"); strings.Contains(got, "answered by") {
+		t.Errorf("example-npu2's request answered by another chip's grid: %s", got)
+	}
+	if d, err = steward.LoadDraws(s.draws); err != nil {
+		t.Fatal(err)
+	}
+	if g, ok := d.Answered("example-npu2-vllm-1"); !ok || g != "example-npu2-vllm-1" || len(d.Grids) != 2 {
+		t.Errorf("example-npu2's request answered by %q (%v), %d grid(s)", g, ok, len(d.Grids))
+	}
 }
