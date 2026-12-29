@@ -59,6 +59,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -573,12 +575,39 @@ func treeCitations(repo string) ([]Citation, error) {
 			continue
 		}
 		src, err := os.ReadFile(f)
-		if err != nil || isBinary(src) {
+		if err != nil {
 			continue
 		}
-		out = append(out, Citations(repo, f, src)...)
+		cites, err := fileCitations(repo, f, src)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, cites...)
 	}
 	return out, nil
+}
+
+// fileCitations is the citations in one tracked file. A list committed compressed (SUB-13) is
+// read decompressed, and one that does not decompress is an error, not a file with no citations.
+func fileCitations(repo, f string, src []byte) ([]Citation, error) {
+	if strings.HasSuffix(f, ".gz") && isList(strings.TrimSuffix(f, ".gz")) {
+		var err error
+		if src, err = gunzip(src); err != nil {
+			return nil, fmt.Errorf("%s: %v", f, err)
+		}
+	}
+	if isBinary(src) {
+		return nil, nil
+	}
+	return Citations(repo, f, src), nil
+}
+
+func gunzip(b []byte) ([]byte, error) {
+	z, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(z)
 }
 
 func isBinary(b []byte) bool {

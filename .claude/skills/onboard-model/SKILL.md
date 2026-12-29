@@ -294,18 +294,24 @@ afterthought:**
    (`LicenseRef-opt-175b`) forbids redistribution, so its directory holds only `graph.yaml` and
    `model.yaml` (`minimax-m2.7` is another). Open access on HF is not evidence that
    redistributing the file itself is licensed. Hash-pinning the config does not by itself
-   require shard pins: `headers`/`shard_index` are for a checkpoint whose `config.json` doesn't
-   state its quantization (step 3; `substrate/contracts/spec/model/identity.go:54-65`), a
-   separate question from licensing — `opt-350m` and `minimax-m2.7` both pin none.
-3. **Separately, check whether `config.json` (or its absence) actually determines the
-   checkpoint's stored weight widths.** Some checkpoints (ModelOpt, compressed-tensors, and
-   others) quantize without `config.json` saying so at all — the real widths live in a separate
-   quant-config file (e.g. `hf_quant_config.json`) and each shard's safetensors header, which
-   then need pinning by hash regardless of whether `config.json` itself is committed.
-   `substrate/catalog/models/deepseek-r1-0528-fp4-v2/model.yaml` is
-   that precedent. Skipping this for a quantized checkpoint silently prices it as BF16 — check
-   for this explicitly, don't assume a successfully-parsed `config.json` is sufficient just
-   because it parses.
+   require shard pins: `headers`/`shard_index` are for a checkpoint whose `config.json` alone
+   does not give the deriver its stored widths or tensor shapes (step 3;
+   `substrate/contracts/spec/model/identity.go:54-65`), a separate question from licensing.
+   `opt-350m` and `minimax-m2.7` both pin none.
+3. **Separately, check whether `config.json` alone gives the deriver the checkpoint's stored
+   widths and tensor shapes** (`docs/workflows.md`, "Onboard a model", step 1). When it does
+   not, pin each shard's safetensors header and the shard index by hash, whether or not
+   `config.json` itself is committed. That covers three cases:
+   - a quantized checkpoint whose `config.json` states no quantization: the widths live in a
+     separate quant-config file (such as `hf_quant_config.json`) and the shard headers
+     (`deepseek-r1-0528-fp4-v2`);
+   - a checkpoint whose stated quantization does not cover every tensor (`inkling-2-small`: its
+     `config.json` states ModelOpt NVFP4, but the deriver refuses it without the headers);
+   - a shape only the tensors hold (the n-gram embedding of `qwen3.8-flash-next`).
+
+   A checkpoint whose `config.json` gives all of these, quantized or not, pins none (`opt-350m`).
+   Skipping this for a quantized checkpoint silently prices it at the wrong width. Check it
+   explicitly, rather than assuming a `config.json` that parses is sufficient.
 
 Only then derive the graph — and the two licence cases from step 2 derive differently; this was
 verified directly (`python3 scripts/derive_graph.py --model <name>` and `--check --fetched

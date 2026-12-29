@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
@@ -75,9 +77,48 @@ func checkHy4FlashKV(t *testing.T, m *Model, latent int) {
 	}
 }
 
+// The 64-key page spans 256 tokens. Keys and latents share a block table when their
+// block sizes agree (vllm/models/hy_v4_flash/common/indexpool_cache.py:134-145,
+// vllm/v1/core/kv_cache_planning.py:141-150,776-896@3b3ffc97).
+func TestHy4FlashIndexPoolSharesLatentGroupAtEngineBlockSize(t *testing.T) {
+	m, err := openHy4Flash(t, "h200", 4, 32768, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ blockSize, wantFull int }{
+		{64, 2}, {128, 2}, {256, 1}, {512, 1},
+	} {
+		t.Run(itoa(tc.blockSize), func(t *testing.T) {
+			e := m.engine
+			e.BlockSize = tc.blockSize
+			runs, err := kvLayersOf(m.graph, m.k.Deployment(), e, m.serving(""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			layers := make([]vllm.KVLayerRun, len(runs))
+			for i, r := range runs {
+				layers[i] = vllm.KVLayerRun(r)
+			}
+			groups, err := vllm.KVGroupsWith(layers, kv.GroupOptions{BlockSize: tc.blockSize})
+			if err != nil {
+				t.Fatal(err)
+			}
+			full := 0
+			for _, g := range groups {
+				if g.Kind == kv.FullAttention {
+					full++
+				}
+			}
+			if full != tc.wantFull {
+				t.Errorf("got %d full-attention groups, want %d", full, tc.wantFull)
+			}
+		})
+	}
+}
+
 // A stage with just the first DSA layer still registers the keys before the latent
 // (vllm/models/hy_v4_flash/nvidia/attention.py:167-180@3b3ffc97). A 512-token engine
-// block holds two 64-key pages.
+// block holds two 64-key pages, so both runs use the engine's block size.
 func TestHy4FlashDSAOnlyStageKeepsBothCaches(t *testing.T) {
 	m, err := openHy4Flash(t, "h200", 4, 32768, "")
 	if err != nil {
@@ -91,8 +132,8 @@ func TestHy4FlashDSAOnlyStageKeepsBothCaches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != 2 || runs[0].Spec != "mla" || runs[0].HeadSize != 132 || runs[0].BlockSize != 512 ||
-		runs[1].Spec != "mla" || runs[1].HeadSize != 1152 {
+	if len(runs) != 2 || runs[0].Spec != "mla" || runs[0].HeadSize != 132 || runs[0].BlockSize != 0 ||
+		runs[1].Spec != "mla" || runs[1].HeadSize != 1152 || runs[1].BlockSize != 0 {
 		t.Errorf("got %+v, want an IndexPool key cache followed by a bf16 latent", runs)
 	}
 }

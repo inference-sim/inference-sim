@@ -533,8 +533,12 @@ func hy4IndexPoolRun(c model.Cache, e engineconfig.Engine) KVLayerRun {
 	}
 	ring := ratio * nextPowerOfTwo((ratio+numSpec+ratio-1)/ratio)
 	block := lcm64(int64(max(e.BlockSize, 1)), int64(64*ratio))
-	return KVLayerRun{Count: 1, Spec: "mla", NumKVHeads: 1, HeadSize: c.BytesPerEntry, ElemBytes: 1,
+	r := KVLayerRun{Count: 1, Spec: "mla", NumKVHeads: 1, HeadSize: c.BytesPerEntry, ElemBytes: 1,
 		TokensPerState: ratio, BlockSize: int(lcm64(block, int64(ring)))}
+	if r.BlockSize == e.BlockSize {
+		r.BlockSize = 0 // Use the same engine default as the latent so they share a block table.
+	}
+	return r
 }
 
 // windowedMLARecord is the latent record, in bytes a token, of a sparse-MLA layer in a stack with
