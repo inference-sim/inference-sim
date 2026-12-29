@@ -57,3 +57,7 @@ func (e *Engine) AdapterCapacity() int {
 	}
 	return e.adapterCache.Capacity()
 }
+
+// AdapterBatchLimit returns the number of distinct adapters that can run in one batch
+// (max_loras), or zero when LoRA is disabled.
+func (e *Engine) AdapterBatchLimit() int { return e.maxLoRAs }

@@ -484,13 +484,21 @@ func (d *EngineDriver) ResidentAdapterIDs() []string {
 	return nil
 }
 
-// AdapterCapacity is the engine's resident LoRA adapter slots, for an engine that reports them;
-// 0 otherwise.
+// AdapterCapacity returns the engine's LoRA cache capacity, or zero if unavailable.
 func (d *EngineDriver) AdapterCapacity() int {
 	if a, ok := d.eng.(interface{ AdapterCapacity() int }); ok {
 		return a.AdapterCapacity()
 	}
 	return 0
+}
+
+// AdapterBatchLimit returns the maximum number of distinct adapters per batch.
+// Engines that report a single capacity use it for both the cache and the batch.
+func (d *EngineDriver) AdapterBatchLimit() int {
+	if a, ok := d.eng.(interface{ AdapterBatchLimit() int }); ok {
+		return a.AdapterBatchLimit()
+	}
+	return d.AdapterCapacity()
 }
 
 // AdapterPins is how many of the engine's requests pin each LoRA adapter's resident slot, for an
