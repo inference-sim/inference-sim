@@ -154,13 +154,13 @@ jobs:
           path: ${{ runner.temp }}/published
           retention-days: 7
 
-  # The release grids (D12), drawn only on a steward's request: for each request under
-  # catalog/stewardship/requests for the newest published release, of an active stewarded chip
-  # and engine with no grid of that release yet, a release grid drawn from main's stewardship
-  # records and recorded at the commit the release's tag names, which must be on main
-  # (`ledger draw-grids` refuses an older release and draws a request once). The release bot
-  # commits the grids (catalog/stewardship/grids); nothing here pushes. With no request it draws
-  # nothing.
+  # The release grids (D12), drawn only on a steward's request: each unanswered request under
+  # catalog/stewardship/requests, of an active stewarded chip and engine, is answered once by a
+  # release grid of the newest published release, drawn from main's stewardship records and
+  # recorded at the commit the release's tag names, which must be on main; a grid of that release
+  # already drawn answers it instead (`ledger draw-grids` refuses an older release). The
+  # record-draws job records the grids and answers; the release bot commits the grids
+  # (catalog/stewardship/grids); nothing here pushes. With no request it draws nothing.
   release-grids:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.job == 'release-grids'))
     runs-on: ubuntu-latest
@@ -200,7 +200,7 @@ jobs:
           go run ./ledger/cmd/ledger draw-grids -release "$release" -commit "$commit" -draws "$RUNNER_TEMP/draws.yaml" \
             -issues "$RUNNER_TEMP/issues.json" -times "$RUNNER_TEMP/times.json" \
             -at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" -out "$RUNNER_TEMP/grids" catalog/ledger
-          echo "grids=$(find "$RUNNER_TEMP/grids" -name '*.yaml' 2> /dev/null | wc -l)" >> "$GITHUB_OUTPUT"
+          echo "grids=$(find "$RUNNER_TEMP/grids" -type f 2> /dev/null | wc -l)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: grids
@@ -208,9 +208,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The draws record (D12): appends the grids the release-grids job drew to draws.yaml on the
-  # branch stewardship-draws the moment they are drawn. It holds no seed; it is the only job that
-  # pushes, and pushes only that branch, with the deploy key of the environment "stewardship".
+  # The draws record (D12): appends the grids the release-grids job drew, and the requests they
+  # answer, to draws.yaml on the branch stewardship-draws the moment they are drawn. It holds no
+  # seed; it is the only job that pushes, and pushes only that branch, with the deploy key of the
+  # environment "stewardship".
   record-draws:
     needs: release-grids
     if: github.ref == 'refs/heads/main' && needs.release-grids.outputs.grids != '0'
@@ -232,4 +233,4 @@ jobs:
           name: grids
           path: ${{ runner.temp }}/grids
       - name: Record the grids drawn
-        run: ./ledger/stewardship-draws.sh record "$RUNNER_TEMP"/grids/*.yaml
+        run: ./ledger/stewardship-draws.sh record "$RUNNER_TEMP/grids"

@@ -18,7 +18,9 @@ type Approvals struct {
 	Kind string `yaml:"kind"`
 	// Head is the pull request's head commit: an approval of an earlier commit does not approve
 	// what merges.
-	Head    string   `yaml:"head"`
+	Head string `yaml:"head"`
+	// Author is the pull request's author.
+	Author  string   `yaml:"author"`
 	Reviews []Review `yaml:"reviews"`
 }
 
@@ -57,6 +59,36 @@ func LoadApprovals(p string) (*Approvals, error) {
 // approves, requests changes or was dismissed must approve the head commit, and login must hold
 // write access or more. A comment leaves an earlier approval standing.
 func (a *Approvals) Approved(login string) (string, bool) {
+	last, ok := a.standing(login)
+	if !ok {
+		return "", false
+	}
+	switch last.Permission {
+	case "admin", "maintain", "write":
+	default:
+		return "", false
+	}
+	at, err := time.Parse(time.RFC3339, last.SubmittedAt)
+	if err != nil {
+		return "", false
+	}
+	return at.UTC().Format(time.DateOnly), true
+}
+
+// ByTeam reports whether the pull request's author, or a person whose latest review that
+// approves, requests changes or was dismissed approves the head commit, is one of members.
+func (a *Approvals) ByTeam(members []string) bool {
+	for _, m := range members {
+		if _, ok := a.standing(m); ok || strings.EqualFold(m, a.Author) {
+			return true
+		}
+	}
+	return false
+}
+
+// standing returns login's latest review that approves, requests changes or was dismissed,
+// when it approves the head commit.
+func (a *Approvals) standing(login string) (Review, bool) {
 	var mine []Review
 	for _, r := range a.Reviews {
 		if strings.EqualFold(r.Login, login) && r.State != "COMMENTED" {
@@ -65,17 +97,8 @@ func (a *Approvals) Approved(login string) (string, bool) {
 	}
 	sort.SliceStable(mine, func(i, j int) bool { return mine[i].SubmittedAt < mine[j].SubmittedAt })
 	if len(mine) == 0 {
-		return "", false
+		return Review{}, false
 	}
 	last := mine[len(mine)-1]
-	switch last.Permission {
-	case "admin", "maintain", "write":
-	default:
-		return "", false
-	}
-	at, err := time.Parse(time.RFC3339, last.SubmittedAt)
-	if last.State != "APPROVED" || last.CommitID != a.Head || err != nil {
-		return "", false
-	}
-	return at.UTC().Format(time.DateOnly), true
+	return last, last.State == "APPROVED" && last.CommitID == a.Head
 }

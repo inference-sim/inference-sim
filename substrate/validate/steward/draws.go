@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"time"
 
 	validate "github.com/inference-sim/inference-sim/substrate/contracts/check"
@@ -22,6 +23,52 @@ const DrawsKind = "StewardshipDraws"
 type Draws struct {
 	Kind  string             `yaml:"kind"`
 	Grids []stewardship.Grid `yaml:"grids"`
+	// Answers name the release grid that answered each request for one (catalog/stewardship/
+	// requests): a request is answered once, and every release grid answers at least one.
+	Answers []Answer `yaml:"answers,omitempty"`
+}
+
+// Answer is the release grid that answered a request.
+type Answer struct {
+	Request string `yaml:"request" json:"request"`
+	Grid    string `yaml:"grid" json:"grid"`
+}
+
+// Answered reports whether request is answered, and by which grid.
+func (d *Draws) Answered(request string) (string, bool) {
+	for _, a := range d.Answers {
+		if a.Request == request {
+			return a.Grid, true
+		}
+	}
+	return "", false
+}
+
+// checkAnswers refuses a request answered twice, an answer by no recorded release grid of the
+// request's chip and engine, and a release grid that answers no request.
+func (d *Draws) checkAnswers() error {
+	grids := map[string]*stewardship.Grid{}
+	for i := range d.Grids {
+		grids[d.Grids[i].ID()] = &d.Grids[i]
+	}
+	var errs []error
+	seen, answering := map[string]bool{}, map[string]bool{}
+	for _, a := range d.Answers {
+		g := grids[a.Grid]
+		switch {
+		case seen[a.Request]:
+			errs = append(errs, fmt.Errorf("request %s is answered twice; a request is answered once (D12)", a.Request))
+		case g == nil || g.Type != stewardship.GridRelease || !strings.HasPrefix(a.Request, g.Chip+"-"+g.Engine+"-"):
+			errs = append(errs, fmt.Errorf("request %s is answered by %s, which is no recorded release grid of its chip and engine", a.Request, a.Grid))
+		}
+		seen[a.Request], answering[a.Grid] = true, true
+	}
+	for _, g := range d.Grids {
+		if g.Type == stewardship.GridRelease && !answering[g.ID()] {
+			errs = append(errs, fmt.Errorf("release grid %s answers no request; a release grid is drawn only on request (D12)", g.ID()))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // LoadDraws reads a draws record. An absent file is the empty record: nothing is drawn yet.
@@ -46,12 +93,15 @@ func LoadDraws(path string) (*Draws, error) {
 			errs = append(errs, fmt.Errorf("%s: grids[%d] %s: %v", path, i, d.Grids[i].ID(), p.All()))
 		}
 	}
+	if err := d.checkAnswers(); err != nil {
+		errs = append(errs, fmt.Errorf("%s: %w", path, err))
+	}
 	return d, errors.Join(errs...)
 }
 
-// Record appends grids to the record, refusing a grid id already recorded and a second release
-// grid of a chip and engine for one release (D12).
-func (d *Draws) Record(grids []*stewardship.Grid) error {
+// Record appends grids and answers to the record, refusing a grid id already recorded, a second
+// release grid of a chip and engine for one release, and answers checkAnswers refuses (D12).
+func (d *Draws) Record(grids []*stewardship.Grid, answers []Answer) error {
 	for _, g := range grids {
 		for _, r := range d.Grids {
 			if r.ID() == g.ID() {
@@ -62,6 +112,11 @@ func (d *Draws) Record(grids []*stewardship.Grid) error {
 			}
 		}
 		d.Grids = append(d.Grids, *g)
+	}
+	d.Answers = append(d.Answers, answers...)
+	if err := d.checkAnswers(); err != nil {
+		d.Grids, d.Answers = d.Grids[:len(d.Grids)-len(grids)], d.Answers[:len(d.Answers)-len(answers)]
+		return err
 	}
 	return nil
 }

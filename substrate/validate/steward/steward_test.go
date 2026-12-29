@@ -1,6 +1,7 @@
 package steward
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -236,19 +237,19 @@ func TestCheckSpacesAgainstBase(t *testing.T) {
 		t.Errorf("a changed and a removed version: %v", err)
 	}
 	// A merged request for a release grid is kept as merged.
-	req := []byte("kind: ReleaseGridRequest\nchip: example-npu\nengine: vllm\nrelease: v1.1.0\n")
+	req := []byte("kind: ReleaseGridRequest\nchip: example-npu\nengine: vllm\n")
 	for _, dir := range []string{base, cand} {
 		if err := os.MkdirAll(filepath.Join(dir, RequestsDir), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, RequestsDir, "example-npu-vllm-v1.1.0.yaml"), req, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, RequestsDir, "example-npu-vllm-1.yaml"), req, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Remove(filepath.Join(cand, RequestsDir, "example-npu-vllm-v1.1.0.yaml")); err != nil {
+	if err := os.Remove(filepath.Join(cand, RequestsDir, "example-npu-vllm-1.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckSpacesAgainstBase(base, cand); err == nil || !strings.Contains(err.Error(), "example-npu-vllm-v1.1.0.yaml: removed") {
+	if err := CheckSpacesAgainstBase(base, cand); err == nil || !strings.Contains(err.Error(), "example-npu-vllm-1.yaml: removed") {
 		t.Errorf("a removed request: %v", err)
 	}
 	ledgerOnly := t.TempDir()
@@ -344,15 +345,29 @@ func TestOnlyARecordedDrawIsAGrid(t *testing.T) {
 	}
 	g := *st.Grids()[0]
 	d := &Draws{Kind: DrawsKind}
-	if err := d.Record([]*stewardship.Grid{&g}); err != nil {
+	req := func(n int) string { return fmt.Sprintf("%s-%s-%d", g.Chip, g.Engine, n) }
+	// A release grid answers a request, and a request is answered once (D12).
+	if err := d.Record([]*stewardship.Grid{&g}, nil); err == nil || !strings.Contains(err.Error(), "answers no request") {
+		t.Errorf("a release grid answering no request: %v", err)
+	}
+	if err := d.Record([]*stewardship.Grid{&g}, []Answer{{req(1), g.ID()}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Record([]*stewardship.Grid{&g}); err == nil {
+	if err := d.Record(nil, []Answer{{req(1), g.ID()}}); err == nil || !strings.Contains(err.Error(), "answered twice") {
+		t.Errorf("a request answered twice: %v", err)
+	}
+	if err := d.Record(nil, []Answer{{"other-chip-vllm-1", g.ID()}}); err == nil || !strings.Contains(err.Error(), "no recorded release grid of its chip and engine") {
+		t.Errorf("an answer by a grid of another chip: %v", err)
+	}
+	if err := d.Record(nil, []Answer{{req(2), g.ID()}}); err != nil {
+		t.Errorf("a second request answered by the grid already drawn: %v", err)
+	}
+	if err := d.Record([]*stewardship.Grid{&g}, nil); err == nil {
 		t.Error("a grid was recorded twice")
 	}
 	second := g
 	second.Index++
-	if err := d.Record([]*stewardship.Grid{&second}); err == nil || !strings.Contains(err.Error(), "a release draws one") {
+	if err := d.Record([]*stewardship.Grid{&second}, []Answer{{req(3), second.ID()}}); err == nil || !strings.Contains(err.Error(), "a release draws one") {
 		t.Errorf("a second release grid for %s: %v", g.Judges, err)
 	}
 	for name, c := range map[string]struct {
@@ -417,36 +432,79 @@ func TestTheApproverIsTheGitHubReviewer(t *testing.T) {
 	}
 }
 
-// D12: a request for a release grid names a stewarded chip, an engine with a space in force and
-// a release version, under the file name they give.
-func TestARequestNamesAStewardedSpace(t *testing.T) {
+// D12: a request for a release grid names a stewarded chip and an engine with a space in force,
+// under <chip>-<engine>-<n>.yaml with n counting from 1, and a new one is the steward team's: its
+// pull request's author or a standing approver of its head commit is on the chip's team (LIF-8).
+func TestARequestNamesAStewardedSpaceAndIsTheTeams(t *testing.T) {
 	root, in := fixture(t, "ok")
-	write := func(name, body string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Join(root, RequestsDir), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, RequestsDir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	body := func(chip, engine string) string {
+		return "kind: ReleaseGridRequest\nchip: " + chip + "\nengine: " + engine + "\n"
 	}
-	for _, c := range []struct{ name, file, body, want string }{
-		{"requested", "example-npu-vllm-v1.1.0.yaml", "kind: ReleaseGridRequest\nchip: example-npu\nengine: vllm\nrelease: v1.1.0\n", ""},
-		{"another chip", "h100-vllm-v1.1.0.yaml", "kind: ReleaseGridRequest\nchip: h100\nengine: vllm\nrelease: v1.1.0\n", "is in no stewardship record"},
-		{"another engine", "example-npu-sglang-v1.1.0.yaml", "kind: ReleaseGridRequest\nchip: example-npu\nengine: sglang\nrelease: v1.1.0\n", "has no measurement space"},
-		{"not a release", "example-npu-vllm-next.yaml", "kind: ReleaseGridRequest\nchip: example-npu\nengine: vllm\nrelease: next\n", "is not a release version"},
-		{"misnamed", "example-npu-vllm-v9.yaml", "kind: ReleaseGridRequest\nchip: example-npu\nengine: vllm\nrelease: v1.1.0\n", "the file is example-npu-vllm-v9.yaml"},
-	} {
+	write := func(files map[string]string) {
+		t.Helper()
 		if err := os.RemoveAll(filepath.Join(root, RequestsDir)); err != nil {
 			t.Fatal(err)
 		}
-		write(c.file, c.body)
+		if err := os.MkdirAll(filepath.Join(root, RequestsDir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, b := range files {
+			if err := os.WriteFile(filepath.Join(root, RequestsDir, name), []byte(b), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	npu := body("example-npu", "vllm")
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"requested", map[string]string{"example-npu-vllm-1.yaml": npu, "example-npu-vllm-2.yaml": npu}, ""},
+		{"another chip", map[string]string{"h100-vllm-1.yaml": body("h100", "vllm")}, "is in no stewardship record"},
+		{"another engine", map[string]string{"example-npu-sglang-1.yaml": body("example-npu", "sglang")}, "has no measurement space"},
+		{"misnamed", map[string]string{"example-npu-vllm-v1.yaml": npu}, "the file is example-npu-vllm-v1.yaml"},
+		{"zero-padded", map[string]string{"example-npu-vllm-01.yaml": npu}, "the file is example-npu-vllm-01.yaml"},
+		{"a gap", map[string]string{"example-npu-vllm-1.yaml": npu, "example-npu-vllm-3.yaml": npu}, "have no request 2"},
+	} {
+		write(c.files)
 		files, err := Check(root, in)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got := lines(files); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+
+	// The approval check: the author or a standing approver is on the team now.
+	write(map[string]string{"example-npu-vllm-1.yaml": npu})
+	in.Membership = &Membership{Kind: "TeamMembership", Teams: []Team{{Team: "example-accelerators/stewards", Members: []string{"example-engineer"},
+		Departed: []Departure{{Login: "example-former-member", Left: "2026-10-01"}}}}}
+	in.Base = t.TempDir()
+	head := strings.Repeat("ab", 20)
+	approve := func(login, commit string) Review {
+		return Review{Login: login, State: "APPROVED", SubmittedAt: "2026-12-02T10:00:00Z", CommitID: commit, Permission: "read"}
+	}
+	for _, c := range []struct {
+		name    string
+		author  string
+		reviews []Review
+		ok      bool
+	}{
+		{"by a team member", "example-engineer", nil, true},
+		{"approved by a team member", "example-maintainer", []Review{approve("example-engineer", head)}, true},
+		{"by a maintainer alone", "example-maintainer", []Review{approve("example-maintainer", head)}, false},
+		{"approved by a former member", "example-maintainer", []Review{approve("example-former-member", head)}, false},
+		{"approved at an earlier commit", "example-maintainer", []Review{approve("example-engineer", strings.Repeat("cd", 20))}, false},
+	} {
+		in.Approvals = &Approvals{Kind: ApprovalsKind, Head: head, Author: c.author, Reviews: c.reviews}
+		files, err := Check(root, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lines(files); strings.Contains(got, "is a member of") == c.ok {
+			t.Errorf("%s: %q", c.name, got)
 		}
 	}
 }

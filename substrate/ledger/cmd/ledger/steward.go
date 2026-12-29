@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -68,13 +69,14 @@ func useGrids(a *ledger.Assigner, l *ledger.Ledger, timesPath string) error {
 	return a.UseGrids(l.Stewards, times)
 }
 
-// cmdDrawGrids draws the release grid of each active stewarded chip and engine whose steward
-// requested one for the release (catalog/stewardship/requests), or a pre-registered candidate's
-// grid, and writes each to -out as <grid id>.yaml. The drawing workflow appends them to the
-// draws record at once (record-draws); the release bot or a maintainer then commits copies under
-// catalog/stewardship/grids/. The used keys, the next index and the budget are counted from the
-// record, and a release already drawn for a chip and engine is not drawn again, so a request
-// is answered once.
+// cmdDrawGrids answers each unanswered request for a release grid (catalog/stewardship/requests)
+// of an active stewarded chip and engine with the chip and engine's release grid of -release,
+// the newest published release, drawing it when there is none yet; or draws a pre-registered
+// candidate's grid. It writes each grid to -out as <grid id>.yaml and the answers to
+// -out/answers.json. The drawing workflow appends both to the draws record at once
+// (record-draws); the release bot or a maintainer then commits the grids under
+// catalog/stewardship/grids/. The used keys, the next index, the budget and the answered
+// requests are counted from the record.
 func cmdDrawGrids(args []string, stdout io.Writer) error {
 	fs := flags("draw-grids")
 	release := fs.String("release", "", "the release version (vX.Y.Z) the grids judge")
@@ -129,6 +131,7 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 		return a.DrawGrid(ledger.GridDraw{Type: t, Space: sp, Index: index, Judges: judges, Commit: c, Candidate: cand, DrawnAt: drawnAt, Points: points}, used)
 	}
 	var grids []*stewardship.Grid
+	var answers []steward.Answer
 	if *release != "" {
 		// One draw per release, of the newest: an older release's grid would judge prices a
 		// newer one already published.
@@ -139,10 +142,10 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 		if n := times.Newest(); n != *release {
 			return fmt.Errorf("%s is not the newest published release (%q); release grids are drawn only for it (D12)", *release, n)
 		}
-		drawn := map[string]bool{}
+		drawn := map[string]string{}
 		for _, g := range draws.Grids {
 			if g.Type == stewardship.GridRelease && g.Judges == *release {
-				drawn[g.Chip+"/"+g.Engine] = true
+				drawn[g.Chip+"/"+g.Engine] = g.ID()
 			}
 		}
 		plan := &ledger.RefreshPlan{}
@@ -155,7 +158,23 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 			}
 		}
 		for _, sp := range st.InForce() {
-			if r, ok := st.Steward(sp.Chip); !ok || r.Inactive || !st.Requested(sp.Chip, sp.Engine, *release) || drawn[sp.Chip+"/"+sp.Engine] {
+			var pending []string
+			for _, q := range st.Requests {
+				if _, done := draws.Answered(q.ID); q.Request.Chip == sp.Chip && q.Request.Engine == sp.Engine && !done {
+					pending = append(pending, q.ID)
+				}
+			}
+			if r, ok := st.Steward(sp.Chip); !ok || r.Inactive || len(pending) == 0 {
+				continue
+			}
+			answer := func(grid string) {
+				for _, q := range pending {
+					answers = append(answers, steward.Answer{Request: q, Grid: grid})
+				}
+			}
+			if id := drawn[sp.Chip+"/"+sp.Engine]; id != "" {
+				answer(id)
+				_, _ = fmt.Fprintf(stdout, "%s answered by %s, the release grid of %s already drawn\n", strings.Join(pending, ", "), id, *release)
 				continue
 			}
 			if plan.IsInactive(sp.Chip) {
@@ -171,6 +190,7 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 				return err
 			}
 			grids = append(grids, g)
+			answer(g.ID())
 		}
 	} else {
 		times, err := loadTimes(*timesPath)
@@ -203,12 +223,21 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 		}
 		grids = append(grids, g)
 	}
-	if len(grids) == 0 {
+	if len(grids) == 0 && len(answers) == 0 {
 		_, _ = fmt.Fprintln(stdout, "no grid drawn")
 		return nil
 	}
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		return err
+	}
+	if len(answers) > 0 {
+		b, err := json.Marshal(answers)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(*out, "answers.json"), b, 0o644); err != nil {
+			return err
+		}
 	}
 	for _, g := range grids {
 		b, err := yamlBytes(g, "# Drawn by the "+map[stewardship.GridType]string{stewardship.GridRelease: "release", stewardship.GridCandidate: "gate"}[g.Type]+" job (design D12). Do not edit.\n")
@@ -228,8 +257,19 @@ func cmdDrawGrids(args []string, stdout io.Writer) error {
 func cmdRecordDraws(args []string, stdout io.Writer) error {
 	fs := flags("record-draws")
 	record := fs.String("record", "", "the StewardshipDraws record to append to (absent: a new record)")
+	answersPath := fs.String("answers", "", "the answers draw-grids wrote (answers.json), when it wrote any")
 	if err := fs.Parse(args); err != nil || *record == "" {
-		return usageError{"usage: ledger record-draws -record FILE GRID..."}
+		return usageError{"usage: ledger record-draws -record FILE [-answers FILE] GRID..."}
+	}
+	var answers []steward.Answer
+	if *answersPath != "" {
+		b, err := os.ReadFile(*answersPath)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(b, &answers); err != nil {
+			return fmt.Errorf("%s: %w", *answersPath, err)
+		}
 	}
 	d, err := steward.LoadDraws(*record)
 	if err != nil {
@@ -243,14 +283,14 @@ func cmdRecordDraws(args []string, stdout io.Writer) error {
 		}
 		grids = append(grids, g)
 	}
-	if err := d.Record(grids); err != nil {
+	if err := d.Record(grids, answers); err != nil {
 		return err
 	}
 	b, err := yamlBytes(d, "# The record of every grid drawn (design D12), appended by the drawing jobs. Do not edit.\n")
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(stdout, "recorded %d grid(s), %d in all\n", len(grids), len(d.Grids))
+	_, _ = fmt.Fprintf(stdout, "recorded %d grid(s) and %d answer(s), %d grid(s) in all\n", len(grids), len(answers), len(d.Grids))
 	return os.WriteFile(*record, b, 0o644)
 }
 

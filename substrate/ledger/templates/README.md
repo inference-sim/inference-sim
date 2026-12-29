@@ -16,20 +16,25 @@ A grid is a set of configurations of the space in force, drawn from the partitio
 which the steward measures. Nobody chooses it, and nothing about it can be known before the draw.
 
 - **Release grid.** A release grid is drawn only when the steward asks for one, by a pull
-  request adding `catalog/stewardship/requests/<chip>-<engine>-<release>.yaml`:
+  request adding `catalog/stewardship/requests/<chip>-<engine>-<n>.yaml`, `n` counting from 1
+  with no gap (the next request of the chip and engine takes the next number):
 
   ```yaml
   kind: ReleaseGridRequest
   chip: example-npu
   engine: vllm
-  release: v1.1.0   # the newest published release
   ```
 
-  CI checks the chip is stewarded and the engine has a space in force; a merged request is never
+  A request names no release. CI checks the chip is stewarded and the engine has a space in
+  force, and the stewardship-approval check (below) that the pull request's author or a standing
+  approver of its head commit is a member of the chip's steward team; a merged request is never
   changed or removed. Each night, and when dispatched, the release-grids job
-  (`.github/workflows/ledger.yml`) draws one grid for each request of the newest published
-  release, from main's stewardship records, once per chip, engine and release; a request for an
-  older release draws nothing, so ask again for the newest. A steward who does not ask owes
+  (`.github/workflows/ledger.yml`) answers each unanswered request once, with a release grid of
+  the newest release published at the draw, drawn from main's stewardship records; a release
+  that ships between the merge and the draw is the one drawn. When the chip and engine already
+  have a grid of that release, it answers the request and no second grid is drawn. The draws
+  record names the grid that answers each request, and CI refuses a request answered twice or a
+  release grid that answers none. A steward who does not ask owes
   nothing: no grid is drawn, nothing lapses, and the chip keeps its level while the releases move
   none of its prices (section 4). A measured attempt on a release grid is a prospective anchor
   unit of the release. It judges the release version (`vX.Y.Z`), so the dashboard scores the
@@ -224,6 +229,10 @@ that closes with no lapse starts the count again. Inactivity comes only from ite
 requesting no grid is never a lapse. The
 nightly also records each team's members and departures on the `stewardship-state` branch,
 which the catalog check reads.
+
+A request for a release grid is the steward team's: its pull request's author, or a reviewer
+whose standing APPROVED review GitHub holds on its head commit, is a member of the chip's team in
+the nightly's record, judged by the same check.
 
 A new space's approver is the maintainer whose standing APPROVED review GitHub holds on the pull
 request's head commit, with write access, judged on the day of that review

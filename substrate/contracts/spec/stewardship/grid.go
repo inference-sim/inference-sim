@@ -67,18 +67,15 @@ type Grid struct {
 }
 
 // Request is a steward's request for a release grid,
-// catalog/stewardship/requests/<chip>-<engine>-<release>.yaml. A release grid is drawn only on
-// request: once the request merges, the release-grids job draws the grid of the chip and engine
-// for the release, which must then be the newest published one.
+// catalog/stewardship/requests/<chip>-<engine>-<n>.yaml, n counting the chip and engine's
+// requests from 1. A release grid is drawn only on request: the release-grids job answers each
+// request once, with the release grid of the chip and engine for the newest published release,
+// drawing it when there is none yet.
 type Request struct {
-	Kind    string `yaml:"kind"`
-	Chip    string `yaml:"chip"`
-	Engine  string `yaml:"engine"`
-	Release string `yaml:"release"`
+	Kind   string `yaml:"kind"`
+	Chip   string `yaml:"chip"`
+	Engine string `yaml:"engine"`
 }
-
-// FileName is the request's file name.
-func (r *Request) FileName() string { return fmt.Sprintf("%s-%s-%s.yaml", r.Chip, r.Engine, r.Release) }
 
 // Validate checks a request on its own.
 func (r *Request) Validate() *validate.Problems {
@@ -91,9 +88,6 @@ func (r *Request) Validate() *validate.Problems {
 	}
 	if !slug.MatchString(r.Engine) {
 		p.Field("engine", "%q is not an engine kind", r.Engine)
-	}
-	if !ReleaseVersion.MatchString(r.Release) {
-		p.Field("release", "%q is not a release version vX.Y.Z", r.Release)
 	}
 	return p
 }
