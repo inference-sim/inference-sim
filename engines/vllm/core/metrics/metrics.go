@@ -119,7 +119,7 @@ type Bucketed struct {
 
 // Model keeps the series of one engine.
 type Model struct {
-	lora *loraActivity
+	lora *LoRAActivity
 	// specTokens is num_speculative_tokens: the positions vllm:spec_decode_num_accepted_tokens_per_pos
 	// registers, which exists only when speculation is on (SpecDecodingProm, metrics.py:249-258).
 	specTokens int

@@ -18,6 +18,7 @@ func TestLoRARequestsInfoReportsGPUSlots(t *testing.T) {
 		{"larger_cpu_cache", "max_loras: 2\nmax_cpu_loras: 16\n", 16, `max_lora="2"`},
 		{"default_cpu_cache", "max_loras: 4\n", 4, `max_lora="4"`},
 		{"disabled", "", 0, ""},
+		{"disabled_dp", "data_parallel_size: 2\n", 0, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dep := testDeployment(1)

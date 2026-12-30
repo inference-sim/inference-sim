@@ -19,7 +19,8 @@ type LoRAOutput struct {
 	Finished bool
 }
 
-type loraActivity struct {
+// LoRAActivity tracks the requests seen by one frontend, which can serve several ranks.
+type LoRAActivity struct {
 	limit     int
 	requests  map[string]string
 	counts    map[string]int
@@ -34,14 +35,23 @@ type loraActivity struct {
 // first scheduler report (vllm/v1/metrics/loggers.py:1106-1128,1241-1253@3b3ffc97).
 func (m *Model) WithLoRA(maxLoRAs int) {
 	if maxLoRAs > 0 {
-		m.lora = &loraActivity{limit: maxLoRAs, requests: map[string]string{}, counts: map[string]int{}}
+		m.lora = NewLoRAActivity(maxLoRAs)
 	}
+}
+
+// NewLoRAActivity starts an empty frontend with the configured per-batch limit.
+func NewLoRAActivity(limit int) *LoRAActivity {
+	return &LoRAActivity{limit: limit, requests: map[string]string{}, counts: map[string]int{}}
 }
 
 // ForgetLoRA removes a cancelled request before the next scheduler report
 // (vllm/v1/engine/output_processor.py:673@3b3ffc97).
 func (m *Model) ForgetLoRA(id string) {
-	l := m.lora
+	m.lora.Forget(id)
+}
+
+// Forget drops a cancelled request. The next scheduler report publishes the change.
+func (l *LoRAActivity) Forget(id string) {
 	if l == nil {
 		return
 	}
@@ -60,14 +70,21 @@ func (m *Model) ForgetLoRA(id string) {
 }
 
 func (m *Model) recordLoRA(s Step) {
-	l := m.lora
+	m.lora.Record(s)
+	if s.Scheduled != nil {
+		m.gauges[m.lora.key] = float64(s.At) / 1e6
+	}
+}
+
+// Record applies one rank's outputs in frontend order.
+func (l *LoRAActivity) Record(s Step) {
 	for _, id := range s.Forgotten {
-		m.ForgetLoRA(id)
+		l.Forget(id)
 	}
 	// Engine abort outputs precede the batch, so the same adapter can
 	// be reinserted at a different position during this step.
 	for _, f := range s.Finished[:s.EngineAborts] {
-		m.ForgetLoRA(f.ID)
+		l.Forget(f.ID)
 	}
 	// Both labels list the same keys, even when one count is zero. Keep
 	// insertion order. The last finish removes the key immediately, so a
@@ -75,7 +92,7 @@ func (m *Model) recordLoRA(s Step) {
 	// loggers.py:1241-1253@3b3ffc97).
 	for _, out := range s.LoRAOutputs {
 		if out.Finished {
-			m.ForgetLoRA(out.ID)
+			l.Forget(out.ID)
 			continue
 		}
 		if _, ok := l.requests[out.ID]; ok || out.Name == "" {
@@ -89,7 +106,7 @@ func (m *Model) recordLoRA(s Step) {
 		l.counts[out.Name]++
 	}
 	for _, f := range s.Finished {
-		m.ForgetLoRA(f.ID)
+		l.Forget(f.ID)
 	}
 	// An abort alone carries no scheduler stats.
 	if s.Scheduled == nil {
@@ -100,14 +117,18 @@ func (m *Model) recordLoRA(s Step) {
 		l.key = fmt.Sprintf("vllm:lora_requests_info{max_lora=%d,running_lora_adapters=%s,waiting_lora_adapters=%s}", l.limit, l.names, l.names)
 	}
 	l.at, l.published = s.At, true
-	m.gauges[l.key] = float64(s.At) / 1e6
 }
 
 // PublishedLoRA returns the current sample separately from historical label
 // sets. Two different updates can have the same virtual timestamp.
 func (m *Model) PublishedLoRA() (names string, at int64, ok bool) {
-	if m.lora == nil {
+	return m.lora.Published()
+}
+
+// Published returns the latest names and their virtual timestamp.
+func (l *LoRAActivity) Published() (string, int64, bool) {
+	if l == nil {
 		return "", 0, false
 	}
-	return m.lora.names, m.lora.at, m.lora.published
+	return l.names, l.at, l.published
 }

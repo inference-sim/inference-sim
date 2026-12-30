@@ -108,6 +108,10 @@ func (v *view) PublishedCounter(family, source string) float64 {
 	return v.g.RankPublishedCounter(v.rank, family, source)
 }
 
+// All ranks have the same batch limit, but each endpoint reports its own adapters.
+func (v *view) AdapterBatchLimit() int               { return v.g.AdapterBatchLimit() }
+func (v *view) PublishedLoRA() (string, int64, bool) { return v.g.RankPublishedLoRA(v.rank) }
+
 // OffloadMetrics is this view's rank's KV offload series, which its endpoint serves.
 func (v *view) OffloadMetrics() ([]string, []map[string]string, int64, int64) {
 	return v.g.RankOffloadMetrics(v.rank)

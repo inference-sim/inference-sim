@@ -10,8 +10,14 @@ import (
 // requests for B go elsewhere. After A drains, its cached weights alone
 // should no longer give that worker a higher score.
 func TestLoRAAffinity_FollowsAdapterActivity(t *testing.T) {
+	t.Run("single", func(t *testing.T) { checkLoRAAffinity(t, "") })
+	t.Run("internal_dp", func(t *testing.T) { checkLoRAAffinity(t, "data_parallel_size: 2\n") })
+}
+
+func checkLoRAAffinity(t *testing.T, extra string) {
+	t.Helper()
 	dep := testDeployment(2)
-	dep.NewEngine = compatEngineFactoryStating(false, pdTicks, "max_loras: 1\n")
+	dep.NewEngine = compatEngineFactoryStating(false, pdTicks, "max_loras: 1\n"+extra)
 	reqs := testRequests(8, 5, 0, 0)
 	// A base request takes the first pick. The second worker runs A.
 	// At the first 50 ms scrape both requests are still generating.

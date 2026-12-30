@@ -76,3 +76,50 @@ func TestLoRAActivityAfterAbort(t *testing.T) {
 		t.Fatalf("after late result: %q at %d, published=%v", names, at, ok)
 	}
 }
+
+// One frontend receives both ranks' outputs. An adapter appears only after
+// its first token and stays visible until its last request finishes.
+func TestDPGroupLoRAActivity(t *testing.T) {
+	for _, tc := range []struct {
+		name, adapter string
+		cancel        bool
+		want          []string
+	}{
+		{"different", "b", false, []string{"a", "a,b", "b", ""}},
+		{"shared", "a", false, []string{"a", "a", "a", ""}},
+		{"cancel", "b", true, []string{"a", "b", "b", ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			eng, err := build(t, "data_parallel_size: 2\nmax_loras: 1\nmax_cpu_loras: 8\nmax_num_batched_tokens: 32\n")()
+			if err != nil {
+				t.Fatal(err)
+			}
+			g := eng.(*DPGroup)
+			if got := g.AdapterBatchLimit(); got != 1 {
+				t.Fatalf("batch limit = %d, want 1", got)
+			}
+			// The second prompt needs two chunks before it emits a token.
+			a, b := req("first", 16, 3), req("second", 64, 3)
+			a.Adapter, b.Adapter = "a", tc.adapter
+			for _, r := range []engine.Request{a, b} {
+				if err := g.Add(r, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if g.rankOf[a.ID] == g.rankOf[b.ID] {
+				t.Fatal("expected work on both ranks")
+			}
+			for i, want := range tc.want {
+				step(t, g, engine.Time(i*100))
+				if i == 0 && tc.cancel {
+					if err := g.Finish(a.ID, engine.FinishAbort, 101); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if names, at, ok := g.PublishedLoRA(); !ok || names != want || at != int64((i+1)*100) {
+					t.Fatalf("step %d: got %q at %d, published=%v, want %q", i+1, names, at, ok, want)
+				}
+			}
+		})
+	}
+}

@@ -19,6 +19,7 @@ import (
 
 	core "github.com/inference-sim/inference-sim/engines/vllm/core/engine"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
+	engmetrics "github.com/inference-sim/inference-sim/engines/vllm/core/metrics"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/placement"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 )
@@ -45,6 +46,8 @@ import (
 // The iteration's own forward passes are what it prices; the group's all-reduce still ends
 // every iteration, so the contract keeps one iteration in flight.
 type DPGroup struct {
+	frontendLoRA *engmetrics.LoRAActivity
+
 	// settings are the resolved settings the group was built from, which its twins are built from, and
 	// rankPreempted counts the preemptions each rank's scheduler has made.
 	settings      settings
@@ -128,6 +131,11 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 	n := st.dp.ranks
 	g := &DPGroup{settings: st, rankPreempted: make([]int, n), dp: &core.DP{LB: core.NewLoadBalancers(n, st.dp.clients)}, pricer: pricer, servesRender: st.servesRender, rankOf: map[string]int{}, servedBy: map[string]int{}, abortedOn: map[string]int{},
 		queueSize: max(st.queueSize, 1), statsIntervalUs: max(st.dp.statsIntervalUs, 1), epoch: -1}
+	// One OutputProcessor sees all ranks behind an internal balancer
+	// (vllm/v1/engine/async_llm.py:937-967@3b3ffc97). Keep per-rank metrics separate.
+	if st.dp.balancing == dpInternal && st.sched.MaxLoRAs > 0 {
+		g.frontendLoRA = engmetrics.NewLoRAActivity(st.sched.MaxLoRAs)
+	}
 	if st.dp.balancing != dpInternal {
 		g.dp.Fronts = core.NewFronts(n, st.dp.local, st.dp.clients)
 		g.balancing = st.dp.balancing
@@ -153,6 +161,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 			return nil, err
 		}
 		e.dp = n
+		e.frontendLoRA = g.frontendLoRA
 		rank := i
 		e.queued = func(id string) bool { return g.inFlight(rank, id) }
 		if e.pd != nil {
@@ -714,6 +723,17 @@ func (g *DPGroup) PublishedCounter(family, source string) float64 {
 		total += r.e.PublishedCounter(family, source)
 	}
 	return total
+}
+
+// AdapterBatchLimit is per batch, regardless of the number of ranks.
+func (g *DPGroup) AdapterBatchLimit() int { return g.ranks[0].e.AdapterBatchLimit() }
+
+// PublishedLoRA reads the internal balancer's shared frontend.
+func (g *DPGroup) PublishedLoRA() (string, int64, bool) { return g.frontendLoRA.Published() }
+
+// RankPublishedLoRA reads one externally balanced endpoint.
+func (g *DPGroup) RankPublishedLoRA(rank int) (string, int64, bool) {
+	return g.ranks[rank].e.PublishedLoRA()
 }
 
 // RankPublishedCounter reads the counter of a single externally balanced rank.
