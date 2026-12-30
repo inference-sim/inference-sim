@@ -240,15 +240,6 @@ func ParseMeasurementSpace(path string, data []byte) (*stewardship.Space, error)
 	return &s, nil
 }
 
-// ParseReleaseGridRequest decodes a steward's request for a release grid from data.
-func ParseReleaseGridRequest(path string, data []byte) (*stewardship.Request, error) {
-	var r stewardship.Request
-	if err := decodeStrictBytes(path, data, &r); err != nil {
-		return nil, err
-	}
-	return &r, nil
-}
-
 // LoadStewardshipGrid reads a drawn grid (D12). It does not validate; call Validate.
 func LoadStewardshipGrid(path string) (*stewardship.Grid, error) {
 	return loadFile(path, ParseStewardshipGrid)

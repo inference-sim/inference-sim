@@ -19,7 +19,6 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts"
@@ -34,7 +33,6 @@ const (
 	SpacesDir   = "stewardship/spaces"
 	GridsDir    = "stewardship/grids"
 	AttemptsDir = "stewardship/attempts"
-	RequestsDir = "stewardship/requests"
 )
 
 // Inputs are what Check reads besides the catalog. Each is optional: when absent, its check
@@ -232,73 +230,9 @@ func check(root string, in Inputs) ([]File, *Stewards, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	rf, err := checkRequests(root, st, in)
-	if err != nil {
-		return nil, nil, err
-	}
-	out = append(append(append(out, gf...), af...), rf...)
+	out = append(append(out, gf...), af...)
 	sort.Slice(out, func(i, j int) bool { return out[i].Rel < out[j].Rel })
 	return out, st, nil
-}
-
-// RequestFile is a request for a release grid and its id, its file name without .yaml.
-type RequestFile struct {
-	ID      string
-	Request *stewardship.Request
-}
-
-// checkRequests reads the requests for release grids: each names a stewarded chip and an engine
-// with a space in force, under <chip>-<engine>-<n>.yaml with n counting from 1. A request new
-// against the base is the steward team's: its pull request's author or a standing approver of
-// its head commit is a member of the chip's team now (in.Approvals, in.Membership).
-func checkRequests(root string, st *Stewards, in Inputs) ([]File, error) {
-	paths, err := yamlFiles(root, RequestsDir)
-	if err != nil {
-		return nil, err
-	}
-	var out []File
-	numbers := map[string][]int{}
-	for _, rel := range paths {
-		f := File{Rel: rel}
-		r, err := parse(root, rel, contracts.ParseReleaseGridRequest)
-		if err != nil {
-			f.Err = err
-			out = append(out, f)
-			continue
-		}
-		f.Problems = r.Validate()
-		id := strings.TrimSuffix(path.Base(rel), ".yaml")
-		key := r.Chip + "/" + r.Engine
-		if n, err := strconv.Atoi(strings.TrimPrefix(id, r.Chip+"-"+r.Engine+"-")); err != nil || n < 1 || id != fmt.Sprintf("%s-%s-%d", r.Chip, r.Engine, n) {
-			f.Problems.Field("chip", "the file is %s; a request of chip %s and engine %s is %s-%s-<n>.yaml, n counting from 1", path.Base(rel), r.Chip, r.Engine, r.Chip, r.Engine)
-		} else {
-			numbers[key] = append(numbers[key], n)
-		}
-		rec := st.byChip[r.Chip]
-		switch {
-		case rec == nil:
-			f.Problems.Field("chip", "%q is in no stewardship record; a release grid is requested for a stewarded chip (D12)", r.Chip)
-		case len(st.spaces[key]) == 0:
-			f.Problems.Field("engine", "chip %s has no measurement space for engine %q", r.Chip, r.Engine)
-		case in.Approvals != nil && !merged(in.Base, rel) && !in.Approvals.ByTeam(in.Membership.Members(rec.Team)):
-			f.Problems.Field("chip", "neither the pull request's author (%s) nor a standing approver of its head commit is a member of %s now; a release grid is requested by the steward's team (LIF-8)", in.Approvals.Author, rec.Team)
-		}
-		st.Requests = append(st.Requests, RequestFile{ID: id, Request: r})
-		f.Summary = fmt.Sprintf("a request for a release grid of %s %s", r.Chip, r.Engine)
-		out = append(out, f)
-	}
-	for i := range out {
-		if out[i].Problems == nil {
-			continue
-		}
-		r := st.Requests[slices.IndexFunc(st.Requests, func(q RequestFile) bool { return RequestsDir+"/"+q.ID+".yaml" == out[i].Rel })].Request
-		ns := numbers[r.Chip+"/"+r.Engine]
-		sort.Ints(ns)
-		if v := firstGap(ns); v != 0 {
-			out[i].Problems.Field("chip", "chip %s and engine %s have no request %d; requests count from 1 with no gap", r.Chip, r.Engine, v)
-		}
-	}
-	return out, nil
 }
 
 // parse reads root/rel and decodes it, naming it by rel, so the refusal reads the same from
@@ -352,8 +286,6 @@ type Stewards struct {
 	// spaces holds each chip and engine's versions, by "<chip>/<engine>", in version order.
 	spaces map[string][]*stewardship.Space
 	grids  map[string]*stewardship.Grid
-	// Requests are the stewards' requests for release grids, in file order.
-	Requests []RequestFile
 	// Submissions are the submissions of attempts, in path order.
 	Submissions []Submission
 }
@@ -459,19 +391,6 @@ var (
 	semver  = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)$`)
 	isoDate = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 )
-
-// Members returns team's members now; none with no membership input.
-func (m *Membership) Members(team string) []string {
-	if m == nil {
-		return nil
-	}
-	for _, t := range m.Teams {
-		if strings.EqualFold(t.Team, team) {
-			return t.Members
-		}
-	}
-	return nil
-}
 
 // ActsFor reports whether login acts for team on date, and why (LIF-8): a person acts for a
 // steward while on its team, and for one refresh window of window MINOR releases after
@@ -656,7 +575,7 @@ func yamlFiles(root, rel string) ([]string, error) {
 }
 
 // CheckSpacesAgainstBase is D12's check against the catalog at the pull request's merge base:
-// a space version, a drawn grid, a submission of attempts or a request, once merged, is never changed or
+// a space version, a drawn grid or a submission of attempts, once merged, is never changed or
 // removed. A change to a space is a new version, which applies only to grids drawn after it
 // merges; a grid and its attempts are a record of what happened. baseRoot is the base's whole
 // catalog: a base that holds only part of it (its ledger alone, say) is refused, since in it
@@ -673,11 +592,7 @@ func CheckSpacesAgainstBase(baseRoot, root string) error {
 	if err != nil {
 		return err
 	}
-	requests, err := yamlFiles(baseRoot, RequestsDir)
-	if err != nil {
-		return err
-	}
-	base = append(append(base, grids...), requests...)
+	base = append(base, grids...)
 	dirs, err := os.ReadDir(filepath.Join(baseRoot, filepath.FromSlash(AttemptsDir)))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

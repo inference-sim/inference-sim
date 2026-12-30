@@ -7,9 +7,6 @@ name: stewardship-approval-check
 # reviews and each reviewer's permission from the API and runs the catalog check with them
 # (`ledger validate -approvals`), against the steward's record on main. A pull request may add
 # spaces but never modify or delete one, nor change the record of a chip it adds a space for.
-# A request for a release grid (catalog/stewardship/requests) is judged the same way and is the
-# steward team's: the pull request's author or a standing approver of its head commit is a member
-# of the chip's team in the nightly's record; a request is added, never modified or deleted.
 #
 # The pull request cannot change the check that judges it. workflow_run runs this file as main
 # holds it, on main's checkout; the validator is built from main; the pull request's catalog is
@@ -19,7 +16,7 @@ name: stewardship-approval-check
 # the same head commit. The token cannot write code and the job reads no secret. The result is
 # the commit status `stewardship-approval` on the head commit, which a maintainer makes a
 # required check (substrate/ledger/templates/README.md, "Maintainer setup"); it passes at once
-# when no space or request is added.
+# when no space is added.
 #
 # Every action is pinned by commit (X21).
 
@@ -70,8 +67,8 @@ jobs:
           [ "$base" = main ] || { echo "pull request $pr targets $base; only main's spaces are judged"; exit 0; }
           echo "number=$pr" >> "$GITHUB_OUTPUT"
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state=pending -f context=stewardship-approval \
-            -f description="judging the approver of each new space and request" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
-      - name: The spaces and requests this pull request adds; it modifies or deletes none
+            -f description="judging the approver of each new space" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+      - name: The spaces this pull request adds; it modifies or deletes none
         id: spaces
         if: steps.pr.outputs.number
         env:
@@ -80,16 +77,16 @@ jobs:
         run: |
           set -euo pipefail
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
-            --jq '.[] | select([.filename, (.previous_filename // "")] | any(test("^substrate/catalog/stewardship/(spaces|requests)/"))) | "\(.status)\t\(.filename)"' \
+            --jq '.[] | select((.filename | startswith("substrate/catalog/stewardship/spaces/")) or ((.previous_filename // "") | startswith("substrate/catalog/stewardship/spaces/"))) | "\(.status)\t\(.filename)"' \
             > "$RUNNER_TEMP/changed"
           if awk -F'\t' '$1 != "added" {print; bad = 1} END {exit !bad}' "$RUNNER_TEMP/changed"; then
-            echo "a space in force or a request is never changed in a pull request that adds spaces or requests (D12)" >&2; exit 1
+            echo "a space in force is changed only through check-base, never in a pull request that adds spaces (D12)" >&2; exit 1
           fi
           cut -f2 "$RUNNER_TEMP/changed" | sed 's|^substrate/||' > "$RUNNER_TEMP/new"
-          if [ -s "$RUNNER_TEMP/new" ]; then echo "any=true" >> "$GITHUB_OUTPUT"; else echo "no new space or request"; fi
+          if [ -s "$RUNNER_TEMP/new" ]; then echo "any=true" >> "$GITHUB_OUTPUT"; else echo "no new space"; fi
       - if: steps.spaces.outputs.any == 'true'
         uses: ./.github/actions/go-toolchain
-      - name: Each new space's approver approved its head commit on GitHub, and each request is the steward team's (LIF-8)
+      - name: Each new space's approver approved its head commit on GitHub (LIF-8)
         if: steps.spaces.outputs.any == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -107,8 +104,7 @@ jobs:
           r="repos/$GITHUB_REPOSITORY"
           gh api --paginate "$r/pulls/$PR/reviews" \
             --jq '.[] | select(.submitted_at != null) | {login: .user.login, state, submitted_at, commit_id}' | jq -s . > "$RUNNER_TEMP/reviews.json"
-          author=$(gh api "$r/pulls/$PR" --jq .user.login)
-          jq -n --arg h "$HEAD_SHA" --arg a "$author" '{kind: "SpaceApprovals", head: $h, author: $a, reviews: []}' > "$RUNNER_TEMP/approvals.json"
+          jq -n --arg h "$HEAD_SHA" '{kind: "SpaceApprovals", head: $h, reviews: []}' > "$RUNNER_TEMP/approvals.json"
           for login in $(jq -r '.[].login' "$RUNNER_TEMP/reviews.json" | sort -u); do
             perm=$(gh api "$r/collaborators/$login/permission" --jq .permission)
             jq --arg l "$login" --arg p "$perm" --slurpfile rs "$RUNNER_TEMP/reviews.json" \
@@ -116,7 +112,7 @@ jobs:
             mv "$RUNNER_TEMP/a" "$RUNNER_TEMP/approvals.json"
           done
           # Whether the approver acts for the steward is judged against the nightly's record of
-          # the team; a space or request with no such record is not approved.
+          # the team; a space with no such record is not approved.
           rc=0; git ls-remote -q --exit-code origin refs/heads/stewardship-state > /dev/null || rc=$?
           if [ "$rc" -ne 0 ]; then echo "stewardship-state holds no team record (git ls-remote exit $rc); the stewardship nightly writes it" >&2; exit 1; fi
           git fetch -q --depth=1 origin stewardship-state
@@ -133,6 +129,6 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           OUTCOME: ${{ job.status }}
         run: |
-          case "$OUTCOME" in success) state=success d="each new space and request is approved";; cancelled) exit 0;; *) state=failure d="a new space or request is not approved, or the check failed";; esac
+          case "$OUTCOME" in success) state=success d="each new space's approver is approved";; cancelled) exit 0;; *) state=failure d="a new space's approver is not approved, or the check failed";; esac
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$state" -f context=stewardship-approval \
             -f description="$d" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
