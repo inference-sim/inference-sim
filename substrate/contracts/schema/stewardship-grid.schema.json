@@ -33,6 +33,9 @@
         "chip": {
           "type": "string"
         },
+        "commit": {
+          "type": "string"
+        },
         "configurations": {
           "items": {
             "$ref": "#/$defs/stewardship.Configuration"

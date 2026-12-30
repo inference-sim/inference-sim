@@ -312,17 +312,33 @@
     test: 'ledger/cmd/ledger: TestStewardshipEndToEnd'
     known_bad: 'ledger: TestCandidateGridBudget'
   - repo: blis-substrate
-    check: >-
-      A test that a release grid with a missing point shows a regression and supports no level above
-      calibrated, and that coverage publishes a candidate grid's missing points only as a count
+    check: A test that coverage publishes a candidate grid's missing points only as a count
     runs: pull_request
-    status: new
+    status: ci
+    test: 'ledger/cmd/ledger: TestStewardshipEndToEnd'
+    known_bad: 'ledger/cmd/ledger: TestStewardshipEndToEnd'
+  - repo: blis-substrate
+    check: >-
+      A test that a release whose latest judged grid regressed carries each stewarded entry's last
+      unregressed value, until a refresh grid passes or the record lapses
+    runs: pull_request
+    status: ci
+    test: 'ledger: TestARegressionCarriesTheLastUnregressedValues'
+    known_bad: 'ledger: TestARegressionCarriesTheLastUnregressedValues'
+  - repo: accuracy-dashboard
+    check: >-
+      A test that a release grid with a missing point shows a regression on every lane, counts the point
+      at 100 percent or its lane's largest error, and supports no level above calibrated
+    runs: pull_request
+    status: ci
+    test: orchestrator/steward/test_levels.py
   - repo: accuracy-dashboard
     check: A publish check that no stewarded-source point counts toward the headline and that the band shows its interval
     runs: pull_request
-    status: new
+    status: ci
+    test: orchestrator/steward/test_levels.py
   review: null
-  status: partial
+  status: ci
   target:
     status: ci
-    milestone: 5
+    milestone: null

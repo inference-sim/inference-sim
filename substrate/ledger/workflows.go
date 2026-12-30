@@ -74,7 +74,11 @@ var (
 	errorOnMain   = regexp.MustCompile(`\.head_branch[^\n]*\n[^\n]*\|main\|`)
 	// selectGuard is the comparison of the select job's guard, which reads the run's branch and
 	// repository only to refuse a pull request; it is not a use of them as input.
-	selectGuard  = regexp.MustCompile(`github\.event\.workflow_run\.head_(branch\s*==\s*'main'|repository\.id\s*==\s*github\.repository_id)`)
+	selectGuard = regexp.MustCompile(`github\.event\.workflow_run\.head_(branch\s*==\s*'main'|repository\.id\s*==\s*github\.repository_id)`)
+	// releaseTag is the one ref besides main a seed-holding job may check out: the tag of the
+	// release being cut, which the job must find on main before it reads anything at it.
+	releaseTag   = "refs/tags/${{ inputs.release }}"
+	tagOnMain    = regexp.MustCompile(`git merge-base --is-ancestor HEAD origin/main`)
 	prControlled = regexp.MustCompile(`github\.event\.(pull_request|workflow_run)\.(head|head_sha|head_branch|head_repository)|github\.head_ref`)
 )
 
@@ -84,8 +88,10 @@ var (
 //     "<seed job>-"; it is guarded by `if: github.ref == 'refs/heads/main'`; its workflow is
 //     started only by workflow_run, schedule or workflow_dispatch, never by a pull request or a
 //     push; every checkout in it checks out ref main of this repository, so a local action it
-//     runs after the first checkout is main's; it uses no expression a pull request controls
-//     (the head ref or sha).
+//     runs after the first checkout is main's, or the tag of the release being cut
+//     (refs/tags/${{ inputs.release }}) in a job that checks the tag is on main (`git
+//     merge-base --is-ancestor HEAD origin/main`); it uses no expression a pull request
+//     controls (the head ref or sha).
 //   - A seed-holding job that lists unit-reads artifacts keeps only those uploaded by a run on
 //     main of this repository (workflow_run.head_branch and head_repository_id), since a pull
 //     request run can upload an artifact of that name.
@@ -181,8 +187,11 @@ func lintWorkflow(path string) (int, error) {
 				}
 				if strings.HasPrefix(s.Uses, "actions/checkout@") {
 					checkouts++
-					if ref := s.With["ref"]; ref != "main" && ref != "refs/heads/main" {
-						errs = append(errs, fmt.Errorf("%s.steps[%d]: checks out ref %q; a seed-holding job checks out only main (D7)", at, i, ref))
+					switch ref := s.With["ref"]; {
+					case ref == "main" || ref == "refs/heads/main":
+					case ref == releaseTag && tagOnMain.MatchString(text):
+					default:
+						errs = append(errs, fmt.Errorf("%s.steps[%d]: checks out ref %q; a seed-holding job checks out only main, or the release's tag after checking it is on main (D7)", at, i, ref))
 					}
 					if repo := s.With["repository"]; repo != "" && repo != "${{ github.repository }}" {
 						errs = append(errs, fmt.Errorf("%s.steps[%d]: checks out %s; a seed-holding job checks out only this repository's main (D7)", at, i, repo))

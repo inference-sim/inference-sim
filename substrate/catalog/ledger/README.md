@@ -20,6 +20,7 @@ check `ledger scan-roles` refuses any other committed file that pairs a unit wit
 | `legacy-points.jsonl.gz` | each point of the old partition, its label and the units its records fell in | the ingest tool |
 | `aliases/<source>-<n>.yaml` | alias tables, old to new unit_id and role key, after a change to how identities are computed | `ledger generate-aliases`, in the pull request that makes the change |
 | `published/{fit,anchor}.yaml` | the two published lists | the release job, at each substrate release |
+| `published/stewarded.yaml` | the stewarded sources' units on those lists, which the dashboard keeps out of the headline (D12) | the release job, beside the lists |
 
 `published/` does not exist yet. The release job writes it once a ledger owner has created the
 seed. Nothing else may write it.

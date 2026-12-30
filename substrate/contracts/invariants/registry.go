@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"regexp"
@@ -90,12 +91,15 @@ type Invariant struct {
 	// Guidance is true when the rule has a part an agent follows on every change it writes or
 	// reviews and no program decides (design §4.2). The generator lists the rule, linked to its
 	// section, in the AGENTS.md of every repository in its scope.
-	Guidance bool   `yaml:"guidance,omitempty"`
-	Status   string `yaml:"status"`
-	Target   Target `yaml:"target"`
-	Note     string `yaml:"note,omitempty"`
-	family   string // the file the record came from
-	line     int    // the record's line in that file
+	Guidance bool `yaml:"guidance,omitempty"`
+	// Thresholds are the numbers the rule leaves to the registry (for COV-14, the support error
+	// bound), by name. A change to one is a registry change, reviewed as such.
+	Thresholds map[string]float64 `yaml:"thresholds,omitempty"`
+	Status     string             `yaml:"status"`
+	Target     Target             `yaml:"target"`
+	Note       string             `yaml:"note,omitempty"`
+	family     string             // the file the record came from
+	line       int                // the record's line in that file
 }
 
 // Check is one check of an invariant, run in one repository.
@@ -309,6 +313,11 @@ func hasFamilyPrefix(id, prefix string) bool {
 func (inv Invariant) validate() []error {
 	var errs []error
 	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	for name, v := range inv.Thresholds {
+		if !(v > 0) || math.IsInf(v, 0) {
+			bad("thresholds.%s: %v is not a positive number", name, v)
+		}
+	}
 	if len(inv.Checks) == 0 && strings.TrimSpace(inv.Note) == "" {
 		bad("has no check and no note; a rule with no check records why in its note")
 	}

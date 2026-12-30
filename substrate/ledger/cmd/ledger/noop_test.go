@@ -133,8 +133,12 @@ func TestReleaseWithoutGridsIsUnchanged(t *testing.T) {
 	}
 	// The release job's draw then commits nothing: the one space is smaller than min_points.
 	grids := filepath.Join(t.TempDir(), "grids")
+	times := filepath.Join(t.TempDir(), "times.json")
+	if err := os.WriteFile(times, []byte(`{"kind": "StewardshipTimes", "at": "2027-01-04T00:00:00Z", "cuts": [{"version": "`+e2eRelease+`", "at": "2027-01-03T00:00:00Z"}], "submissions": []}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	stdout.Reset()
-	if code := run([]string{"draw-grids", "-release", e2eCommit, "-at", "2027-01-04T00:00:00Z", "-gates", "../../../registry/gates", "-out", grids, dir}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"draw-grids", "-release", e2eRelease, "-commit", e2eCommit, "-draws", filepath.Join(t.TempDir(), "draws.yaml"), "-at", "2027-01-04T00:00:00Z", "-times", times, "-gates", "../../../registry/gates", "-out", grids, dir}, &stdout, &stderr); code != 0 {
 		t.Fatalf("draw-grids: exit %d: %s", code, stderr.String())
 	}
 	if _, err := os.Stat(grids); !os.IsNotExist(err) || !strings.Contains(stdout.String(), "no grid drawn") {

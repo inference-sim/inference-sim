@@ -1,0 +1,54 @@
+name: stewardship-approval
+
+# The unprivileged half of the approver check (design LIF-8, D12). It runs the pull request's
+# own copy of this file with no write access and no secret, and only records which pull request
+# and head commit to judge, as the artifact `pr`. The judging runs in
+# stewardship-approval-check.yml, started by this workflow's completion: main's code, on that
+# record treated as data, posting the commit status `stewardship-approval` on the head commit.
+#
+# A review starts this workflow too, so the check re-reads the reviews after each one. In a
+# merge queue the check has already passed on the pull request, so the merge group's status is
+# set at once (X22).
+#
+# Every action is pinned by commit (X21).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  pull_request_review:
+    types: [submitted, dismissed]
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  pr:
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mkdir pr
+          echo "$PR" > pr/number
+          echo "$HEAD_SHA" > pr/head
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr
+          path: pr
+          retention-days: 1
+  merge-group:
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=success -f context=stewardship-approval \
+            -f description="checked on the pull request before it entered the queue"

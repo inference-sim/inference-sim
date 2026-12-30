@@ -118,7 +118,9 @@ func TestLintWorkflows(t *testing.T) {
 	if err := lint(t, map[string]string{"a.yml": goodSeedWorkflow, "b.yml": goodCandidateWorkflow}); err != nil {
 		t.Fatalf("the good workflows were refused: %v", err)
 	}
-	for name, body := range map[string]string{"nightly": goodNightlyWorkflow, "run id": goodRunIDWorkflow} {
+	atTag := strings.Replace(strings.Replace(goodSeedWorkflow, "ref: main", "ref: refs/tags/${{ inputs.release }}", 1),
+		"      - env:\n", "      - run: git merge-base --is-ancestor HEAD origin/main\n      - env:\n", 1)
+	for name, body := range map[string]string{"nightly": goodNightlyWorkflow, "run id": goodRunIDWorkflow, "release tag": atTag} {
 		if err := lint(t, map[string]string{"a.yml": body}); err != nil {
 			t.Errorf("the good %s workflow was refused: %v", name, err)
 		}
@@ -129,6 +131,8 @@ func TestLintWorkflows(t *testing.T) {
 		"started by pull_request_target": {"a.yml": strings.Replace(goodSeedWorkflow, "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request_target:\n", 1)},
 		"no main guard":                  {"a.yml": strings.Replace(goodSeedWorkflow, "github.ref == 'refs/heads/main' && ", "", 1)},
 		"checks out the head":            {"a.yml": strings.Replace(goodSeedWorkflow, "ref: main", "ref: ${{ github.event.workflow_run.head_sha }}", 1)},
+		"a tag not checked on main":      {"a.yml": strings.Replace(atTag, "      - run: git merge-base --is-ancestor HEAD origin/main\n", "", 1)},
+		"another tag":                    {"a.yml": strings.Replace(atTag, "inputs.release", "inputs.candidate", 1)},
 		"checks out the default ref":     {"a.yml": strings.Replace(goodSeedWorkflow, "        with:\n          ref: main\n", "", 1)},
 		"local action first": {"a.yml": strings.Replace(goodSeedWorkflow, "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: main\n      - uses: ./.github/actions/go-toolchain\n",
 			"      - uses: ./.github/actions/go-toolchain\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: main\n", 1)},

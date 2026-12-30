@@ -24,7 +24,7 @@ func checkGrids(root string, st *Stewards) ([]File, error) {
 	}
 	var out []File
 	indices := map[string][]int{}
-	candidates := map[string]string{}
+	candidates, releases := map[string]string{}, map[string]string{}
 	loaded := map[int]*stewardship.Grid{}
 	for _, rel := range rels {
 		f := File{Rel: rel}
@@ -50,6 +50,13 @@ func checkGrids(root string, st *Stewards) ([]File, error) {
 					f.Problems.Field(fmt.Sprintf("configurations[%d]", i), "%s is not a configuration of space version %d", c, g.SpaceVersion)
 				}
 			}
+		}
+		if g.Type == stewardship.GridRelease {
+			k := g.Chip + "/" + g.Engine + "@" + g.Judges
+			if other, dup := releases[k]; dup {
+				f.Problems.Field("judges", "chip %s and engine %s already have release grid %s for %s; a release draws one (D12)", g.Chip, g.Engine, other, g.Judges)
+			}
+			releases[k] = g.ID()
 		}
 		if g.Candidate != "" {
 			if other, dup := candidates[g.Candidate]; dup {
