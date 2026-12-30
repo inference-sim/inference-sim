@@ -1,0 +1,57 @@
+{
+  "description": "One AgentX replay per K. The drafts field counts verification rounds. Each position counter includes all rounds that accepted that position. Only complete responses in the measurement window contribute.",
+  "model": "deepseek-v4.1-flash-1017",
+  "speculative_method": "dspark",
+  "engine": "sglang",
+  "engine_image": "SGLang 1.0.0",
+  "hardware": "h20-3e",
+  "transfer_target": "h200",
+  "date": "2026-12-30",
+  "tp": 4,
+  "settings": {
+    "draft_sample_method": "probabilistic",
+    "rejection_sample_method": "standard",
+    "attention_dp": "4",
+    "ep": "4",
+    "moe_runner_backend": "flashinfer_mxfp4",
+    "draft_moe_runner_backend": "humming"
+  },
+  "thinking": "off",
+  "category": "coding",
+  "sampling": {"temperature": 1.0, "top_p": 1.0},
+  "workload": "InferenceX AgentX MVP",
+  "replay": {
+    "aiperf_revision": "754356e9a39acc6cc6afb242d123bb57c3fb6f75",
+    "corpus": "semianalysisai/cc-traces-weka-062126",
+    "corpus_sha256": "29b6a19e751ff5230771519aab755f80a0f43a4ba9cf96b72d3a6a437ec99276",
+    "max_context_length": 262144,
+    "concurrency": 32,
+    "duration_seconds": 900,
+    "random_seed": 42,
+    "warmup_requests_per_lane": 10,
+    "trajectory_start_ratio": [0.25, 0.75],
+    "idle_gap_cap_seconds": 300
+  },
+  "sweeps": [
+    {
+      "id": "k3",
+      "num_spec_tokens": 3,
+      "completed": 127,
+      "cancelled": 36,
+      "drafts": 14629,
+      "proposed": 43887,
+      "accepted": 26675,
+      "accepted_at_position": [11693, 8801, 6181]
+    },
+    {
+      "id": "k5",
+      "num_spec_tokens": 5,
+      "completed": 118,
+      "cancelled": 36,
+      "drafts": 12085,
+      "proposed": 60425,
+      "accepted": 28015,
+      "accepted_at_position": [9512, 7097, 5151, 3668, 2587]
+    }
+  ]
+}
