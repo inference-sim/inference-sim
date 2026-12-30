@@ -151,6 +151,19 @@ func (e *Engine) finishStep(b core.Batch, emitted map[string]int, drafts []metri
 			PromptTokens: len(r.req.Prompt), GenerationTokens: r.emitted, Preemptions: r.preemptions,
 			MaxTokens: r.maxTokens})
 	}
+	if e.maxLoRAs > 0 {
+		st.At = at
+		// OutputProcessor sees outputs in scheduler order, including finishes,
+		// before the logger reads the adapter keys (vllm/v1/core/sched/scheduler.py:2618,2839-2856,
+		// vllm/v1/engine/output_processor.py:1042-1079@3b3ffc97).
+		for _, r := range b.Out.Reqs {
+			// Only the first and final output can change the tracked names.
+			n := emitted[r.ID]
+			if r.LoRAName != "" && n > 0 && (!r.Live() || e.reqs[r.ID].emitted == n) {
+				st.LoRAOutputs = append(st.LoRAOutputs, metrics.LoRAOutput{ID: r.ID, Name: r.LoRAName, Finished: !r.Live()})
+			}
+		}
+	}
 	nr, nw := e.s.Counts()
 	st.Running, st.Waiting, st.Deferred = nr, nw, e.s.Deferred()
 	st.KVUsage = e.s.KV.Usage()
@@ -179,6 +192,12 @@ func (e *Engine) PublishedCounter(family, source string) float64 {
 		return e.metrics.Value(family + "_total")
 	}
 	return e.metrics.Value(family + "_total{source=" + source + "}")
+}
+
+// PublishedLoRA gives the latest adapter names and update time without
+// expanding the historical series on every router scrape.
+func (e *Engine) PublishedLoRA() (string, int64, bool) {
+	return e.metrics.PublishedLoRA()
 }
 
 // Metrics implements engine.Engine: every series core/metrics keeps, as Prometheus exposes
@@ -222,6 +241,13 @@ func splitSeries(key string) (sampleName, string, engine.MetricKind) {
 	if i := strings.IndexByte(key, '{'); i >= 0 && strings.HasSuffix(key, "}") {
 		name = key[:i]
 		labels = map[string]string{}
+		// Each LoRA label can itself hold a comma-separated list.
+		if name == "vllm:lora_requests_info" {
+			limit, rest, _ := strings.Cut(strings.TrimPrefix(key[i+1:len(key)-1], "max_lora="), ",running_lora_adapters=")
+			running, waiting, _ := strings.Cut(rest, ",waiting_lora_adapters=")
+			labels["max_lora"], labels["running_lora_adapters"], labels["waiting_lora_adapters"] = limit, running, waiting
+			return sampleName{name, labels}, name, engine.Gauge
+		}
 		for _, kv := range strings.Split(key[i+1:len(key)-1], ",") {
 			if k, v, ok := strings.Cut(kv, "="); ok {
 				labels[k] = v
