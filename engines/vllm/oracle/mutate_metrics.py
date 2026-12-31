@@ -1,35 +1,34 @@
 # Original to blis-vllm.
 """Mutation sweep for blis-vllm's tier 5 (core/metrics): apply one mutant at a time to a
-scratch copy of the module, run the metrics unit, diff and fuzz tests, and report whether each
-is caught.
+Go overlay, run the metrics unit, diff and fuzz tests, and report whether each is caught.
 
 Each mutant breaks one rule vLLM's PrometheusStatLogger follows (vllm/v1/metrics/loggers.py,
-stats.py@3b3ffc97), so the supported "values of the scheduler-decided exact families" row
-(docs/feature-matrix.md) names mutants that exist and run in CI.
+stats.py@3b3ffc97).
 
-Usage: python3 oracle/mutate_metrics.py <blis-vllm checkout> <fuzz dir> <scratch dir> [X1,...]
+Usage: python3 oracle/mutate_metrics.py <engines/vllm directory> <fuzz dir> <scratch dir> [X1,...]
 (<fuzz dir> holds gen_fuzz.py scenarios with their run_metrics.py .metrics.json traces)
 Exits non-zero if a mutant survives or breaks the build without a divergence.
 """
+import json
 import os
-import shutil
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 # (id, the rule it breaks, file, exact old text, new text)
 MUTANTS = [
     ("X1", "a resumed (preempted) request's prefix lookup is not counted again", "core/metrics/metrics.go",
      "\t\tif a.Preempted {\n\t\t\tcontinue\n\t\t}", "\t\tif false {\n\t\t\tcontinue\n\t\t}"),
-    ("X2", "a preemption counts when the request next emits", "core/metrics/metrics.go",
-     "\tfor _, id := range s.Preempted {\n\t\tm.preemptions[id]++\n\t}",
-     "\tfor range s.Preempted {\n\t\tm.counters[\"vllm:num_preemptions_total\"]++\n\t}"),
+    ("X2", "count preemptions on the step that preempts", "core/metrics/metrics.go",
+     'm.counters["vllm:num_preemptions_total"] += float64(len(s.Preempted))',
+     'm.counters["vllm:num_preemptions_total"] += 0'),
     ("X3", "prompt stats arrive with the first token", "core/metrics/metrics.go",
-     "\t\tm.pending[a.ID] = prefill{prompt: a.PromptTokens, localHit: a.LocalHit}\n",
-     "\t\tm.pending[a.ID] = prefill{prompt: a.PromptTokens, localHit: a.LocalHit}\n"
-     "\t\tm.counters[\"vllm:prompt_tokens_total\"] += float64(a.PromptTokens)\n"),
-    ("X4", "cached prompt tokens are the local hit", "core/metrics/metrics.go",
-     "\t\tm.counters[\"vllm:prompt_tokens_cached_total\"] += float64(p.localHit)\n",
-     "\t\tm.counters[\"vllm:prompt_tokens_cached_total\"] += 0\n"),
+     "m.pending[a.ID] = prefill{",
+     'm.counters["vllm:prompt_tokens_total"] += float64(a.PromptTokens)\n\t\tm.pending[a.ID] = prefill{'),
+    ("X4", "cached prompt tokens include local and external hits", "core/metrics/metrics.go",
+     'm.counters["vllm:prompt_tokens_cached_total"] += float64(cached)',
+     'm.counters["vllm:prompt_tokens_cached_total"] += 0'),
     ("X5", "iteration tokens count the prefill tokens computed", "core/metrics/metrics.go",
      "m.observe(\"vllm:iteration_tokens_total\", float64(computed+generated))",
      "m.observe(\"vllm:iteration_tokens_total\", float64(generated))"),
@@ -65,6 +64,9 @@ MUTANTS = [
      "if f.Reason != \"abort\" {\n\t\t\tm.counters[\"vllm:request_success_total{finished_reason=\"+f.Reason+\"}\"]++\n\t\t}"),
     ("X17", "an engine-sent abort output is an iteration of the logger", "core/metrics/metrics.go",
      "\tif s.EngineAborts > 0 {\n\t\tm.observe(\"vllm:iteration_tokens_total\", 0)\n\t}", "\t_ = s.EngineAborts"),
+    # vllm/v1/metrics/loggers.py:1241-1253@3b3ffc97 publishes the tracked adapter names.
+    ("X18", "publish LoRA activity on each scheduler report", "core/metrics/metrics.go",
+     "m.recordLoRA(s)", ""),
 ]
 
 TESTS = "TestCountersFollowTheSteps|TestAResumedRequestIsNotCountedAgain|TestNoLookupNoPrefixCacheQueries|" \
@@ -72,7 +74,7 @@ TESTS = "TestCountersFollowTheSteps|TestAResumedRequestIsNotCountedAgain|TestNoL
 
 
 def main() -> int:
-    src, scratch = sys.argv[1], sys.argv[3]
+    src, scratch = Path(sys.argv[1]).resolve(), Path(sys.argv[3]).resolve()
     # go test runs each package in its own directory, so the corpus path must be absolute.
     fuzz = os.path.abspath(sys.argv[2])
     if not any(f.endswith(".metrics.json") for f in os.listdir(fuzz)):
@@ -80,23 +82,27 @@ def main() -> int:
         return 1
     only = set(sys.argv[4].split(",")) if len(sys.argv) > 4 else None
     env = dict(os.environ, BLIS_VLLM_METRICS_FUZZ_DIR=fuzz)
+    os.makedirs(scratch, exist_ok=True)
     bad = 0
     for mid, row, path, old, new in MUTANTS:
         if only and mid not in only:
             continue
-        if os.path.exists(scratch):
-            shutil.rmtree(scratch)
-        shutil.copytree(src, scratch, ignore=shutil.ignore_patterns(".git", "vllm-source", "oracle-model", "out"))
-        target = os.path.join(scratch, path)
-        text = open(target).read()
+        target = src / path
+        text = target.read_text()
         if text.count(old) != 1:
             print(f"BROKEN   {mid:3} {row}: pattern found {text.count(old)} times in {path}")
             bad += 1
             continue
-        open(target, "w").write(text.replace(old, new))
+        # engines/vllm has no go.mod of its own. Overlay one file in the real module.
         try:
-            r = subprocess.run(["go", "test", "-count=1", "-run", TESTS, "./core/metrics/"],
-                               cwd=scratch, env=env, capture_output=True, text=True, timeout=900)
+            with tempfile.TemporaryDirectory(dir=scratch) as tmp:
+                mutant = Path(tmp) / target.name
+                mutant.write_text(text.replace(old, new))
+                overlay = Path(tmp) / "overlay.json"
+                overlay.write_text(json.dumps({"Replace": {str(target): str(mutant)}}))
+                r = subprocess.run(["go", "test", "-overlay", str(overlay), "-count=1", "-run",
+                                    TESTS, "./core/metrics/"], cwd=src, env=env, capture_output=True,
+                                   text=True, timeout=900)
         except subprocess.TimeoutExpired:
             # A timeout is not a divergence: a mutant that hangs the tests proves nothing.
             print(f"BROKEN   {mid:3} {row}: the tests timed out")
@@ -109,13 +115,15 @@ def main() -> int:
         elif "build failed" in out or "[setup failed]" in out:
             print(f"BROKEN   {mid:3} {row}: the mutant does not build")
             bad += 1
+        elif mid == "X18" and "LoRA samples: vLLM" not in out:
+            print(f"BROKEN   {mid:3} {row}: no LoRA sample divergence")
+            bad += 1
         elif "--- FAIL" in out:
             print(f"CAUGHT   {mid:3} {row}")
         else:
             tail = out.strip().splitlines()[-3:]
             print(f"BROKEN   {mid:3} {row}: failed without a test failure: {' | '.join(tail)[:200]}")
             bad += 1
-    shutil.rmtree(scratch, ignore_errors=True)
     return 1 if bad else 0
 
 

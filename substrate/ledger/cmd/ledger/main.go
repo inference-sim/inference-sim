@@ -29,7 +29,11 @@
 //	    committed one byte for byte (D4).
 //	ledger check-base BASE DIR
 //	    D4's check against the ledger at the pull request's merge base, including that each
-//	    added alias table equals the generated one.
+//	    added alias table equals the generated one, and D12's: no measurement space version
+//	    at the merge base is changed or removed.
+//	ledger validate [-require FILE] [-members FILE] [-base DIR] CATALOG [FILE...]
+//	    Check the stewardship records and measurement spaces of CATALOG, or only FILEs, as
+//	    validate-catalog does in CI, printing the same lines (LIF-8, D12). Offline; no secret.
 //	ledger generate-aliases -source S -reason TEXT -out FILE BASE DIR
 //	    Generate the alias table that pairs BASE's and DIR's identities for the same records.
 //	ledger scan-roles ROOT
@@ -96,6 +100,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/ledger/sglangnightly"
 	"github.com/inference-sim/inference-sim/substrate/ledger/sglangtraces"
 	"github.com/inference-sim/inference-sim/substrate/ledger/vllmperf"
+	"github.com/inference-sim/inference-sim/substrate/validate/steward"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -114,7 +119,7 @@ func (u usageError) Error() string { return u.msg }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: ledger <ingest-inferencex|ingest-configiq|configiq-assets|ingest-vllm-perf|ingest-sglang-nightly|sglang-nightly-assets|ingest-sglang-traces|supplement-records|pin-supplement|feed|check|check-generated|check-base|generate-aliases|scan-roles|lint-workflows|release|join|partition-prep|check-report|candidate-units|measured-inferencex|aggregate|method-error|transfer-error> ...")
+		_, _ = fmt.Fprintln(stderr, "usage: ledger <ingest-inferencex|ingest-configiq|configiq-assets|ingest-vllm-perf|ingest-sglang-nightly|sglang-nightly-assets|ingest-sglang-traces|supplement-records|pin-supplement|feed|check|check-generated|check-base|validate|generate-aliases|scan-roles|lint-workflows|release|join|partition-prep|check-report|candidate-units|measured-inferencex|aggregate|method-error|transfer-error> ...")
 		return 2
 	}
 	cmds := map[string]func([]string, io.Writer) error{
@@ -128,6 +133,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"check":                 cmdCheck,
 		"check-generated":       cmdCheckGenerated,
 		"check-base":            cmdCheckBase,
+		"validate":              cmdValidate,
 		"generate-aliases":      cmdGenerateAliases,
 		"scan-roles":            cmdScanRoles,
 		"lint-workflows":        cmdLintWorkflows,
@@ -399,7 +405,8 @@ func cmdCheckBase(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(ledger.CheckAgainstBase(base, cand), ledger.CheckAliasesAgainstBase(base, cand)); err != nil {
+	if err := errors.Join(ledger.CheckAgainstBase(base, cand), ledger.CheckAliasesAgainstBase(base, cand),
+		steward.CheckSpacesAgainstBase(filepath.Dir(fs.Arg(0)), filepath.Dir(fs.Arg(1)))); err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintln(stdout, "every unit at the merge base keeps its unit_id and role key, or is aliased")
@@ -502,6 +509,13 @@ func cmdRelease(args []string, stdout io.Writer) error {
 	}
 	_, _ = fmt.Fprintf(stdout, "published %d fit and %d anchor units\n",
 		len(lists[ledger.RoleFit].Units), len(lists[ledger.RoleAnchor].Units))
+	n, err := a.CountNotProspective(l.Units)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		_, _ = fmt.Fprintf(stdout, "left out %d stewarded units: %s\n", n, ledger.ReasonNotProspective)
+	}
 	return nil
 }
 

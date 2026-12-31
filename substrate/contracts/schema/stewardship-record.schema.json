@@ -1,0 +1,47 @@
+{
+  "$defs": {
+    "stewardship.Record": {
+      "additionalProperties": false,
+      "properties": {
+        "chips": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "contact": {
+          "type": "string"
+        },
+        "inactive": {
+          "type": "boolean"
+        },
+        "kind": {
+          "const": "StewardshipRecord"
+        },
+        "organization": {
+          "type": "string"
+        },
+        "refresh_window_releases": {
+          "type": "integer"
+        },
+        "team": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "chips",
+        "contact",
+        "kind",
+        "organization",
+        "refresh_window_releases",
+        "team"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://inference-sim.github.io/blis-substrate/schema/stewardship-record.schema.json",
+  "$ref": "#/$defs/stewardship.Record",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A stewardship record (LIF-8): the chips a steward covers, the steward organization, the public GitHub team that acts for it, a contact and its refresh window. Generated from the Go types by tools/schemagen; the Go validators are the definition.",
+  "title": "stewardship-record"
+}

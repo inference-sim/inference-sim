@@ -23,6 +23,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/pointrecord"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/stewardship"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/trace"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/version"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
@@ -69,6 +70,10 @@ var documents = []document{
 		description: "The document blis version --json writes: a build's identity, the engines it runs with each one's pins and roles, and the router fork it hosts."},
 	{name: "catalog", file: "catalog.schema.json", root: reflect.TypeOf(cataloglist.Listing{}),
 		description: "The document blis catalog list --json writes: the models this build can price, and the chips and inter-node fabrics of the catalog it reads."},
+	{name: "stewardship-record", file: "stewardship-record.schema.json", root: reflect.TypeOf(stewardship.Record{}),
+		description: "A stewardship record (LIF-8): the chips a steward covers, the steward organization, the public GitHub team that acts for it, a contact and its refresh window."},
+	{name: "measurement-space", file: "measurement-space.schema.json", root: reflect.TypeOf(stewardship.Space{}),
+		description: "One version of a measurement space (D12): the configurations a grid may draw for a stewarded chip and engine, the repeat bound, the environment fingerprint and the approving maintainer."},
 }
 
 // special are types whose wire form is not their Go structure: each has its own
@@ -97,6 +102,8 @@ var fieldOverrides = map[string]func(any) any{
 	"frame.Document.schema_version":     constant(frame.SchemaVersion),
 	"scenario.Scenario.kind":            constant("Scenario"),
 	"deployment.Deployment.kind":        constant("Deployment"),
+	"stewardship.Record.kind":           constant(stewardship.RecordKind),
+	"stewardship.Space.kind":            constant(stewardship.SpaceKind),
 	"result.Result.metrics":             func(s any) any { return withKeys(s, metrics.IDs()) },
 	"result.Frame.metrics":              func(any) any { return map[string]any{"type": "array", "items": map[string]any{"enum": metrics.IDs()}} },
 	"pointrecord.Figure.metric":         func(any) any { return map[string]any{"type": "string", "enum": metrics.IDs()} },

@@ -49,7 +49,8 @@ go run ./ledger/cmd/ledger ingest-inferencex -rows rows.jsonl -partition partiti
 equal the committed one byte for byte (D4). It needs the dump, so it runs in the nightly
 `gate-nightly` job of the seed-holding ledger workflow, which is not part of this tree, and not on each pull request. Each pull request
 runs `ledger check`, `ledger scan-roles`, `ledger lint-workflows` and `ledger check-base`, which
-need no source data (`.github/workflows/ci.yml`, job `ledger`).
+need no source data (the repository's `.github/workflows/ci.yml`, jobs `substrate-checks` and
+`actionlint`); `check-base` compares with the base's whole catalog, extracted from its commit.
 
 The rules the ingest tool applies are those of design §10.2:
 
@@ -391,6 +392,35 @@ cannot be placed are left out under a stated reason and counted in the report
 commit, no unique recipe, or an empty metric; for `sglang-traces` an empty file or one that is
 not rank zero. GitHub expires workflow artifacts, so `sglang-nightly` can be regenerated only
 while its pinned artifacts are still downloadable.
+
+## Stewarded sources
+
+A chip's steward (design LIF-8) is named in a stewardship record, a file of the catalog's
+`stewardship/records` directory, and pre-registers a measurement space for each chip and engine,
+a file `<chip>-<engine>-v<N>.yaml` of its `stewardship/spaces` directory (D12); neither directory
+exists until the first steward adds one. A source in `sources.yaml`
+that holds a steward's measurements states `stewarded: {chip: <chip>}`. `ledger check` refuses
+it unless a record covers the chip, its licence is one of the open licences
+`vocab.StewardableLicences` lists with no restriction, and it is none of the independent sources
+above. Every source stewarded for one chip is one source for roles: a unit's role key is its
+deployment in the space, its configuration without the concurrency (`ledger.SpaceRoleKey`), so a
+deployment's concurrencies share one role as near-copies; the key names no source, and the sources
+share one rule in `ledger.yaml`. That rule may hold held and anchor cut-points, but a unit whose
+key draws either takes no role until it is measured on a drawn grid; `ledger release` counts
+those units. No stewardship record, space or stewarded source is committed yet.
+
+A steward checks its record and spaces offline, with no secret, exactly as CI does:
+
+```bash
+go run ./ledger/cmd/ledger validate [-require REQUIRED.yaml] [-members MEMBERS.yaml] [-base BASE/catalog] catalog [FILE...]
+```
+
+It prints the lines `validate-catalog` prints for those files. `-require` states the models and
+layouts each space must cover (the conformance scenarios and the chip's dashboard points), and
+`-members` who acts for each steward's team; both are inputs because neither is committed data.
+`-base` names the catalog at the merge base: only a space it does not hold has its approver
+judged, so a merged space is not refused when its approver later joins the steward's team.
+`ledger check-base` refuses a change to, or the removal of, a merged space version.
 
 ## Other sources
 

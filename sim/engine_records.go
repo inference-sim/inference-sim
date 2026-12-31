@@ -87,6 +87,8 @@ type EngineMetrics struct {
 	// waiting request (vllm:lora_requests_info), sorted.
 	RunningAdapters []string
 	WaitingAdapters []string
+	// AdapterUpdatedAt is the virtual time of the last adapter report, in microseconds.
+	AdapterUpdatedAt int64
 	// OffloadInfoKeys are the vllm:kv_offload_config_info label names the engine's KV offload spec
 	// declares, nil without KV offload; OffloadInfo are its series (nil before the engine's first
 	// step). OffloadLoadBytes and OffloadStoreBytes are vllm:kv_offload_total_bytes's CPU_to_GPU and
@@ -105,7 +107,7 @@ type EngineMetrics struct {
 func (m EngineMetrics) sameState(o EngineMetrics) bool {
 	return m.PublishedAt == o.PublishedAt && m.Waiting == o.Waiting && m.Running == o.Running &&
 		m.KVUsage == o.KVUsage && m.Preemptions == o.Preemptions && m.Prompt == o.Prompt &&
-		slices.Equal(m.RunningAdapters, o.RunningAdapters) && slices.Equal(m.WaitingAdapters, o.WaitingAdapters) &&
+		m.AdapterUpdatedAt == o.AdapterUpdatedAt && slices.Equal(m.RunningAdapters, o.RunningAdapters) && slices.Equal(m.WaitingAdapters, o.WaitingAdapters) &&
 		slices.Equal(m.OffloadInfoKeys, o.OffloadInfoKeys) && len(m.OffloadInfo) == len(o.OffloadInfo) &&
 		m.OffloadLoadBytes == o.OffloadLoadBytes && m.OffloadStoreBytes == o.OffloadStoreBytes &&
 		sameFamilies(m.OffloadTiering, o.OffloadTiering)

@@ -260,11 +260,12 @@ func (m *modelServers) metricsText(inst *cluster.InstanceSimulator) []byte {
 		m.g.observeOffloadCapacity(inst.ID(), tokens)
 	}
 	tieringSeries(&b, ems, model)
-	if maxLoRA := inst.AdapterCapacity(); maxLoRA > 0 {
+	// vLLM reports max_loras here even when max_cpu_loras is larger (vllm/v1/metrics/loggers.py:1116@3b3ffc97).
+	if maxLoRA := inst.AdapterBatchLimit(); maxLoRA > 0 {
 		// vLLM stamps the series with the time of the update; the extractor keeps the newest.
 		fmt.Fprintf(&b, "# TYPE vllm:lora_requests_info gauge\nvllm:lora_requests_info{max_lora=\"%d\",running_lora_adapters=%q,waiting_lora_adapters=%q} %v\n",
 			maxLoRA, strings.Join(em.RunningAdapters, ","), strings.Join(em.WaitingAdapters, ","),
-			float64(toTime(em.PublishedAt).UnixNano())/1e9)
+			float64(toTime(em.AdapterUpdatedAt).UnixNano())/1e9)
 	}
 	text := b.Bytes()
 	m.rendered[inst.ID()] = renderedMetrics{key: key, text: text}

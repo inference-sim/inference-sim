@@ -484,13 +484,21 @@ func (d *EngineDriver) ResidentAdapterIDs() []string {
 	return nil
 }
 
-// AdapterCapacity is the engine's resident LoRA adapter slots, for an engine that reports them;
-// 0 otherwise.
+// AdapterCapacity returns the engine's LoRA cache capacity, or zero if unavailable.
 func (d *EngineDriver) AdapterCapacity() int {
 	if a, ok := d.eng.(interface{ AdapterCapacity() int }); ok {
 		return a.AdapterCapacity()
 	}
 	return 0
+}
+
+// AdapterBatchLimit returns the maximum number of distinct adapters per batch.
+// Engines that report a single capacity use it for both the cache and the batch.
+func (d *EngineDriver) AdapterBatchLimit() int {
+	if a, ok := d.eng.(interface{ AdapterBatchLimit() int }); ok {
+		return a.AdapterBatchLimit()
+	}
+	return d.AdapterCapacity()
 }
 
 // AdapterPins is how many of the engine's requests pin each LoRA adapter's resident slot, for an
@@ -1663,6 +1671,16 @@ func (d *EngineDriver) EngineMetricsAt(t int64) EngineMetrics {
 
 func (d *EngineDriver) engineMetricsAt(t int64) EngineMetrics {
 	em := d.engineGaugesAt(t)
+	// Use the engine's current publication on both scrape paths. Prometheus
+	// retains old label sets, even two with the same update timestamp.
+	if q, ok := d.eng.(interface{ PublishedLoRA() (string, int64, bool) }); ok {
+		if names, at, published := q.PublishedLoRA(); published {
+			em.AdapterUpdatedAt = at
+			em.RunningAdapters = adapterList(names)
+			sort.Strings(em.RunningAdapters)
+			em.WaitingAdapters = append([]string(nil), em.RunningAdapters...)
+		}
+	}
 	// The KV offload series, for an engine that reports them (an OffloadMetrics query). The info
 	// series is static once published, so its count stands for it in sameState.
 	if q, ok := d.eng.(interface {
@@ -1691,6 +1709,7 @@ func (d *EngineDriver) engineGaugesAt(t int64) EngineMetrics {
 		if f, ok := m.Family("lora_requests_info"); ok && len(f.Samples) == 1 {
 			// The adapters with a running or waiting request, as the engine's
 			// lora_requests_info labels list them.
+			em.AdapterUpdatedAt = m.At
 			em.RunningAdapters = adapterList(f.Samples[0].Labels["running_lora_adapters"])
 			em.WaitingAdapters = adapterList(f.Samples[0].Labels["waiting_lora_adapters"])
 		}

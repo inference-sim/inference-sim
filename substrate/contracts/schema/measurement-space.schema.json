@@ -1,0 +1,163 @@
+{
+  "$defs": {
+    "stewardship.Approval": {
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "date"
+      ],
+      "type": "object"
+    },
+    "stewardship.Fingerprint": {
+      "additionalProperties": false,
+      "properties": {
+        "clocks": {
+          "type": "string"
+        },
+        "driver": {
+          "type": "string"
+        },
+        "firmware": {
+          "type": "string"
+        },
+        "harness_commit": {
+          "type": "string"
+        },
+        "host_cpu": {
+          "type": "string"
+        },
+        "host_memory": {
+          "type": "string"
+        },
+        "power": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "clocks",
+        "driver",
+        "firmware",
+        "harness_commit",
+        "host_cpu",
+        "host_memory",
+        "power"
+      ],
+      "type": "object"
+    },
+    "stewardship.Layout": {
+      "additionalProperties": false,
+      "properties": {
+        "dp": {
+          "type": "integer"
+        },
+        "expert_parallel": {
+          "type": "boolean"
+        },
+        "pp": {
+          "type": "integer"
+        },
+        "tp": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "dp",
+        "pp",
+        "tp"
+      ],
+      "type": "object"
+    },
+    "stewardship.Set": {
+      "additionalProperties": false,
+      "properties": {
+        "concurrencies": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "layouts": {
+          "items": {
+            "$ref": "#/$defs/stewardship.Layout"
+          },
+          "type": "array"
+        },
+        "models": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "workloads": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "concurrencies",
+        "layouts",
+        "models",
+        "workloads"
+      ],
+      "type": "object"
+    },
+    "stewardship.Space": {
+      "additionalProperties": false,
+      "properties": {
+        "approval": {
+          "$ref": "#/$defs/stewardship.Approval"
+        },
+        "chip": {
+          "type": "string"
+        },
+        "engine": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/stewardship.Fingerprint"
+        },
+        "kind": {
+          "const": "MeasurementSpace"
+        },
+        "repeats": {
+          "type": "integer"
+        },
+        "sets": {
+          "items": {
+            "$ref": "#/$defs/stewardship.Set"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "approval",
+        "chip",
+        "engine",
+        "fingerprint",
+        "kind",
+        "repeats",
+        "sets",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://inference-sim.github.io/blis-substrate/schema/measurement-space.schema.json",
+  "$ref": "#/$defs/stewardship.Space",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One version of a measurement space (D12): the configurations a grid may draw for a stewarded chip and engine, the repeat bound, the environment fingerprint and the approving maintainer. Generated from the Go types by tools/schemagen; the Go validators are the definition.",
+  "title": "measurement-space"
+}
