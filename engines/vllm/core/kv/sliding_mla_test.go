@@ -4,7 +4,7 @@ package kv
 
 import "testing"
 
-// Hy4-flash's 42 KV layers: 12 DSA layers, each a plain MLAAttentionSpec latent, and 30 window
+// Isolate Hy4-flash's 42 latents, excluding the separate IndexPool keys: 12 DSA layers and 30 window
 // layers, each the same latent under SlidingWindowManager with a 512-token window
 // (vllm/model_executor/layers/attention/mla_attention.py:1756-1759@3b3ffc97). Their pages are equal,
 // so vLLM's uniform-page grouping forms one full-attention group of the 12 and three window groups
