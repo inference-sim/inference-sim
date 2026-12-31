@@ -131,11 +131,6 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 	n := st.dp.ranks
 	g := &DPGroup{settings: st, rankPreempted: make([]int, n), dp: &core.DP{LB: core.NewLoadBalancers(n, st.dp.clients)}, pricer: pricer, servesRender: st.servesRender, rankOf: map[string]int{}, servedBy: map[string]int{}, abortedOn: map[string]int{},
 		queueSize: max(st.queueSize, 1), statsIntervalUs: max(st.dp.statsIntervalUs, 1), epoch: -1}
-	// One OutputProcessor sees all ranks behind an internal balancer
-	// (vllm/v1/engine/async_llm.py:937-967@3b3ffc97). Keep per-rank metrics separate.
-	if st.dp.balancing == dpInternal && st.sched.MaxLoRAs > 0 {
-		g.frontendLoRA = engmetrics.NewLoRAActivity(st.sched.MaxLoRAs)
-	}
 	if st.dp.balancing != dpInternal {
 		g.dp.Fronts = core.NewFronts(n, st.dp.local, st.dp.clients)
 		g.balancing = st.dp.balancing
@@ -161,7 +156,6 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 			return nil, err
 		}
 		e.dp = n
-		e.frontendLoRA = g.frontendLoRA
 		rank := i
 		e.queued = func(id string) bool { return g.inFlight(rank, id) }
 		if e.pd != nil {
@@ -185,6 +179,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 		g.dp.Waves = append(g.dp.Waves, &core.Wave{PrefillScheduleInterval: st.dp.prefillInterval,
 			SyncInterval: st.dp.syncInterval})
 	}
+	g.configureLoRAFrontend()
 	if err := g.offsetPeerPorts(); err != nil {
 		return nil, err
 	}
@@ -725,14 +720,40 @@ func (g *DPGroup) PublishedCounter(family, source string) float64 {
 	return total
 }
 
-// AdapterBatchLimit is per batch, regardless of the number of ranks.
-func (g *DPGroup) AdapterBatchLimit() int { return g.ranks[0].e.AdapterBatchLimit() }
+// One OutputProcessor sees every rank's outputs only with a single API server
+// (vllm/v1/engine/async_llm.py:937-967, vllm/v1/core/sched/scheduler.py:2840,3025-3031@3b3ffc97).
+// The host can override the engine block's client count before the first request.
+func (g *DPGroup) configureLoRAFrontend() {
+	if g.balancing != "" || g.settings.sched.MaxLoRAs == 0 {
+		return
+	}
+	if g.dp.LB.ClientCount() > 1 {
+		g.frontendLoRA = nil
+	} else if g.frontendLoRA == nil {
+		g.frontendLoRA = engmetrics.NewLoRAActivity(g.settings.sched.MaxLoRAs)
+	}
+	for _, rank := range g.ranks {
+		rank.e.frontendLoRA = g.frontendLoRA
+	}
+}
+
+// AdapterBatchLimit reports max_lora to the router. Zero omits the gauge
+// when BLIS cannot reproduce the API servers' combined publication.
+func (g *DPGroup) AdapterBatchLimit() int {
+	if g.dp.LB.ClientCount() > 1 {
+		return 0
+	}
+	return g.ranks[0].e.AdapterBatchLimit()
+}
 
 // PublishedLoRA reads the internal balancer's shared frontend.
 func (g *DPGroup) PublishedLoRA() (string, int64, bool) { return g.frontendLoRA.Published() }
 
 // RankPublishedLoRA reads one externally balanced endpoint.
 func (g *DPGroup) RankPublishedLoRA(rank int) (string, int64, bool) {
+	if g.dp.LB.ClientCount() > 1 {
+		return "", 0, false
+	}
 	return g.ranks[rank].e.PublishedLoRA()
 }
 
@@ -826,8 +847,16 @@ func (g *DPGroup) LastActive() []bool {
 // batch split cannot do for a Removed or Cleared event (it names no request).
 func (g *DPGroup) LastKVEventsByRank() [][]engine.KVEvent { return g.lastKVEvents }
 
-// Assumptions are the pricer's disclosed assumptions, as Engine reports them.
-func (g *DPGroup) Assumptions() []string { return g.ranks[0].e.Assumptions() }
+// Assumptions includes gaps in the router's view of the group.
+func (g *DPGroup) Assumptions() []string {
+	a := g.ranks[0].e.Assumptions()
+	if g.settings.sched.MaxLoRAs > 0 && g.dp.LB.ClientCount() > 1 {
+		// Prometheus sums timestamps for identical labels across processes
+		// (vllm/v1/metrics/loggers.py:1106-1126@3b3ffc97).
+		return append(slices.Clip(a), "vllm:lora_requests_info omitted from router metrics: BLIS does not model how multiple API servers combine LoRA reports")
+	}
+	return a
+}
 
 // Plan implements engine.Planned: the pool's plan, which every rank states its transfers against. The
 // ranks differ in the node they sit on, which a transfer states, not in the plan.

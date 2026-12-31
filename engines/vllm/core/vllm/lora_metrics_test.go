@@ -123,3 +123,25 @@ func TestDPGroupLoRAActivity(t *testing.T) {
 		})
 	}
 }
+
+func TestDPGroupLoRAWithTwoAPIServers(t *testing.T) {
+	eng, err := build(t, "data_parallel_size: 2\nmax_loras: 1\n")()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := eng.(*DPGroup)
+	if err := g.SetFrontend(Frontend{APIServerCount: 2}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "b"} {
+		r := req(name, 16, 3)
+		r.Adapter = name
+		if err := g.Add(r, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step(t, g, 0)
+	if names, _, ok := g.PublishedLoRA(); ok {
+		t.Errorf("two API servers reported one shared adapter list %q", names)
+	}
+}

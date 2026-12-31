@@ -113,3 +113,31 @@ func TestResult_OmitsEngineAssumptionsWhenNoneAreDisclosed(t *testing.T) {
 		t.Errorf("pool 0 gained assumptions from pool 1's engine: %q", got)
 	}
 }
+
+func TestResult_LoRAWithMultipleAPIServers(t *testing.T) {
+	for _, tc := range []struct {
+		name, extra string
+		servers     string
+		warn        bool
+	}{
+		{"default_dp2", "      max_loras: 1\n", "", true},
+		{"one_server", "      max_loras: 1\n", "1", false},
+		{"disabled", "", "2", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []string{"run", "--scenarios", dp032Variant(t, tc.extra), "--scenario", "v032-dp2.yaml",
+				"--rate", "4", "--num-requests", "4", "--seed", "1"}
+			if tc.servers != "" {
+				args = append(args, "--api-server-count", tc.servers)
+			}
+			out, stderr, err := runKernelCLI(t, args...)
+			if err != nil {
+				t.Fatalf("%v: %s", err, lastLines(stderr, 5))
+			}
+			assumptions := stringsOf(t, kernelReport(t, out, "colocated")["engine_assumptions"])
+			if got := strings.Contains(strings.Join(assumptions, " "), "vllm:lora_requests_info"); got != tc.warn {
+				t.Errorf("LoRA assumption present = %v, want %v", got, tc.warn)
+			}
+		})
+	}
+}
