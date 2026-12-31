@@ -8,10 +8,8 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 )
 
-// CheckFits checks a registry against the catalog it runs with (design §3.3): every chip,
-// model and fabric a coefficient's scope names, and every model and chip an acceptance or
-// routing profile names, is an entry of that catalog. A candidate registry that does not
-// fit the catalog in use is refused, rather than leaving its entries to match nothing.
+// CheckFits checks coefficient scopes, profile models and routing hardware against
+// the catalog (design §3.3). Acceptance measurements may come from other chips.
 func CheckFits(c *Catalog, r *Registry) []Problem {
 	var out []Problem
 	miss := func(file, what, name, have string) {
@@ -54,9 +52,6 @@ func CheckFits(c *Catalog, r *Registry) []Problem {
 			if g := c.Models[p.Model]; g != nil && p.Architecture != "" && g.Global.Architecture != p.Architecture {
 				out = append(out, Problem{file, fmt.Sprintf("profile %s states architecture %q, but the catalog's graph for %s records %q",
 					p.Key().String(), p.Architecture, p.Model, g.Global.Architecture)})
-			}
-			if p.Provenance != nil && p.Provenance.Hardware != "" && c.Chips[p.Provenance.Hardware] == nil {
-				miss(file, "profile "+p.Key().String()+" was measured on chip", p.Provenance.Hardware, chips)
 			}
 		}
 	}

@@ -44,13 +44,12 @@ caveats:
   the block verifier.
 - Sampling temperature 1.0 is the engine's default for a request that states none; the checkpoint's
   own generation configuration was not inspected.
-- deepseek-v4.1-flash-1017 on SGLang used h20-3e for InferenceX AgentX MVP. The catalog lacks
-  h20-3e. The transfer to h200 does not restrict lookup to that chip.
-- Each K covered one 900-second window at concurrency 32. Excluding cancelled requests (36
-  at K=3, 36 at K=5) may bias the sample toward shorter requests.
-- The run used the SGLang defaults for temperature, top-p and draft sampling. Block verification
-  was disabled. Thinking was off by default and all completed responses reported zero reasoning
-  tokens.
+- deepseek-v4.1-flash-1017 on SGLang used h20-3e for InferenceX AgentX MVP. Each combination
+  of K and thinking mode ran once for 1800 seconds at concurrency 16 with prefix-aware routing.
+  Only completed requests with at least one verification round contributed.
+- The runs used SGLang defaults for temperature, top-p and draft sampling. Thinking was off
+  by default. With thinking explicitly enabled, about 65% of responses spent the entire replay
+  token budget on reasoning.
 profiles:
 - model: muse-spark-open-816b-a42b-nvfp4
   drafter: muse-spark-open-dspark
@@ -116,21 +115,18 @@ profiles:
   num_spec_tokens: 3
   thinking: 'off'
   category: coding
-  acceptance_length: 2.823433
+  acceptance_length: 2.921466
   per_position_rates:
-  - 0.799303
-  - 0.601613
-  - 0.422517
-  method: transferred
-  transferred_from: deepseek-v4.1-flash-1017/dspark/k3/thinking-off/coding/draft-probabilistic/verify-standard/engine-sglang
-  transfer_rule: Use the h20-3e acceptance length and position rates unchanged on h200.
-  rationale: The checkpoint, workload, sampler and verifier are held fixed. The effect of
-    kernel numerics on acceptance has not been measured on h200.
+  - 0.814708
+  - 0.633542
+  - 0.473215
+  method: measured
   provenance:
-    source: internal deployment measurements (h20-3e, transferred to h200)
+    source: internal deployment measurements
+    hardware: h20-3e
     benchmark: InferenceX AgentX MVP
-    date: '2026-12-30'
-    prompts: 127
+    date: '2026-12-31'
+    prompts: 964
     engine_image: SGLang 1.0.0
     tp: 4
     settings:
@@ -140,8 +136,6 @@ profiles:
       ep: '4'
       moe_runner_backend: flashinfer_mxfp4
       draft_moe_runner_backend: humming
-      measured_on: h20-3e
-      transfer_target: h200
     sampling:
       temperature: 1.0
       top_p: 1.0
@@ -154,23 +148,20 @@ profiles:
   num_spec_tokens: 5
   thinking: 'off'
   category: coding
-  acceptance_length: 3.318163
+  acceptance_length: 3.438087
   per_position_rates:
-  - 0.787091
-  - 0.587257
-  - 0.426231
-  - 0.303517
-  - 0.214067
-  method: transferred
-  transferred_from: deepseek-v4.1-flash-1017/dspark/k5/thinking-off/coding/draft-probabilistic/verify-standard/engine-sglang
-  transfer_rule: Use the h20-3e acceptance length and position rates unchanged on h200.
-  rationale: The checkpoint, workload, sampler and verifier are held fixed. The effect of
-    kernel numerics on acceptance has not been measured on h200.
+  - 0.80072
+  - 0.609931
+  - 0.452731
+  - 0.332716
+  - 0.241989
+  method: measured
   provenance:
-    source: internal deployment measurements (h20-3e, transferred to h200)
+    source: internal deployment measurements
+    hardware: h20-3e
     benchmark: InferenceX AgentX MVP
-    date: '2026-12-30'
-    prompts: 118
+    date: '2026-12-31'
+    prompts: 1010
     engine_image: SGLang 1.0.0
     tp: 4
     settings:
@@ -180,8 +171,74 @@ profiles:
       ep: '4'
       moe_runner_backend: flashinfer_mxfp4
       draft_moe_runner_backend: humming
-      measured_on: h20-3e
-      transfer_target: h200
+    sampling:
+      temperature: 1.0
+      top_p: 1.0
+- model: deepseek-v4.1-flash-1017
+  architecture: DeepseekV41ForCausalLM
+  engine: sglang
+  draft_sampler: probabilistic
+  verifier: standard
+  speculative_method: dspark
+  num_spec_tokens: 3
+  thinking: 'on'
+  category: coding
+  acceptance_length: 2.825363
+  per_position_rates:
+  - 0.807034
+  - 0.600848
+  - 0.417481
+  method: measured
+  provenance:
+    source: internal deployment measurements
+    hardware: h20-3e
+    benchmark: InferenceX AgentX MVP
+    date: '2026-12-31'
+    prompts: 975
+    engine_image: SGLang 1.0.0
+    tp: 4
+    settings:
+      draft_sample_method: probabilistic
+      rejection_sample_method: standard
+      attention_dp: '4'
+      ep: '4'
+      moe_runner_backend: flashinfer_mxfp4
+      draft_moe_runner_backend: humming
+    sampling:
+      temperature: 1.0
+      top_p: 1.0
+- model: deepseek-v4.1-flash-1017
+  architecture: DeepseekV41ForCausalLM
+  engine: sglang
+  draft_sampler: probabilistic
+  verifier: standard
+  speculative_method: dspark
+  num_spec_tokens: 5
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.25657
+  per_position_rates:
+  - 0.795941
+  - 0.584546
+  - 0.408611
+  - 0.278646
+  - 0.188826
+  method: measured
+  provenance:
+    source: internal deployment measurements
+    hardware: h20-3e
+    benchmark: InferenceX AgentX MVP
+    date: '2026-12-31'
+    prompts: 948
+    engine_image: SGLang 1.0.0
+    tp: 4
+    settings:
+      draft_sample_method: probabilistic
+      rejection_sample_method: standard
+      attention_dp: '4'
+      ep: '4'
+      moe_runner_backend: flashinfer_mxfp4
+      draft_moe_runner_backend: humming
     sampling:
       temperature: 1.0
       top_p: 1.0

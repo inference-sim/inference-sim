@@ -216,7 +216,8 @@ type Provenance struct {
 	Benchmark string `yaml:"benchmark,omitempty"`
 	// Prompts is how many prompts the measurement covered. Zero means unstated.
 	Prompts int `yaml:"prompts,omitempty"`
-	// Hardware is the catalog chip the value was measured on.
+	// Hardware identifies the measurement chip by its catalog name when available.
+	// It is outside the lookup key. A run on another chip records it as measured_on.
 	Hardware string `yaml:"hardware,omitempty"`
 	// Date is the day the source was published or measured, YYYY-MM-DD. A lookup that borrows
 	// breaks a tie by the newest source (design D8), and a profile with no date is older than

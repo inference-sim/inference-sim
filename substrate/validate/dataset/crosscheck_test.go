@@ -8,6 +8,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/routing"
 	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
 )
 
@@ -106,6 +107,11 @@ func TestCheckFitsReadsAProfilesDrafterAndArchitecture(t *testing.T) {
 	if got := CheckFits(c, p(func(pr *acceptance.Profile) { pr.Drafter = "drafter" })); len(got) != 0 {
 		t.Errorf("a profile naming a catalog drafter was reported: %v", got)
 	}
+	if got := CheckFits(c, p(func(pr *acceptance.Profile) {
+		pr.Provenance = &acceptance.Provenance{Source: "s", Hardware: "h20-3e"}
+	})); len(got) != 0 {
+		t.Errorf("an acceptance measurement on a chip outside the catalog was refused: %v", got)
+	}
 	for name, c2 := range map[string]struct {
 		mut  func(*acceptance.Profile)
 		want string
@@ -123,6 +129,15 @@ func TestCheckFitsReadsAProfilesDrafterAndArchitecture(t *testing.T) {
 	// asserted about it.
 	if got := CheckFits(c, p(func(pr *acceptance.Profile) { pr.Architecture = "" })); len(got) != 0 {
 		t.Errorf("a profile with no architecture was reported: %v", got)
+	}
+}
+
+func TestCheckFitsRequiresRoutingHardwareInCatalog(t *testing.T) {
+	c := &Catalog{Models: map[string]*model.Graph{"target": {}}}
+	profile := routing.Profile{Model: "target", Provenance: &routing.Provenance{Hardware: "h20-3e"}}
+	r := &Registry{Routing: map[string]*routing.ProfileSet{"s": {Profiles: []routing.Profile{profile}}}}
+	if got := CheckFits(c, r); len(got) != 1 || !strings.Contains(got[0].Message, `was measured on chip "h20-3e"`) {
+		t.Errorf("expected an unknown routing chip to be reported, got %v", got)
 	}
 }
 

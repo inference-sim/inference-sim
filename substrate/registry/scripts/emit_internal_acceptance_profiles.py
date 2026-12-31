@@ -134,58 +134,48 @@ def levels_profile(input_path: Path, catalog: Path) -> tuple[dict, list[str]]:
 
 
 def agentx_profiles(input_path: Path, catalog: Path) -> tuple[list[dict], list[str]]:
-    """Each AgentX sweep has a different K and gets its own profile."""
+    """Keep separate profiles for each thinking mode and draft length."""
     d = json.loads(input_path.read_text())
     arch = check_model(d, catalog)
-    device, target = d["hardware"], d["transfer_target"]
-    if not (catalog / "hardware" / f"{target}.yaml").is_file():
-        raise SystemExit(f"AgentX transfer target {target!r} is not in the catalog")
     sampler = d["settings"]["draft_sample_method"]
     verifier = d["settings"]["rejection_sample_method"]
     profiles = []
     for sweep in d["sweeps"]:
         k, drafts = sweep["num_spec_tokens"], sweep["drafts"]
         counts = sweep["accepted_at_position"]
+        if sweep["thinking"] not in ("on", "off"):
+            raise SystemExit(f"AgentX {sweep['id']}: invalid thinking mode")
         if k < 1 or drafts <= 0 or k * drafts != sweep["proposed"]:
             raise SystemExit(f"AgentX K={k}: inconsistent round or proposal count")
         if any(type(n) is not int or not 0 <= n <= drafts for n in counts) or sum(counts) != sweep["accepted"]:
             raise SystemExit(f"AgentX K={k}: inconsistent position counts")
-        if sweep["completed"] <= 0 or sweep["cancelled"] < 0:
+        if not 0 < sweep["verified_requests"] <= sweep["completed"] or sweep["cancelled"] < 0:
             raise SystemExit(f"AgentX K={k}: inconsistent request counts")
         profiles.append({
             "model": d["model"], "architecture": arch, "engine": d["engine"],
             "draft_sampler": sampler, "verifier": verifier,
             "speculative_method": d["speculative_method"], "num_spec_tokens": k,
-            "thinking": d["thinking"], "category": d["category"],
+            "thinking": sweep["thinking"], "category": d["category"],
             "acceptance_length": round(sweep_al(sweep), 6),
             "per_position_rates": rates([sweep], k, digits=6),
-            "method": "transferred",
-            "transferred_from": (
-                f"{d['model']}/{d['speculative_method']}/k{k}/thinking-{d['thinking']}/{d['category']}"
-                f"/draft-{sampler}/verify-{verifier}/engine-{d['engine']}"),
-            "transfer_rule": f"Use the {device} acceptance length and position rates unchanged on {target}.",
-            "rationale": (
-                "The checkpoint, workload, sampler and verifier are held fixed. The effect of "
-                f"kernel numerics on acceptance has not been measured on {target}."),
+            "method": "measured",
             "provenance": {
-                "source": f"{SOURCE} ({device}, transferred to {target})",
-                "benchmark": d["workload"], "date": d["date"], "prompts": sweep["completed"],
+                "source": SOURCE, "hardware": d["hardware"],
+                "benchmark": d["workload"], "date": d["date"], "prompts": sweep["verified_requests"],
                 "engine_image": d["engine_image"], "tp": d["tp"],
-                "settings": {**d["settings"], "measured_on": device, "transfer_target": target},
+                "settings": dict(d["settings"]),
                 "sampling": dict(d["sampling"]),
             },
         })
     replay = d["replay"]
-    cancelled = ", ".join(f"{s['cancelled']} at K={s['num_spec_tokens']}" for s in d["sweeps"])
     caveats = [
-        f"{d['model']} on SGLang used {device} for {d['workload']}. "
-        f"The catalog lacks {device}. The transfer to {target} does not restrict lookup to that chip.",
-        f"Each K covered one {replay['duration_seconds']}-second window at concurrency "
-        f"{replay['concurrency']}. Excluding cancelled requests ({cancelled}) may bias "
-        "the sample toward shorter requests.",
-        "The run used the SGLang defaults for temperature, top-p and draft sampling. "
-        "Block verification was disabled. Thinking was off by default and all completed "
-        "responses reported zero reasoning tokens.",
+        f"{d['model']} on SGLang used {d['hardware']} for {d['workload']}. "
+        f"Each combination of K and thinking mode ran once for {replay['duration_seconds']} "
+        f"seconds at concurrency {replay['concurrency']} with prefix-aware routing. "
+        "Only completed requests with at least one verification round contributed.",
+        "The runs used SGLang defaults for temperature, top-p and draft sampling. "
+        "Thinking was off by default. With thinking explicitly enabled, about 65% of "
+        "responses spent the entire replay token budget on reasoning.",
     ]
     return profiles, caveats
 
