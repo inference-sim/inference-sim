@@ -2068,6 +2068,9 @@ func TestDisaggregation_TokenTotalsAreTheTokensEmittedOnTheParentEntry(t *testin
 			t.Errorf("%s: parent entry NumDecodeTokens = %d, the decode engine emitted %d; want the emitted count, below the 40 sampled",
 				p.ID, got, d.GeneratedTokens)
 		}
+		if !m.Requests[p.ID].LengthCapped {
+			t.Errorf("%s: the decode leg is length-capped but the parent entry is not", p.ID)
+		}
 	}
 	if done != len(reqs) {
 		t.Fatalf("%d of %d requests were length-capped; the test does not exercise the capped path", done, len(reqs))
