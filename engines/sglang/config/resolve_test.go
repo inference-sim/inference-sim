@@ -161,6 +161,34 @@ func TestResolveRefusesAnUnknownFieldByItsName(t *testing.T) {
 	}
 }
 
+func TestResolveHybridCacheCheckpointsLevel(t *testing.T) {
+	const field = "hybrid_cache_checkpoints_level"
+	in := caseInput(t, "qwen35-bf16-h100-tp4", nil, nil)
+	for _, level := range []int{2, 3} {
+		for _, v := range []any{level, float64(level)} {
+			if !AcceptsValue(field, v) {
+				t.Errorf("AcceptsValue refused %s=%v (%T)", field, v, v)
+			}
+			in.Args[field] = v
+			got, err := Resolve(in)
+			if err != nil {
+				t.Errorf("Resolve refused %s=%v (%T): %v", field, v, v, err)
+			} else if got.Args.HybridCacheCheckpointsLevel != level {
+				t.Errorf("%s=%v (%T) resolved to %d", field, v, v, got.Args.HybridCacheCheckpointsLevel)
+			}
+		}
+	}
+	for _, v := range []any{4, 3.5, "3"} {
+		if AcceptsValue(field, v) {
+			t.Errorf("AcceptsValue accepted %s=%v (%T)", field, v, v)
+		}
+		in.Args[field] = v
+		if _, err := Resolve(in); err == nil || !strings.Contains(err.Error(), field) {
+			t.Errorf("%s=%v (%T): got %v, want a refusal naming the field", field, v, v, err)
+		}
+	}
+}
+
 // TestResolveRefusesWhatItDoesNotModelByName: a ServerArgs field outside the modelled input
 // space, set away from its default, is refused naming the field and an open issue; the same
 // field at its default resolves.

@@ -171,7 +171,10 @@ func f() any { return sim.NewBatchConfig }`); len(got) != 0 {
 // type-checked, so it sees the types under any name: core/runconfig's own, or a local alias. The engine's types are the struct types core/runconfig
 // declares whose names end in Config or Tier.
 func TestNoEngineConfigValuesOutsideTheBuildSite(t *testing.T) {
-	findings, scanned := engineConfigValuesIn(t, ".", "github.com/inference-sim/inference-sim/cmd")
+	// Type-check the files Go builds together. Mutually exclusive platform
+	// implementations can declare the same names.
+	dir, files := listedGoFiles(t, cmdPath)
+	findings, scanned := engineConfigValuesIn(t, dir, cmdPath, files)
 	if scanned < 10 {
 		t.Fatalf("non-vacuity: only %d production files type-checked", scanned)
 	}
@@ -259,40 +262,26 @@ func isKernelModel(typ types.Type) bool { return isNamed(typ, kernelModelPath, "
 // transfers.
 const kernelPath = "github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 
-// engineConfigValuesIn type-checks the non-test Go files of dir as package path (dependencies from
-// the build's export data) and lists, as "file:line: what", each composite literal of an engine
+// engineConfigValuesIn type-checks the given files in dir as package path using cmd's export
+// data and lists, as "file:line: what", each composite literal of an engine
 // configuration type, each write to a field of one, each check of one (a method returning an
 // error: Validate, CheckFitsOneChunk), each call of a kernel model resolver
 // (kernelModelResolvers), each read of a kernelmodel.Settings field, and each method call on the
 // kernel. An empty literal, a zero value passed through, is not counted. It also returns how many
 // files it checked.
-func engineConfigValuesIn(t *testing.T, dir, path string) ([]string, int) {
+func engineConfigValuesIn(t *testing.T, dir, path string, files []string) ([]string, int) {
 	t.Helper()
-	return engineConfigValuesInWith(t, dir, path, dir)
-}
-
-// engineConfigValuesInWith is engineConfigValuesIn with the export data taken from the build of
-// depsDir (a package whose dependencies cover dir's imports).
-func engineConfigValuesInWith(t *testing.T, dir, path, depsDir string) ([]string, int) {
-	t.Helper()
-	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	fset := token.NewFileSet()
 	var parsed []*ast.File
 	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
-		}
-		af, err := parser.ParseFile(fset, f, nil, 0)
+		af, err := parser.ParseFile(fset, filepath.Join(dir, f), nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		parsed = append(parsed, af)
 	}
 	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
-	conf := types.Config{Importer: exportImporter(t, fset, depsDir)}
+	conf := types.Config{Importer: exportImporter(t, fset, ".")}
 	if _, err := conf.Check(path, fset, parsed, info); err != nil {
 		t.Fatalf("type-checking %s: %v", dir, err)
 	}
@@ -412,7 +401,7 @@ func f() FrontendConfig { return FrontendConfig{N: 1} }`,
 			t.Fatal(err)
 		}
 		// The probe's imports are cmd's own dependencies, so cmd's export data serves it.
-		got, _ := engineConfigValuesInWith(t, pkgDir, "probe", ".")
+		got, _ := engineConfigValuesIn(t, pkgDir, "probe", []string{"probe.go"})
 		return got
 	}
 	for _, name := range sortedKeysOf(cases) {

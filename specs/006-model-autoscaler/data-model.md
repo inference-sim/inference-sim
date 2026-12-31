@@ -18,7 +18,9 @@ VariantSpec
 └── TPDegree int      // tensor-parallel degree: 1, 2, 4, 8
 ```
 
-**Validation**: GPUType must be non-empty; TPDegree must be ≥1.  
+**Validation** requires TPDegree ≥ 1. Concrete variants require a non-empty GPUType.
+Only a deferred startup pod in `PendingPlacement` may leave GPUType empty. It can use any pool, and placement supplies the GPU type.
+
 **Usage**: Key in `GPUInventory.ByVariant`. Carried in `ScaleDecision.Variant` and `VariantCapacity.Variant`.  
 **Map key safety**: Used as a Go map key — both fields are comparable types (string, int). No pointer fields.
 

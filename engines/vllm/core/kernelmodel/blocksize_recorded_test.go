@@ -32,7 +32,7 @@ type recordedRun struct {
 	Evidence string `json:"evidence"`
 }
 
-// catalogModel maps InferenceX's model slug to the catalog model the table is keyed by. llama70b is
+// catalogModel maps InferenceX's model slug to the catalog model whose graph gives the table's key. llama70b is
 // Llama-3.3-70B-Instruct-FP8 in InferenceX and has no run with a server log, so it is not mapped.
 var catalogModel = map[string]string{
 	"gptoss120b": "gpt-oss-120b", "minimaxm2.5": "minimax-m2.5", "kimik2.5": "kimi-k2.5",
@@ -113,8 +113,14 @@ func recordedRunInput(t *testing.T, capabilityOf func(chip string) (string, erro
 	if method == "none" {
 		method = ""
 	}
+	g, err := repos().Data.Model(model)
+	if err != nil {
+		t.Fatalf("row %d: %v", r.Row, err)
+	}
+	arch := architectureOf(g)
 	return model, vllm.BlockSizeInput{
-		Model: model, Capability: capability, TP: r.LogTP, KVCacheDType: r.CacheDType,
+		Model: model, Architecture: arch, Shape: vllm.BlockSizeShapeOf(g, arch),
+		Capability: capability, TP: r.LogTP, KVCacheDType: r.CacheDType,
 		Speculative: vllm.SpeculationAddsAttentionLayers(method, 1),
 	}
 }

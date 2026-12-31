@@ -19,6 +19,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/env"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 )
 
 // EngineDriverConfig is the host side of an engine-driven instance.
@@ -59,10 +60,10 @@ type EngineDriverConfig struct {
 	// compatibility engine's executeBatchStep does for a resumed prefill; off, from the end of
 	// the last step that emitted for it. Only the compatibility engine's contract build sets it.
 	ResumeGapFromLastToken bool
-	// ScrapeEngineMetrics answers a scrape of the model server from the engine's own exported
-	// metrics (num_requests_waiting, num_requests_running, kv_cache_usage_perc,
-	// num_preemptions), as the engine published them, rather than from its live state. Only the
-	// compatibility engine's contract build sets it.
+	// ScrapeEngineMetrics reads the engine's exported request counts, KV usage,
+	// preemptions, LoRA adapters and five vLLM prompt and prefix-cache families
+	// at their publication time. In snapshot mode, only engines with a direct
+	// counter reader supply the prompt and prefix-cache counts.
 	ScrapeEngineMetrics bool
 	// ApplyAtStepStart applies a batch's results when its step starts, as the compatibility
 	// engine's own host loop does (Simulator.Step executes a whole step at its start, so its
@@ -483,13 +484,21 @@ func (d *EngineDriver) ResidentAdapterIDs() []string {
 	return nil
 }
 
-// AdapterCapacity is the engine's resident LoRA adapter slots, for an engine that reports them;
-// 0 otherwise.
+// AdapterCapacity returns the engine's LoRA cache capacity, or zero if unavailable.
 func (d *EngineDriver) AdapterCapacity() int {
 	if a, ok := d.eng.(interface{ AdapterCapacity() int }); ok {
 		return a.AdapterCapacity()
 	}
 	return 0
+}
+
+// AdapterBatchLimit returns the maximum number of distinct adapters per batch.
+// Engines that report a single capacity use it for both the cache and the batch.
+func (d *EngineDriver) AdapterBatchLimit() int {
+	if a, ok := d.eng.(interface{ AdapterBatchLimit() int }); ok {
+		return a.AdapterBatchLimit()
+	}
+	return d.AdapterCapacity()
 }
 
 // AdapterPins is how many of the engine's requests pin each LoRA adapter's resident slot, for an
@@ -1074,23 +1083,24 @@ func (d *EngineDriver) admit(b engine.Batch, now, start int64) {
 				d.OnRunState(r.req, true)
 			}
 			r.scheduledIdx = d.stepIdx
-			d.Metrics.RequestSchedulingDelays[s.ID] = now - r.req.ArrivalTime
+			var lookup PrefixLookup
 			if s.PrefixLookup && !r.lookedUp {
 				// The first admission's prefix-cache lookup, as the engine reports it
-				// (Scheduled.PrefixLookup): the prompt, and what the cache supplied of it, split
-				// into the device cache's part and the KV offload tier's (an engine with an
-				// offload tier says how much it supplied: OffloadCachedTokens). The report's
+				// (Scheduled.PrefixLookup). Engines with a connector report their own split.
+				// Without one, the scheduled cache hit is entirely local. The report's
 				// hit rate is vLLM's prefix-cache stat over first admissions: a preempted
 				// request's lookup again is not counted (PrefixCacheStats.record,
 				// vllm/v1/metrics/stats.py:139-156@3b3ffc97).
 				r.lookedUp = true
-				var offload int
-				if o, ok := d.eng.(interface{ OffloadCachedTokens(id string) int }); ok {
-					offload = o.OffloadCachedTokens(s.ID)
+				hits := metrics.CacheHits{Device: int64(s.CachedTokens)}
+				if o, ok := d.eng.(interface {
+					CachedTokensBySource(string) metrics.CacheHits
+				}); ok {
+					hits = o.CachedTokensBySource(s.ID)
 				}
-				d.Metrics.recordPrefixLookup(r.req, PrefixLookup{QueryTokens: r.req.InputLen(),
-					HitTokens: int64(s.CachedTokens - offload), CPUHitTokens: int64(offload)})
+				lookup = PrefixLookup{QueryTokens: r.req.InputLen(), Hits: hits}
 			}
+			d.Metrics.RecordScheduled(r.req, now, lookup)
 		}
 	}
 }
@@ -1661,12 +1671,26 @@ func (d *EngineDriver) EngineMetricsAt(t int64) EngineMetrics {
 
 func (d *EngineDriver) engineMetricsAt(t int64) EngineMetrics {
 	em := d.engineGaugesAt(t)
+	// Use the engine's current publication on both scrape paths. Prometheus
+	// retains old label sets, even two with the same update timestamp.
+	if q, ok := d.eng.(interface{ PublishedLoRA() (string, int64, bool) }); ok {
+		if names, at, published := q.PublishedLoRA(); published {
+			em.AdapterUpdatedAt = at
+			em.RunningAdapters = adapterList(names)
+			sort.Strings(em.RunningAdapters)
+			em.WaitingAdapters = append([]string(nil), em.RunningAdapters...)
+		}
+	}
 	// The KV offload series, for an engine that reports them (an OffloadMetrics query). The info
 	// series is static once published, so its count stands for it in sameState.
 	if q, ok := d.eng.(interface {
 		OffloadMetrics() ([]string, []map[string]string, int64, int64)
 	}); ok {
 		em.OffloadInfoKeys, em.OffloadInfo, em.OffloadLoadBytes, em.OffloadStoreBytes = q.OffloadMetrics()
+	}
+	// The tiering manager's own published series, for an engine that runs a tiering secondary tier.
+	if q, ok := d.eng.(interface{ OffloadTieringMetrics() []engine.Family }); ok {
+		em.OffloadTiering = q.OffloadTieringMetrics()
 	}
 	return em
 }
@@ -1679,12 +1703,13 @@ func (d *EngineDriver) engineGaugesAt(t int64) EngineMetrics {
 			x, _ := m.Value(name)
 			return x
 		}
-		em := EngineMetrics{PublishedAt: m.At, Waiting: int(v("num_requests_waiting")),
+		em := EngineMetrics{PublishedAt: m.At, Waiting: int(v("num_requests_waiting")), Prompt: scrapedPromptCounters(m),
 			Running: int(v("num_requests_running")), KVUsage: v("kv_cache_usage_perc"),
 			Preemptions: int64(v("num_preemptions"))}
 		if f, ok := m.Family("lora_requests_info"); ok && len(f.Samples) == 1 {
 			// The adapters with a running or waiting request, as the engine's
 			// lora_requests_info labels list them.
+			em.AdapterUpdatedAt = m.At
 			em.RunningAdapters = adapterList(f.Samples[0].Labels["running_lora_adapters"])
 			em.WaitingAdapters = adapterList(f.Samples[0].Labels["waiting_lora_adapters"])
 		}
@@ -1695,7 +1720,11 @@ func (d *EngineDriver) engineGaugesAt(t int64) EngineMetrics {
 	if s.KVBlocksTotal > 0 {
 		usage = float64(s.KVBlocksUsed) / float64(s.KVBlocksTotal)
 	}
-	return EngineMetrics{PublishedAt: t, Waiting: s.Waiting, Running: s.Running, KVUsage: usage,
+	var prompt PromptCounters
+	if q, ok := d.eng.(publishedCounter); ok {
+		prompt = readPromptCounters(q.PublishedCounter)
+	}
+	return EngineMetrics{PublishedAt: t, Waiting: s.Waiting, Running: s.Running, KVUsage: usage, Prompt: prompt,
 		Preemptions: d.Metrics.PreemptionCount}
 }
 

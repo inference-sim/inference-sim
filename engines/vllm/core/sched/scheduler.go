@@ -577,6 +577,10 @@ func (s *Scheduler) Request(id string) *Request { return s.requests[id] }
 // MaxModelLen is the scheduler's max_model_len.
 func (s *Scheduler) MaxModelLen() int { return s.cfg.MaxModelLen }
 
+// MaxNumBatchedTokens is max_num_batched_tokens, read by the SimpleCPUOffloadConnector's lazy store
+// to size its per-step target of available GPU blocks (_estimate_lazy_target_blocks).
+func (s *Scheduler) MaxNumBatchedTokens() int { return s.cfg.MaxNumBatchedTokens }
+
 // BlockSize is the scheduler block size, in tokens: the KV cache's block size, or with groups of
 // several block sizes their LCM (resolve_kv_cache_block_sizes, vllm/v1/core/kv_cache_utils.py:
 // 859-916@3b3ffc97), which vLLM's EngineCore hands the Scheduler as block_size.

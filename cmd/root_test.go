@@ -230,7 +230,7 @@ func TestValidateDistributionParams(t *testing.T) {
 			promptMean: validMean, outputMean: 50,
 			wantErr: true,
 		},
-		// stdev=0 is a valid deterministic distribution; lower-bound check must be skipped
+		// A zero standard deviation gives a constant length.
 		{
 			name:      "prompt stdev 0 with min 1 is accepted",
 			promptMin: 1, promptMax: validMax,
@@ -271,6 +271,35 @@ func TestValidateDistributionParams(t *testing.T) {
 			if !tc.wantErr && got != "" {
 				t.Errorf("expected no error, got %q", got)
 			}
+		})
+	}
+}
+
+// Vary one side at a time so a prompt error cannot hide an output error.
+func TestValidateDistributionParams_LengthBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		mean, stdev, min, max int
+		wantMeanErr           bool
+	}{
+		{"stdev below min", 922, 58, 860, 1000, false},
+		{"wide distribution", 922, 2000, 2, 7000, false},
+		{"stdev above max", 922, 2000, 860, 1000, false},
+		{"mean below min", 859, 58, 860, 1000, true},
+		{"mean above max", 1001, 58, 860, 1000, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			promptErr := validateDistributionParams(tc.min, tc.max, 256, 256, tc.stdev, 0, tc.mean, 256)
+			outputErr := validateDistributionParams(256, 256, tc.min, tc.max, 0, tc.stdev, 256, tc.mean)
+			if tc.wantMeanErr {
+				assert.Contains(t, promptErr, "--prompt-tokens")
+				assert.Contains(t, outputErr, "--output-tokens")
+				assert.NotContains(t, promptErr, "stdev")
+				assert.NotContains(t, outputErr, "stdev")
+				return
+			}
+			assert.Empty(t, promptErr)
+			assert.Empty(t, outputErr)
 		})
 	}
 }

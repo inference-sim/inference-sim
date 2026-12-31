@@ -931,7 +931,7 @@ func TestOffloadingFuzzCorpusAgainstVLLM(t *testing.T) {
 // either spec.
 func TestCheckRefusesWhatIsNotModelled(t *testing.T) {
 	zero := 0
-	for _, o := range []Options{{}, {SpecName: "CPUOffloadingSpec"}, {SpecName: "TieringOffloadingSpec", EvictionPolicy: "lru"}} {
+	for _, o := range []Options{{}, {SpecName: "CPUOffloadingSpec"}, {SpecName: "TieringOffloadingSpec", EvictionPolicy: "lru"}, {EvictionPolicy: "arc"}} {
 		if err := Check(o); err != nil {
 			t.Errorf("Check(%+v) = %v, want nil", o, err)
 		}
@@ -942,7 +942,7 @@ func TestCheckRefusesWhatIsNotModelled(t *testing.T) {
 	}{
 		{Options{SpecName: "Other"}, "spec_name"},
 		{Options{SpecName: "TieringOffloadingSpec", SecondaryTiers: 1}, "issues/2621"},
-		{Options{EvictionPolicy: "arc"}, "issues/2481)"},
+		{Options{EvictionPolicy: "fifo"}, "lru and arc"},
 		{Options{StoreThreshold: 2}, "store_threshold"},
 		{Options{RetentionInterval: &zero}, "issues/2597"},
 	} {

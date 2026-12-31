@@ -2111,37 +2111,16 @@ MTP_FINAL_NORM_ARCHS = frozenset({"HYV3ForCausalLM", "Glm4MoeForCausalLM"})
 TIED_BY_DEFAULT = frozenset({"OPTForCausalLM"})
 
 
-# Architectures whose head width this deriver reads from the fp8 exclusion list. Keyed
-# by architecture so adding a family is a deliberate act: five other fp8 configs exclude
-# lm_head too (glm-5, glm-5.2-fp8, glm-5.3, minimax-m2.5, minimax-m2.7) and are correct
-# to add here, but doing so re-derives their graphs, so they are not swept in as a side
-# effect of this entry. Until they are, each understates its head by vocab x hidden bytes.
+# Architectures whose head width this deriver reads from the fp8 exclusion list. Every fp8 and
+# compressed-tensors checkpoint's head is placed by head_left_unquantized, whatever its
+# architecture, so an entry here is needed only for a method that rule does not read (MiniMax-M3's
+# mxfp8). GLM-5.3-Flash's entry, an fp8 checkpoint's, gives the width the rule gives.
 HEAD_UNQUANTIZED = {
     "Glm5NextForConditionalGeneration": {"lm_head": "lm_head"},
     # MiniMax-M3-MXFP8 lists lm_head in ignored_layers, and its header holds it BF16
     # ([200064, 6144]) beside the F8_E4M3 decoder tensors.
     "MiniMaxM3SparseForConditionalGeneration": {"lm_head": "lm_head"},
 }
-
-
-# Architectures whose LM head is placed by the rule vLLM v0.33.0 applies to the checkpoint's
-# quantization method, whatever the exclusion list says (head_left_unquantized). Keyed by
-# architecture, as HEAD_UNQUANTIZED is, so adding a family re-derives its graphs on purpose.
-# The GLM DSA family (glm-5, glm-5.1-fp8, glm-5.2-fp8, glm-5.3) is among them. Not yet in:
-# llama-4-scout-17b-16e-instruct-fp8-dynamic, whose ignore list also names every text layer's
-# attention projections (inference-sim/inference-sim#2406, catalog lane).
-HEAD_AT_BASE_ARCHS = frozenset({
-    "DeepseekV3ForCausalLM",              # deepseek-v3, deepseek-r1-0528 (fp8)
-    "GlmMoeDsaForCausalLM",               # glm-5, glm-5.1-fp8, glm-5.2-fp8, glm-5.3 (fp8)
-    "KimiK25ForConditionalGeneration",    # kimi-k2.5, kimi-k2.6 (int4, lm_head ignored)
-    "MiniMaxM2ForCausalLM",               # minimax-m2.5, minimax-m2.7 (fp8)
-    "HYV3ForCausalLM",                    # hy3-fp8 (fp8, lm_head ignored)
-    "MiMoV2ForCausalLM",                  # mimo-v2-flash (fp8, the head is not quantized)
-    "Qwen3_5MoeForConditionalGeneration",  # qwen3.5-397b-a17b-fp8
-    "LongcatFlashNgramForCausalLM",       # longcat-flash-lite-fp8 (fp8, lm_head ignored)
-    "Qwen3_5ForConditionalGeneration",    # qwen3.8-27b-int4 (compressed-tensors int4, lm_head ignored)
-    "NemotronHForCausalLM",               # nemotron-3-ultra-550b-a55b-fp8-block (block fp8, lm_head ignored)
-})
 
 
 # Architectures whose checkpoint stores a bias beside the projections named here, by graph role,
@@ -7673,9 +7652,14 @@ def handler_hy_v4_flash(cfg, raw, model):
             traffic("index_k_norm", 2 * d_idx * act),
             fp32_gemm("index_kpool_compress_gate", 2 * d_idx, d_idx),
             traffic("index_kpool_compress", pool),
+            # Each FlashCompressedIndexer owns an IndexPool key cache: one 132-byte
+            # record per pooled group (vllm/models/hy_v4_flash/nvidia/compressed_indexer.py:84-86,
+            # vllm/models/hy_v4_flash/common/indexpool_cache.py:108-145@3b3ffc97).
             {"op": "Attention", "holds_engine_kv": False, "role": "block_index_scores",
              "kind": "sparse_mla", "n_q": n_idx, "n_kv": 1, "d_h": d_idx,
-             "compress_ratio": ratio},
+             "compress_ratio": ratio,
+             "caches": [{"name": "index", "kind": "index", "owned": True,
+                         "bytes_per_entry": 132, "tokens_per_entry": ratio}]},
         ]
 
     def attention_side(kind):
@@ -10831,6 +10815,192 @@ def handler_qwen3_dspark(cfg, raw, model):
     return kinds, {"pattern": ["dspark_layer"], "repeat": layers}, extras
 
 
+# The dflash_config keys a Laguna DFlash drafter's configuration may state, each read by vLLM's
+# DFlashLagunaModel (model_executor/models/laguna_dflash.py@3b3ffc97) or by the DFlashQwen3Model
+# and speculator code it runs under: target_layer_ids (the capture layers and the fc's width,
+# laguna_dflash.py:81-86, 122-143), mask_token_id (:94), causal (_dflash_layer_causal,
+# qwen3_dflash.py:88-99@3b3ffc97, read for the backend by load_dflash_model, dflash/utils.py:24-33,
+# and the speculator, dflash/speculator.py:104-106), block_size (the block the checkpoint was trained
+# on, read by no vLLM code at the pin) and num_target_layers (the target's depth, which the engine
+# reads from the target instead, laguna_dflash.py:250-251). Any other key may change the draft and is
+# refused.
+LAGUNA_DFLASH_KEYS = frozenset({
+    "block_size", "causal", "mask_token_id", "num_target_layers", "target_layer_ids",
+})
+
+
+def handler_dflash_laguna(cfg, raw, model):
+    """Laguna's DFlash drafter (DFlashLagunaForCausalLM, vllm/model_executor/models/
+    laguna_dflash.py@3b3ffc97, registry.py:744), a checkpoint of its own that a deployment names
+    as its speculative draft model with method dflash. poolside/Laguna-S-2.1-DFlash is the case
+    in hand.
+
+    The graph is the drafter, stated as the speculator a kernel prices beside the target.
+    num_hidden_layers Laguna decoder layers (LagunaDecoderLayer, laguna.py:464-568@3b3ffc97, built
+    from the drafter's config, laguna_dflash.py:105-121): the input norm, the fused QKV
+    projection, the per-head Q and K norms and RoPE, the attention, the softplus output gate of
+    one g_proj row per head (gating "per-head", a ColumnParallelLinear, laguna.py:326-353), o_proj,
+    the post-attention norm and the dense SwiGLU MLP of intermediate_size (num_experts 0, so no
+    layer is sparse, laguna.py:518-538). vLLM requires one layer type for every layer
+    (_get_dflash_layer_types, laguna_dflash.py:44-60); every layer here is sliding-window over
+    sliding_window tokens, and CAUSAL: dflash_config.causal states it (_dflash_layer_causal,
+    qwen3_dflash.py:88-99), so each query reads its window, current token included, and not the
+    whole block. The stack runs ONCE a step over the block (parallel drafting,
+    DFlashSpeculatorConfig.parallel_drafting, dflash/config.py:14-20).
+
+    Before the pass, the context stack runs over the target's scheduled tokens (combine_hidden_states,
+    laguna_dflash.py:303-323): one RMSNorm per captured state (aux_hidden_norms, :126-134), the fc
+    projection of their concatenation (a ReplicatedLinear of len(target_layer_ids) x the target's
+    hidden width, :135-143) and the hidden norm. Then precompute_and_store_context_kv
+    (qwen3_dflash.py:778-830 over Laguna's _project_context_kv, laguna_dflash.py:175-207): every
+    layer's own input norm over the context states (one rms_norm over num_hidden_layers copies),
+    ONE batched projection of every layer's K and V (the layers' qkv_proj K and V rows stacked after
+    loading, _build_context_kv_buffers, :153-173, so those rows are resident twice), and each
+    layer's K norm, RoPE and cache insert. After the pass: the final norm and the target's lm_head.
+
+    NOT PRICED, each small: the token lookup, which reads the target's table (has_own_embed_tokens
+    False, :248); the softplus gate multiply and the norms' weight vectors; the drafter's own RoPE
+    table, resident once. THE HEAD IS THE TARGET'S: the checkpoint ships no lm_head
+    (has_own_lm_head False, :249; draft_vocab_size must equal the target's vocabulary, :252-258),
+    so the graph states one lm_head, as every graph must, aliased to the target's."""
+    def whole(v, key):
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise DeriveError(f"{model}: {key} is {v!r}, not a whole number")
+        return v
+
+    def positive(v, key):
+        if whole(v, key) < 1:
+            raise DeriveError(f"{model}: {key} is {v}; this architecture needs at least 1")
+        return v
+
+    draft = cfg.get("dflash_config")
+    if not isinstance(draft, dict):
+        raise DeriveError(f"{model}: no dflash_config; the engine reads the capture layers and "
+                          f"the mask token from it")
+    unread = sorted(set(draft) - LAGUNA_DFLASH_KEYS)
+    if unread:
+        raise DeriveError(f"{model}: dflash_config states {unread}, which this handler does not "
+                          f"read; each changes the draft the engine builds")
+    # Causality: is_causal at the top level wins, then dflash_config.causal (_dflash_layer_causal,
+    # qwen3_dflash.py:88-99@3b3ffc97). Only a stated causal draft is priced here.
+    causal = cfg.get("is_causal", draft.get("causal"))
+    if causal is not True:
+        raise DeriveError(f"{model}: the draft's causality is {causal!r}; this handler prices the "
+                          f"causal draft that dflash_config.causal true states, whose queries read "
+                          f"their window and not the whole block")
+    # sample_from_anchor true is the anchor-first layout, K query rows a request rather than the
+    # fill-in block's K + 1 (DFlashSpeculatorConfig.sample_from_anchor and num_query_tokens,
+    # dflash/config.py:72-107@3b3ffc97), which the engine's plan does not state for dflash.
+    if cfg.get("sample_from_anchor", draft.get("sample_from_anchor", False)) is not False:
+        raise DeriveError(f"{model}: sample_from_anchor is set; vLLM then drafts anchor-first, "
+                          f"which this handler does not price")
+    hidden = positive(require(cfg, "hidden_size", model), "hidden_size")
+    layers = positive(require(cfg, "num_layers", model), "num_hidden_layers")
+    nq = positive(require(cfg, "num_q_heads", model), "num_attention_heads")
+    nkv = positive(require(cfg, "num_kv_heads", model), "num_key_value_heads")
+    dh = head_dim(cfg, model)
+    vocab = positive(require(cfg, "vocab_size", model), "vocab_size")
+    ffn = positive(require(cfg, "ffn_size", model), "intermediate_size")
+    if whole(require_key(cfg, "draft_vocab_size", model), "draft_vocab_size") != vocab:
+        raise DeriveError(f"{model}: draft_vocab_size differs from vocab_size; vLLM's Laguna DFlash "
+                          f"shares the target's lm_head and refuses the mismatch "
+                          f"(laguna_dflash.py:252-258@3b3ffc97)")
+    if cfg.get("attention_bias"):
+        raise DeriveError(f"{model}: attention_bias is set; this handler prices bias-free projections")
+    if cfg.get("hidden_act", "silu") != "silu":
+        raise DeriveError(f"{model}: hidden_act {cfg.get('hidden_act')!r}; this handler prices the "
+                          f"SwiGLU LagunaMLP")
+    if int(pick(cfg, "num_experts") or 0):
+        raise DeriveError(f"{model}: routed experts in a drafter this handler prices as dense")
+    for key in ("num_attention_heads_per_layer", "swa_attention_sink_enabled", "mlp_layer_types"):
+        if cfg.get(key):
+            raise DeriveError(f"{model}: {key} is set, which changes the draft layers this handler "
+                              f"prices")
+    gating = cfg.get("gating")
+    if gating != "per-head":
+        raise DeriveError(f"{model}: gating {gating!r}; this handler prices the per-head output "
+                          f"gate (one g_proj row per head)")
+    layer_types = cfg.get("layer_types")
+    if layer_types is None or len(layer_types) != layers or set(layer_types) != {"sliding_attention"}:
+        raise DeriveError(f"{model}: layer_types {layer_types!r}; this handler prices a draft whose "
+                          f"every layer is causal sliding-window attention")
+    window = positive(require(cfg, "sliding_window", model), "sliding_window")
+    windows = cfg.get("sliding_windows")
+    if windows is not None and set(windows) != {window}:
+        raise DeriveError(f"{model}: sliding_windows {windows!r} differs from sliding_window "
+                          f"{window}, which is the one vLLM reads (laguna.py:300-306@3b3ffc97)")
+    positive(draft.get("block_size"), "dflash_config.block_size")
+    if not 0 <= whole(draft.get("mask_token_id"), "dflash_config.mask_token_id") < vocab:
+        raise DeriveError(f"{model}: the mask token is outside the vocabulary")
+    targets = draft.get("target_layer_ids") or ()
+    if not targets:
+        raise DeriveError(f"{model}: dflash_config.target_layer_ids is empty, which vLLM refuses "
+                          f"(laguna_dflash.py:81-86@3b3ffc97)")
+    target_layers = positive(draft.get("num_target_layers"), "dflash_config.num_target_layers")
+    aux_layers = draft_aux_hidden_state_layers(cfg, model, target_layers, states=len(targets))
+    if aux_layers != sorted(int(t) + 1 for t in targets):
+        raise DeriveError(f"{model}: the capture layers {aux_layers} are not "
+                          f"dflash_config.target_layer_ids plus one; the fc's inputs would not be "
+                          f"the states the drafter was trained on")
+    if raw_quant(cfg, model) or raw_quant(raw, model):
+        raise DeriveError(f"{model}: a quantized Laguna DFlash checkpoint; this handler prices the "
+                          f"unquantized one")
+    base = base_dtype(cfg, raw, model)
+    act = DTYPE_WIDTHS[base]
+
+    def traffic(role, nbytes):
+        return dict(norm(role), bytes_per_token=int(nbytes))
+
+    attention = {"op": "Attention", "holds_engine_kv": True, "kind": "swa", "n_q": nq,
+                 "n_kv": nkv, "d_h": dh, "window": window}
+    layer = [
+        norm("input_norm"),
+        gemm("qkv_proj", (nq + 2 * nkv) * dh, hidden),
+        gemm("g_proj", nq, hidden),
+        # The per-head Q and K norms and RoPE over q and k.
+        traffic("qk_norm_rope", 2 * (nq + nkv) * dh * act),
+        attention,
+        gemm("o_proj", hidden, nq * dh),
+        collective("AllReduce", "attn_out"),
+        norm("post_attn_norm"),
+        *dense_mlp(cfg, model, hidden),
+        collective("AllReduce", "mlp_out"),
+    ]
+    context = [
+        # One RMSNorm per captured state, each read and written at the target's hidden width.
+        traffic("dflash_aux_hidden_norms", 2 * hidden * act * len(targets)),
+        gemm("dflash_fc", hidden, hidden * len(targets)),
+        traffic("dflash_hidden_norm", 2 * hidden * act),
+        # Every layer's input norm over the context states, one launch over num_hidden_layers copies.
+        traffic("dflash_context_input_norms", 2 * hidden * act * layers),
+        gemm("dflash_context_kv", layers * 2 * nkv * dh, hidden),
+    ]
+    for d in range(layers):
+        # The K norm, RoPE and the cache insert over the projected K and V.
+        context.append(traffic(f"dflash_context_kv_insert_{d}", 2 * 2 * nkv * dh * act))
+    kinds = [{"id": "dflash_layer", "nodes": layer, "edges": chain(layer)},
+             {"id": "dflash_context", "nodes": context, "edges": chain(context)}]
+    head = [traffic("final_norm", 2 * hidden * act), gemm("lm_head", vocab, hidden)]
+    extras = {
+        "global": {"architecture": raw["architectures"][0]},
+        "head": head,
+        "speculator": {
+            # dflash has no default draft length (a deployment must state one), so the graph
+            # states 1, the least a deployment can, as handler_dflash2 does.
+            "method": "dflash",
+            "num_spec_tokens": 1,
+            "drafting": "parallel_block",
+            "shares_target_head": True,
+            "stack": {"pattern": ["dflash_layer"], "repeat": layers},
+            "context_stack": {"pattern": ["dflash_context"], "repeat": 1},
+            "head": [traffic("dflash_final_norm", 2 * hidden * act),
+                     {**gemm("dflash_lm_head", vocab, hidden), "aliases": "head.lm_head"}],
+            "aux_hidden_state_layers": aux_layers,
+        },
+    }
+    return kinds, {"pattern": ["dflash_layer"], "repeat": layers}, extras
+
+
 HANDLERS = {
     "LlamaForCausalLM": handler_dense_placed,
     "LlamaForCausalLMEagle3": handler_llama_eagle3,
@@ -10916,6 +11086,8 @@ HANDLERS = {
     # handler_dflash2_beam.
     "BeamForCausalLM": handler_beam,
     "DFlash2BeamDraftModel": handler_dflash2_beam,
+    # Laguna's causal DFlash drafter (poolside/Laguna-S-2.1-DFlash); see handler_dflash_laguna.
+    "DFlashLagunaForCausalLM": handler_dflash_laguna,
     # Kimi-K2.5 is a vision-language model whose TEXT decoder vLLM instantiates as
     # DeepseekV2ForCausalLM over config.text_config
     # (model_executor/models/kimi_k25.py:371-376, architectures=["DeepseekV2ForCausalLM"]),
@@ -11648,6 +11820,26 @@ def declared_quant_method(cfg: dict[str, Any], raw: dict[str, Any]) -> str:
     return method.strip().lower() if isinstance(method, str) else ""
 
 
+def declared_quant_block(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> list[int] | None:
+    """The checkpoint's own quantization_config.weight_block_size, or None.
+
+    A fact of the checkpoint, as quant_method is: the [rows, columns] of weight elements one stored
+    scale covers. SGLang's ModelConfig reads it from quantization_config as its
+    quant_weight_block_size, and its block-FP8 layout is keyed on it, so an engine reads it from the
+    graph rather than from a per-architecture table. It is the
+    checkpoint's block, not the resident scale layout (weight_scale), which an engine may expand at
+    load."""
+    quant = raw.get("quantization_config") or cfg.get("quantization_config") or {}
+    block = quant.get("weight_block_size") if isinstance(quant, dict) else None
+    if block is None:
+        return None
+    if (not isinstance(block, list) or len(block) != 2
+            or not all(isinstance(b, int) and not isinstance(b, bool) and b > 0 for b in block)):
+        raise DeriveError(f"{model}: quantization_config.weight_block_size {block!r} is not two "
+                          f"positive sizes")
+    return list(block)
+
+
 # The configuration keys an engine reads a context length from: SGLang's CONTEXT_LENGTH_KEYS
 # (srt/hf_transformers/common.py:679-691@c4af57ff) and vLLM's possible_keys
 # (transformers_utils/model_arch_config_convertor.py:401-431@3b3ffc97). The catalog records whichever
@@ -12076,6 +12268,9 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
     declared = declared_quant_method(cfg, raw)
     if declared:
         graph["global"]["quant_method"] = declared
+    block = declared_quant_block(cfg, raw, model)
+    if block:
+        graph["global"]["quant_block"] = block
 
     # A config that nests its text shapes beside another tower describes more than
     # this graph prices, and the graph says so rather than leaving a reader to find out
@@ -12125,19 +12320,14 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
 
     hidden = graph["global"]["hidden_size"]
     lm_head = gemm("lm_head", graph["global"]["vocab_size"], hidden)
-    # An fp8 checkpoint that excludes lm_head from quantization stores it at the base
-    # width, and six committed configs do (glm-5, glm-5.2-fp8, glm-5.3, glm-5.3-flash,
-    # minimax-m2.5, minimax-m2.7). Applied here only for the handler that asks for it,
-    # via its unquantized-role map, rather than globally: widening it for all six is a
-    # correct change but re-derives five other graphs, which belongs in the pass that
-    # takes the whole exclusion list rather than in this model's entry. Each of those
-    # five understates the head by vocab x hidden bytes until then.
+    # The head width an architecture's exclusion list gives, for a method head_left_unquantized
+    # does not read (HEAD_UNQUANTIZED).
     head_widths = fp8_unquantized_roles(cfg, raw, model,
                                         HEAD_UNQUANTIZED.get(arch, {}))
-    # A quantized global width does not reach a head vLLM builds unquantized: price it at
-    # the base width, as the checkpoints store it (minimax-m2.5's header: lm_head.weight BF16
-    # [200064, 3072] beside F8_E4M3 decoder weights).
-    if (arch in HEAD_AT_BASE_ARCHS and graph["global"]["weight_dtype"] not in UNQUANTIZED_WIDTHS
+    # A quantized global width does not reach a head the method builds unquantized, for every
+    # architecture: price it at the base width, as the checkpoints store it (minimax-m2.5's
+    # header: lm_head.weight BF16 [200064, 3072] beside F8_E4M3 decoder weights).
+    if (graph["global"]["weight_dtype"] not in UNQUANTIZED_WIDTHS
             and head_left_unquantized(cfg, raw, model)):
         head_widths = dict(head_widths, lm_head=base_dtype(cfg, raw, model))
     if head_widths.get("lm_head"):
@@ -12155,10 +12345,18 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
         if len(heads) != 1 or (heads[0].get("n"), heads[0].get("k")) != (head_n, head_k):
             raise DeriveError(f"{model}: handler head does not state one "
                               f"{head_n} x {head_k} lm_head")
-        if head_widths.get("lm_head") not in (None, heads[0].get("weight_dtype")):
-            raise DeriveError(
-                f"{model}: the fp8 exclusion list gives lm_head {head_widths['lm_head']} "
-                f"and the handler {heads[0].get('weight_dtype')}")
+        # A head that aliases the embedding reads the embedding's weights at their width and owns
+        # none, so no width is placed on it. A handler head that states no width takes the one the
+        # checkpoint's method gives (head_left_unquantized, the exclusion list); one that states a
+        # width must state the same.
+        want = head_widths.get("lm_head")
+        if want is not None and not heads[0].get("aliases"):
+            if heads[0].get("weight_dtype") not in (None, want):
+                raise DeriveError(
+                    f"{model}: the checkpoint's quantization gives lm_head {want} "
+                    f"and the handler {heads[0].get('weight_dtype')}")
+            heads[0] = dict(heads[0], weight_dtype=want)
+            extras["head"] = [heads[0] if n.get("role") == "lm_head" else n for n in extras["head"]]
         graph["head"] = extras["head"]
     else:
         graph["head"] = [norm("final_norm"), lm_head]

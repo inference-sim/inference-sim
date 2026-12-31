@@ -55,7 +55,8 @@ def read_text(path):
 
 
 def read_json(path):
-    return json.loads(read_text(path))
+    """The JSON document at path, or at path + ".gz" when only that is committed (fields.json, SUB-13)."""
+    return gf.goldengz.load(path)
 
 
 def _load_sibling(name):

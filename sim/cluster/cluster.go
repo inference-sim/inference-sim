@@ -425,9 +425,9 @@ func BuildClusterSimulator(config DeploymentConfig, requestSource RequestSource,
 	// Each instance is placed, billed and sized at its own role's TP (#1543): a P/D pool's
 	// tensor-parallel degree may differ from the global one.
 	// Deferral accounting (#1529): count instances that fail startup placement so we
-	// warn once after the loop instead of once per instance. NodeReadyEvent (the only
-	// path that retries pending instances) has no production caller in blis run, so a
-	// startup deferral means the instance is effectively dropped — surface it (R1).
+	// warn once after the loop instead of once per instance. A deferred instance waits in
+	// the pending queue until a node becomes Ready or a pod's release frees room (#3100),
+	// which may never happen — surface it (R1).
 	var unplacedCount int
 	var unplacedFirstErr error
 	for idx := 0; idx < config.NumInstances; idx++ {
@@ -446,7 +446,8 @@ func BuildClusterSimulator(config DeploymentConfig, requestSource RequestSource,
 			// (the pool's gpu_type is the authoritative source, not the CLI --gpu flag).
 			nodeID, gpuIDs, matchedGPUType, err := cs.placement.PlaceInstance(id, config.Model, "", gpus)
 			if err != nil {
-				// No capacity — defer construction until NodeReadyEvent.
+				// No capacity — defer construction until the pending queue is retried
+				// (placePending: a node becomes Ready, or a pod's release frees room).
 				// Pass "" as gpuType (any pool) to match AddPending's placement semantics.
 				// Collect deferrals here and warn ONCE after the loop (a cluster with
 				// InitialNodes=0 defers every instance — one summary, not N copies).
@@ -520,11 +521,11 @@ func BuildClusterSimulator(config DeploymentConfig, requestSource RequestSource,
 	// One summary warning for all startup placement deferrals (#1529). The first
 	// error text distinguishes a structurally-unsatisfiable request ("unsatisfiable
 	// regardless of capacity" — a config error worth fixing) from a transient
-	// shortfall; either way, NodeReady is not wired in blis run, so these instances
-	// will not be placed later.
+	// shortfall; a shortfall is placed later only if a node becomes Ready or a pod's
+	// release frees room (#3100).
 	if unplacedCount > 0 {
 		logrus.Warnf("[cluster] %d of %d instance(s) not placed at startup (first error: %v) — deferred to "+
-			"pending, but NodeReady is not wired in blis run, so they will not be placed later",
+			"pending; they are placed when a node becomes ready or a pod's release frees room",
 			unplacedCount, config.NumInstances, unplacedFirstErr)
 	}
 
@@ -631,6 +632,11 @@ func (cs *ClusterSimulator) wireInstance(inst *InstanceSimulator) {
 		cs.gateway.OnFirstToken(req, at)
 	}
 	onRequestDone := func(req *sim.Request, tick int64) []*sim.Request {
+		// Phase workers and session rounds both follow the last content chunk (#2130, #3169).
+		clientAt := tick
+		if cs.gate != nil || cs.sessionCallback != nil {
+			clientAt = clientDoneTime(inst, req, tick)
+		}
 		if parent := cs.parentOf(req); parent != nil && parent.Push {
 			// A push pair's legs report here, as they end (pd_push.go).
 			cs.pushLegDone(inst, parent, req, tick)
@@ -640,26 +646,27 @@ func (cs *ClusterSimulator) wireInstance(inst *InstanceSimulator) {
 			switch {
 			case !req.IsDecodeSubRequest && req.State != sim.StateCompleted:
 				// Its prefill engine timed it out or could not serve it.
-				cs.endByOutcome(parent.OriginalRequest, doneOutcome(req), sim.DropUnservable, tick)
+				cs.endFailedRequest(parent.OriginalRequest, doneOutcome(req), tick)
 				cs.parentDone(parent, tick, doneOutcome(req))
 			case req.IsDecodeSubRequest && doneOutcome(req) == DoneDropped:
 				// Its decode engine failed it before it emitted anything (the decode instance
 				// counts it dropped_unservable); no detector below reports it.
-				cs.endByOutcome(parent.OriginalRequest, DoneDropped, sim.DropUnservable, tick)
+				cs.endFailedRequest(parent.OriginalRequest, DoneDropped, tick)
 				cs.parentDone(parent, tick, DoneDropped)
 			}
 		} else {
-			at := doneTime(inst, req, tick)
-			cs.endByOutcome(req, doneOutcome(req), sim.DropUnservable, at)
-			cs.gateway.OnDone(req, at, doneOutcome(req))
+			at, outcome := doneTime(inst, req, tick), doneOutcome(req)
+			if outcome == DoneCompleted {
+				cs.endRequestSeen(req, sim.FateCompleted, "", at, clientAt)
+			} else {
+				cs.endFailedRequest(req, outcome, at)
+			}
+			cs.gateway.OnDone(req, at, outcome)
 		}
 		if cs.sessionCallback == nil {
 			return nil
 		}
-		// The next round follows the response the client has received in full: its last content
-		// chunk, the instant the Result's row states (arrival plus E2E), so think time counts
-		// from there and not from the completion overhead that follows the chunk (#1913, #2130).
-		for _, next := range cs.sessionCallback(req, clientDoneTime(inst, req, tick)) {
+		for _, next := range cs.sessionCallback(req, clientAt) {
 			cs.pushArrival(next, next.ArrivalTime, &cs.workloadSender)
 		}
 		return nil // don't inject locally — route through cluster pipeline
@@ -694,8 +701,7 @@ func (cs *ClusterSimulator) wireInstance(inst *InstanceSimulator) {
 	}
 }
 
-// doneTime is when the client observes the end of a request that reached a terminal state at
-// tick: a completed response ends when its last token is delivered.
+// doneTime is the fate and gateway timestamp, including any post-decode overhead.
 func doneTime(inst *InstanceSimulator, req *sim.Request, tick int64) int64 {
 	if req.State == sim.StateCompleted {
 		if t, ok := inst.Metrics().RequestCompletionTimes[req.ID]; ok {
@@ -1450,8 +1456,9 @@ func (c *ClusterSimulator) preemptionsTotal() int64 {
 
 // addLiveInstance constructs, registers, and activates an InstanceSimulator for a
 // placement that succeeded while the cluster is already running.
-// Called from NodeReadyEvent.Execute (deferred placement) and DirectActuator.scaleUp
-// (autoscaler direct placement). NOT used by the NewClusterSimulator startup path,
+// Called from placePending (deferred placement, when a NodeReadyEvent or a pod's release in
+// releaseInstanceGPUs retries the pending queue) and DirectActuator.scaleUp (autoscaler direct
+// placement). NOT used by the NewClusterSimulator startup path,
 // which builds its instances in one pass.
 //
 // simCfg must already have GPU set (pool-authoritative, SC-004). It cannot fail: a build
@@ -1626,8 +1633,8 @@ func (c *ClusterSimulator) decodeCompleted(inst *InstanceSimulator, subReqID str
 	parent := c.parentRequests[c.pendingDecodeCompletions[subReqID]]
 	// The end of the decode sub-request's final step -- not the cluster clock, which
 	// reads that step's START when this detector runs (#1903) -- plus
-	// PostDecodeFixedOverhead, so parent.CompletionTime is the client-visible completion,
-	// matching non-PD E2E semantics (issue #846). No zero-output guard needed: decode
+	// PostDecodeFixedOverhead, so the parent's fate includes the same overhead as a
+	// colocated request's (issue #846). No zero-output guard needed: decode
 	// sub-requests always carry the full output token list (set in
 	// KVTransferCompletedEvent.Execute).
 	//
@@ -1643,7 +1650,8 @@ func (c *ClusterSimulator) decodeCompleted(inst *InstanceSimulator, subReqID str
 	if !parent.Push {
 		c.pdDecodeCompletedCount++
 	}
-	c.endRequest(parent.OriginalRequest, sim.FateCompleted, "", parent.CompletionTime)
+	clientAt := parent.CompletionTime - inst.PostDecodeFixedOverhead()
+	c.endRequestSeen(parent.OriginalRequest, sim.FateCompleted, "", parent.CompletionTime, clientAt)
 	c.parentDone(parent, parent.CompletionTime, DoneCompleted)
 
 	// Issue #884: trigger session follow-up for the original (parent) request.
@@ -1663,8 +1671,7 @@ func (c *ClusterSimulator) decodeCompleted(inst *InstanceSimulator, subReqID str
 		// the session manager does not.
 		// (blis replay passes onRequestDone=nil, so this code never runs in replay mode.)
 		origCopy.ProgressIndex = parent.DecodeSubReq.ProgressIndex
-		// The client has the response at its last content chunk, before the overhead.
-		nextReqs := c.sessionCallback(&origCopy, parent.CompletionTime-inst.PostDecodeFixedOverhead())
+		nextReqs := c.sessionCallback(&origCopy, clientAt)
 		for _, next := range nextReqs {
 			c.pushArrival(next, next.ArrivalTime, &c.workloadSender)
 		}
@@ -2081,8 +2088,7 @@ func (c *ClusterSimulator) aggregateMetrics() *sim.Metrics {
 		merged.PrefixCacheHitTokens += m.PrefixCacheHitTokens
 		merged.CPUTierHitTokens += m.CPUTierHitTokens
 		merged.MeasuredPrefixCacheQueryTokens += m.MeasuredPrefixCacheQueryTokens
-		merged.MeasuredPrefixCacheHitTokens += m.MeasuredPrefixCacheHitTokens
-		merged.MeasuredCPUTierHitTokens += m.MeasuredCPUTierHitTokens
+		merged.MeasuredCacheHits.Add(m.MeasuredCacheHits)
 		merged.KVThrashEvents += m.KVThrashEvents
 		merged.KVThrashOpportunities += m.KVThrashOpportunities
 		merged.StepOwners = append(merged.StepOwners, m.StepOwners...)
@@ -2395,7 +2401,7 @@ func (c *ClusterSimulator) projectPDMetrics() {
 			rm.HandledBy = string(parent.DecodeInstanceID)
 			rm.NumPrefillTokens = int(parent.promptTokens) // its tokens are released (releaseParentTokens)
 			// The prompt's cache hit is the prefill instance's lookup.
-			rm.CachedLocalTokens, rm.CachedExternalTokens = prefillEntry.CachedLocalTokens, prefillEntry.CachedExternalTokens
+			rm.CacheHits = prefillEntry.CacheHits
 			// The parent completes when its decode sub-request does, on the decode instance,
 			// so it takes that completion's place in the completion order.
 			m.Requests[pid] = rm.WithCompletionOf(decodeEntry)

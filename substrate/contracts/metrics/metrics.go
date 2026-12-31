@@ -108,9 +108,15 @@ const (
 	// per user: of a percentile, or of the mean (the reciprocal of the mean, which is not
 	// the mean of the reciprocals, FormulaUserTPS).
 	FormulaInteractivity Formula = "interactivity"
-	// FormulaCacheHitRate is prompt tokens served from the prefix cache over prompt tokens
-	// looked up, summed over admissions.
-	FormulaCacheHitRate Formula = "cache_hit_rate"
+	// FormulaPromptTokensCachedBySource counts cached prompt tokens by supplying source.
+	FormulaPromptTokensCachedBySource Formula = "prompt_tokens_cached_by_source"
+	// Cache hit rates divide each source's hits by the same number of queried prompt
+	// tokens. The device retains the original prefix-cache formula.
+	FormulaCacheHitRate                   Formula = "cache_hit_rate"
+	FormulaHostTierHitRate                Formula = "host_tier_hit_rate"
+	FormulaDiskTierHitRate                Formula = "disk_tier_hit_rate"
+	FormulaP2PTierHitRate                 Formula = "p2p_tier_hit_rate"
+	FormulaExternalUnspecifiedTierHitRate Formula = "external_unspecified_tier_hit_rate"
 	// FormulaPreemptions is the number of preemptions the engines performed.
 	FormulaPreemptions Formula = "preemptions"
 	// FormulaGoodput is completed requests that met every SLO target of their class, over
@@ -517,8 +523,20 @@ func build() map[string]Definition {
 		"Completed requests that met every SLO target of their class, over the window's length.", "")
 	rate("slo_attainment", FormulaSLOAttainment, PopulationTargeted, UnitFraction,
 		"Completed requests that met every SLO target of their class, over the targeted requests that arrived.", "")
-	rate("cache_hit_rate", FormulaCacheHitRate, PopulationAdmissions, UnitFraction,
-		"Prompt tokens served from the prefix cache over prompt tokens looked up.", "")
+	add(Definition{ID: "prompt_tokens_cached_by_source", Formula: FormulaPromptTokensCachedBySource, Statistic: StatTotal,
+		Population: PopulationAdmissions, Window: WindowMeasured, Unit: UnitCount, Unfinished: UnfinishedNotApplicable,
+		Description: "Prompt tokens served at the first lookup of each measured request, counted separately for device, host, disk, p2p and external_unspecified. A lookup after preemption contributes no second hit."})
+	hitRate := func(id string, formula Formula, source string) {
+		rate(id, formula, PopulationAdmissions, UnitFraction,
+			"Prompt tokens served by "+source+" over all prompt tokens queried at first admission, summed across measured requests. Zero when there were no queries.", "")
+	}
+	hitRate("cache_hit_rate", FormulaCacheHitRate, "the device prefix cache")
+	hitRate("device_tier_hit_rate", FormulaCacheHitRate, "the device prefix cache")
+	hitRate("cpu_tier_hit_rate", FormulaHostTierHitRate, "the host cache")
+	hitRate("host_tier_hit_rate", FormulaHostTierHitRate, "the host cache")
+	hitRate("disk_tier_hit_rate", FormulaDiskTierHitRate, "disk storage")
+	hitRate("p2p_tier_hit_rate", FormulaP2PTierHitRate, "a peer")
+	hitRate("external_unspecified_tier_hit_rate", FormulaExternalUnspecifiedTierHitRate, "a connector that named no source")
 	busy := func(id string, f Formula, desc string) {
 		add(Definition{ID: id, Formula: f, Statistic: StatRate, Population: PopulationRanSteps,
 			Window: WindowMeasured, Unit: UnitFraction, Unfinished: UnfinishedNotApplicable, Description: desc})
@@ -567,6 +585,9 @@ func aggregatesFor(d Definition) []Aggregate {
 // or an attainment improves upward; a latency, a delay and a count of preemptions improve
 // downward.
 func direction(d Definition) Direction {
+	if d.Formula == FormulaPromptTokensCachedBySource {
+		return DirectionHigherIsBetter
+	}
 	switch d.Unit {
 	case UnitTokensPerS, UnitRequestsPerS, UnitTokensPerSUser, UnitFraction:
 		return DirectionHigherIsBetter

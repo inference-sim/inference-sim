@@ -13,6 +13,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 	"github.com/inference-sim/inference-sim/substrate/load"
 
@@ -164,6 +165,11 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 			// Likewise the offloading connector: each rank runs its own, with its own CPU tier
 			// (the engine block's bytes are one engine's), and numbers its jobs the same way.
 			e.off.stride, e.off.lane = n, i
+		}
+		if e.simpleOff != nil {
+			// Likewise the SimpleCPUOffloadConnector: each rank runs its own worker over its own host
+			// pool and numbers its transfers the same way, so a group's ranks' IDs stay distinct.
+			e.simpleOff.stride, e.simpleOff.lane = n, i
 		}
 		g.ranks = append(g.ranks, &rankState{e: e})
 		g.dp.Ranks = append(g.dp.Ranks, e.core)
@@ -360,6 +366,14 @@ func (g *DPGroup) schedule(now engine.Time) (engine.Batch, error) {
 		res := e.core.StepEnd(st.Step)
 		steps[i].Step = res
 		e.finishStep(*res.Processed, nil, nil, res.Finished, now)
+		if e.off != nil {
+			// This rank applied an empty step here instead of through Complete (apply), so its
+			// OnStepEnd tiering fold is skipped; fold its get_stats so a trailing cascade reaches the
+			// rank's /metrics, as Engine's synchronous admit branch and batch-queue drainEmpty do.
+			// Metrics-only (tierSet.foldStats); a rank's non-empty step folds through apply in
+			// Complete, so there is no double-fold.
+			e.off.tiers.foldStats()
+		}
 		// A request this step ended without running it (a failed pull under kv_load_failure_policy
 		// "fail") finishes in the iteration's batch, as Engine.Schedule reports it.
 		e.emptyFinished = append(e.emptyFinished, res.Finished...)
@@ -693,6 +707,20 @@ func (g *DPGroup) Snapshot() engine.State {
 	return st
 }
 
+// PublishedCounter sums a counter across the ranks served by the group endpoint.
+func (g *DPGroup) PublishedCounter(family, source string) float64 {
+	var total float64
+	for _, r := range g.ranks {
+		total += r.e.PublishedCounter(family, source)
+	}
+	return total
+}
+
+// RankPublishedCounter reads the counter of a single externally balanced rank.
+func (g *DPGroup) RankPublishedCounter(rank int, family, source string) float64 {
+	return g.ranks[rank].e.PublishedCounter(family, source)
+}
+
 // RankMetrics is one rank's exported metrics, each sample labelled with the rank index as vLLM
 // labels a DP engine's series (engine="i"), the same label Metrics gives the group's samples.
 // Under external balancing an endpoint reports only its own rank's series, which the router then
@@ -736,6 +764,13 @@ func (g *DPGroup) RankKVCacheCapacity(rank int) kv.Capacity { return g.ranks[ran
 // and its logger publishes under that engine's index.
 func (g *DPGroup) RankOffloadMetrics(rank int) ([]string, []map[string]string, int64, int64) {
 	return g.ranks[rank].e.OffloadMetrics()
+}
+
+// RankOffloadTieringMetrics is one rank's OffloadTieringMetrics: each rank's engine core runs its own
+// tiering manager, which publishes its own series under that engine's index (vLLM labels each DP
+// engine core's connector stats with its engine, v1/metrics/loggers.py:1214-1216@3b3ffc97).
+func (g *DPGroup) RankOffloadTieringMetrics(rank int) []engine.Family {
+	return g.ranks[rank].e.OffloadTieringMetrics()
 }
 
 // StepDue reports whether a lockstep iteration would run at now: the group has work on ANY rank
@@ -873,15 +908,12 @@ func (g *DPGroup) EnableKVEvents() {
 // KVEventsRefusal is the ranks' (Engine.KVEventsRefusal): every rank runs one configuration.
 func (g *DPGroup) KVEventsRefusal() error { return g.ranks[0].e.KVEventsRefusal() }
 
-// OffloadCachedTokens is how much of id's Scheduled.CachedTokens the KV offload tier supplied, as
-// its rank's engine says.
-func (g *DPGroup) OffloadCachedTokens(id string) int {
-	for _, r := range g.ranks {
-		if n := r.e.OffloadCachedTokens(id); n > 0 {
-			return n
-		}
+// CachedTokensBySource reads the lookup on the rank serving id.
+func (g *DPGroup) CachedTokensBySource(id string) metrics.CacheHits {
+	if rank, ok := g.rankOf[id]; ok {
+		return g.ranks[rank].e.CachedTokensBySource(id)
 	}
-	return 0
+	return metrics.CacheHits{}
 }
 
 // Ranks is the group's data-parallel width.

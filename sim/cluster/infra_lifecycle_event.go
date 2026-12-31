@@ -267,19 +267,28 @@ func (d *drainRedirect) Drain(inst *InstanceSimulator, cs *ClusterSimulator) {
 
 // ─── Helper: releaseInstanceGPUs ────────────────────────────────────────────
 
-// releaseInstanceGPUs releases the GPU allocations for a terminated instance.
-// Logs a warning if the release fails (instance was not placed — expected for Scheduling state).
+// releaseInstanceGPUs releases the GPU allocations for a terminated instance, and a P/D pod's rank,
+// and places the pods waiting for the room either freed, in arrival order, at the same instant
+// (#741, #3100). Logs at debug level if the GPU release fails (the instance was never placed,
+// as for one still in Scheduling state).
 func (cs *ClusterSimulator) releaseInstanceGPUs(inst *InstanceSimulator) {
 	if cs.placement == nil {
 		return
 	}
+	freedGPUs := true
 	if err := cs.placement.ReleaseInstance(inst.ID()); err != nil {
 		// Instance may never have been placed (still in Scheduling state) — not a bug.
 		// Log at debug level so placement bugs surface during investigation.
 		logrus.Debugf("[cluster] releaseInstanceGPUs %s: %v", inst.ID(), err)
+		freedGPUs = false
 	}
-	// A P/D pod frees its pool's rank too, and the pods waiting for room are placed (#2826 H3b).
-	cs.releasePDRank(inst)
+	// A P/D pod frees its pool's rank too (#2826 H3b).
+	freedRank := cs.releasePDRank(inst)
+	// Freed GPUs or a freed rank may let a waiting pod fit: retry the queue once for both. On a
+	// pool without P/D roles the GPUs are the only room, and no node event follows a release.
+	if freedGPUs || freedRank {
+		cs.placePending()
+	}
 }
 
 // weightLoadDelay is the time, in ticks, to read inst's resident weights from the configured

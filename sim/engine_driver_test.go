@@ -12,6 +12,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/env"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 
 	"github.com/inference-sim/inference-sim/sim/internal/testutil"
 )
@@ -368,12 +369,13 @@ func (e *lookupEngine) Schedule(now engine.Time) (engine.Batch, error) {
 	return b, nil
 }
 
+// The scheduling delay ends at first admission, even for a request with no prefix lookup.
 // The report's prefix-cache hit rate is over each request's first admission's lookup, as the
 // engine reports it (Scheduled.PrefixLookup): a request the engine did not look up counts
 // neither its prompt nor a hit, and a resumption's lookup is not counted again, as vLLM's
 // prefix-cache stats count only a request's first (PrefixCacheStats.record,
 // vllm/v1/metrics/stats.py:139-156@3b3ffc97).
-func TestEngineDriver_RecordsEachRequestsFirstPrefixLookup(t *testing.T) {
+func TestEngineDriver_RecordsFirstSchedulingDelayAndPrefixLookup(t *testing.T) {
 	fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 4, TokenBudget: 64, StepBaseUs: 100})
 	if err != nil {
 		t.Fatal(err)
@@ -388,10 +390,57 @@ func TestEngineDriver_RecordsEachRequestsFirstPrefixLookup(t *testing.T) {
 	if m.CompletedRequests != 2 || eng.resumes != 1 {
 		t.Fatalf("completed = %d, resumptions = %d; want 2 and 1", m.CompletedRequests, eng.resumes)
 	}
+	// Both requests ran on arrival, including the one that resumed two steps later.
+	want := map[string]int64{"resumed": 0, "skipped": 0}
+	if !reflect.DeepEqual(m.RequestSchedulingDelays, want) {
+		t.Errorf("scheduling delays = %v, want %v", m.RequestSchedulingDelays, want)
+	}
 	if m.PrefixCacheQueryTokens != 32 || m.PrefixCacheHitTokens != 8 {
 		t.Errorf("queries %d, hits %d; want 32 and 8: only the looked-up request's first admission",
 			m.PrefixCacheQueryTokens, m.PrefixCacheHitTokens)
 	}
+}
+
+type tieredLookupEngine struct{ *lookupEngine }
+
+func (e *tieredLookupEngine) CachedTokensBySource(id string) metrics.CacheHits {
+	if id == "resumed" && e.seen[id] == 1 {
+		return metrics.CacheHits{Device: 2, Host: 1, Disk: 3, P2P: 2, ExternalUnspecified: 4}
+	}
+	return metrics.CacheHits{Device: 8}
+}
+
+// Different prompt lengths, a preempted request, a skipped lookup and a warm-up
+// distinguish a share of measured prompt tokens from a mean of per-request rates.
+func TestEngineDriver_CacheSourcesCountOnlyFirstMeasuredLookups(t *testing.T) {
+	fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 4, TokenBudget: 128, StepBaseUs: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := &tieredLookupEngine{&lookupEngine{Engine: fifo, waiting: map[string]bool{}, seen: map[string]int{}}}
+	d := NewEngineDriver(eng, EngineDriverConfig{Horizon: 1 << 40})
+	for _, r := range []*Request{
+		{ID: "resumed", InputTokens: tokens(32)},
+		{ID: "skipped", InputTokens: tokens(32)},
+		{ID: "warm", InputTokens: tokens(24), Phase: PhaseWarmup},
+		{ID: "other", InputTokens: tokens(40)},
+	} {
+		r.OutputTokens = tokens(4)
+		d.InjectArrival(r)
+	}
+	d.Run()
+	m := d.Metrics
+	want := metrics.CacheHits{Device: 10, Host: 1, Disk: 3, P2P: 2, ExternalUnspecified: 4}
+	if eng.resumes != 1 || m.MeasuredPrefixCacheQueryTokens != 72 || m.MeasuredCacheHits != want {
+		t.Fatalf("resumes %d, queries %d, hits %+v, want one resumption and %+v over 72 tokens",
+			eng.resumes, m.MeasuredPrefixCacheQueryTokens, m.MeasuredCacheHits, want)
+	}
+	s := m.Summary()
+	near(t, "device", s.CacheHitRate, 10.0/72)
+	near(t, "host", s.CPUTierHitRate, 1.0/72)
+	near(t, "disk", s.DiskTierHitRate, 3.0/72)
+	near(t, "peer", s.P2PTierHitRate, 2.0/72)
+	near(t, "unspecified", s.ExternalUnspecifiedTierHitRate, 4.0/72)
 }
 
 // A request that reached the host but has not reached the engine when the horizon ends the run
@@ -766,17 +815,77 @@ func TestEngineDriver_WatchdogAllowsLongChunkedPrefill(t *testing.T) {
 	}
 }
 
-// scriptedMetrics is an engine whose exported metrics a test sets: the time they are stamped with
-// and the running count.
+// scriptedMetrics lets a test set the publication time, running count and other families.
 type scriptedMetrics struct {
 	engine.Engine
-	at      engine.Time
-	running float64
+	families []engine.Family
+	at       engine.Time
+	running  float64
 }
 
 func (s *scriptedMetrics) Metrics(engine.Time) engine.Metrics {
-	return engine.Metrics{At: s.at, Families: []engine.Family{{Name: "num_requests_running", Kind: engine.Gauge,
-		Samples: []engine.Sample{{Value: s.running}}}}}
+	return engine.Metrics{At: s.at, Families: append(s.families, engine.Family{Name: "num_requests_running", Kind: engine.Gauge,
+		Samples: []engine.Sample{{Value: s.running}}})}
+}
+
+// An SGLang engine can report its own prefill work without publishing
+// vLLM's prompt families. Neither driver path may synthesize them.
+func TestEngineMetricsAt_SGLangDoesNotPublishVLLMPromptCounters(t *testing.T) {
+	for _, scrape := range []bool{false, true} {
+		cfg := sglangConfig(2000, 16)
+		cfg.EnableMetrics = true
+		eng := sglangEngineOf(t, cfg, 100)
+		d := NewEngineDriver(eng, EngineDriverConfig{Horizon: 1e6, ScrapeEngineMetrics: scrape})
+		d.InjectArrival(&Request{ID: "r", InputTokens: tokens(32), OutputTokens: tokens(4)})
+		d.Run()
+		if _, ok := eng.Metrics(d.Clock).Family("sglang:realtime_tokens_total"); !ok || d.Metrics.CompletedRequests != 1 {
+			t.Fatalf("scrape=%t: expected a completed request with SGLang token metrics", scrape)
+		}
+		if got := d.EngineMetricsAt(d.Clock).Prompt; got != (PromptCounters{}) {
+			t.Errorf("scrape=%t: SGLang exposed vLLM prompt counters %+v", scrape, got)
+		}
+	}
+}
+
+// The family name drops _total. A DP group can publish several samples
+// with the same source, and a counter alone can change at one instant.
+func TestEngineMetricsAt_PromptCountersFromPublishedFamilies(t *testing.T) {
+	fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 1, TokenBudget: 64, StepBaseUs: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := &scriptedMetrics{Engine: fifo, at: 300}
+	d := NewEngineDriver(eng, EngineDriverConfig{Horizon: 1e6, ScrapeEngineMetrics: true})
+	before := d.EngineMetricsAt(500)
+	if before.Prompt.Available {
+		t.Fatal("a scrape without prompt families published counters")
+	}
+	sample := func(rank, source string, count float64) engine.Sample {
+		return engine.Sample{Labels: map[string]string{"engine": rank, "source": source}, Value: count}
+	}
+	eng.families = []engine.Family{
+		{Name: "vllm:prompt_tokens_by_source", Samples: []engine.Sample{
+			sample("0", "local_compute", 3), sample("1", "external_kv_transfer", 4),
+			sample("1", "local_compute", 5), sample("0", "local_cache_hit", 2)}},
+		{Name: "vllm:prompt_tokens_cached", Samples: []engine.Sample{{Value: 6}}},
+		{Name: "vllm:prefix_cache_queries", Samples: []engine.Sample{{Value: 16}, {Value: 16}}},
+		{Name: "vllm:prefix_cache_hits", Samples: []engine.Sample{{Value: 7}}},
+		{Name: "vllm:prompt_tokens_cached_by_source", Samples: []engine.Sample{
+			sample("1", "p2p", 6), sample("0", "device", 7), sample("0", "host", 3),
+			sample("1", "disk", 5), sample("0", "external_unspecified", 1)}},
+	}
+	a := d.EngineMetricsAt(500)
+	want := PromptCounters{Available: true, PrefixCacheQueries: 32, PrefixCacheHits: 7,
+		LocalCompute: 8, LocalCacheHit: 2, ExternalKVTransfer: 4, Cached: 6,
+		CachedBySource: metrics.CacheHits{Device: 7, Host: 3, Disk: 5, P2P: 6, ExternalUnspecified: 1}}
+	if a.Prompt != want || a.PublishedAt != 300 || a.Seq <= before.Seq {
+		t.Fatalf("prompt counters %+v at %d, seq %d, want %+v at 300 after seq %d", a.Prompt, a.PublishedAt, a.Seq, want, before.Seq)
+	}
+	eng.families[0].Samples[0].Value++
+	b := d.EngineMetricsAt(500)
+	if b.Prompt.LocalCompute != 9 || b.Seq != a.Seq+1 || d.EngineMetricsAt(501).Seq != b.Seq {
+		t.Fatalf("counter-only change and repeat at one publication time: seq %d -> %d, compute %d", a.Seq, b.Seq, b.Prompt.LocalCompute)
+	}
 }
 
 // An engine can publish twice at one simulated instant. The driver numbers each distinct state
@@ -986,5 +1095,32 @@ func TestEngineDriver_RefusalCountsHeldAndEveryDroppedRequest(t *testing.T) {
 	}
 	if d.Metrics.DroppedUnservable != ref.Dropped {
 		t.Errorf("the refusal counts %d dropped requests but %d were dropped as unservable", ref.Dropped, d.Metrics.DroppedUnservable)
+	}
+}
+
+type adapterPublication struct {
+	*scriptedMetrics
+	names string
+}
+
+func (e *adapterPublication) PublishedLoRA() (string, int64, bool) { return e.names, 80, true }
+
+func TestEngineMetricsAt_UsesCurrentAdapters(t *testing.T) {
+	for _, scrape := range []bool{false, true} {
+		fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 1, TokenBudget: 16, StepBaseUs: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		eng := &adapterPublication{scriptedMetrics: &scriptedMetrics{Engine: fifo, at: 90}, names: "z,a"}
+		d := NewEngineDriver(eng, EngineDriverConfig{Horizon: 1000, ScrapeEngineMetrics: scrape})
+		first := d.EngineMetricsAt(100)
+		if first.AdapterUpdatedAt != 80 || len(first.RunningAdapters) != 2 || first.RunningAdapters[0] != "a" || len(first.WaitingAdapters) != 2 {
+			t.Fatalf("scrape=%t: %v", scrape, first)
+		}
+		eng.names = ""
+		after := d.EngineMetricsAt(100)
+		if after.Seq == first.Seq || len(after.RunningAdapters) != 0 || len(after.WaitingAdapters) != 0 || first.RunningAdapters[1] != "z" {
+			t.Fatalf("scrape=%t: wrong adapter transition %v -> %v", scrape, first, after)
+		}
 	}
 }

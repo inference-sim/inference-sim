@@ -519,12 +519,10 @@ var (
 // EngramConfig mirrors the cost-bearing keys of vLLM's --engram-config
 // (vllm/config/engram.py:44-110@3b3ffc97). Each is a tri-state request: nil takes the engine default.
 //
-// Together they decide where each table lives and how many ranks split it. A table is
-// always split by hash head across the tensor-parallel ranks. When the node's
-// data-parallel replicas do not share one host copy and more than one of them is on the
-// node, it is split across those replicas too, tp x local-dp ways, and each lookup is
-// all-gathered over them (vllm/models/deepseek_v41/nvidia/engram.py _get_shard_info).
-// When they share one, each replica keeps the TP split and the node holds one copy.
+// Flash Engram keeps a private table per data-parallel replica, split by hash head
+// over TP alone (vllm/models/hy_v4_flash/common/engram.py:92-102,200-215@3b3ffc97).
+// DeepSeek-V4.1 can share a single TP-sharded host copy on a node. Without sharing,
+// it splits the table over TP x local DP (vllm/models/deepseek_v41/common/engram.py:1154-1157@3b3ffc97).
 //
 // embedding_across_dp is not carried, so its default, false, is what runs
 // (vllm/config/engram.py:56@3b3ffc97). At the pin it does reach DeepSeek-V4.1: with the tables
@@ -537,9 +535,10 @@ type EngramConfig struct {
 	// UVA. Nil is the default, true. False allocates them in HBM, split the same way.
 	CPUOffload *bool `yaml:"cpu_offload,omitempty"`
 	// DPSharedMemory keeps one host copy of every tensor-parallel shard per node, in
-	// /dev/shm, shared by the node's data-parallel replicas. Nil lets the engine decide,
-	// which it does by enabling it when cpu_offload is on, use_thp is off, dp exceeds
-	// one and elastic EP is off (resolve_dp_shared_memory). It then falls back to
+	// /dev/shm, shared by the node's data-parallel replicas. Flash Engram refuses true
+	// and defaults to false (vllm/config/engram.py:162-165,190-206@3b3ffc97).
+	// For other architectures nil enables sharing when cpu_offload is on,
+	// use_thp is off, dp exceeds one and elastic EP is off. The engine falls back to
 	// splitting the table across the replicas when they are not co-located or /dev/shm
 	// cannot hold it.
 	DPSharedMemory *bool `yaml:"dp_shared_memory,omitempty"`

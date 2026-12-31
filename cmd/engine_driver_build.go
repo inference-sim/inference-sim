@@ -121,7 +121,7 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 			return nil, sim.EngineDriverConfig{}, fmt.Errorf("scenario %q: %w", kernelScenario, err)
 		}
 		if kernelPDOpened == nil {
-			if err := placePeerInstance(eng, kernelOpened, index); err != nil {
+			if err := placeColocatedInstance(eng, kernelOpened, index); err != nil {
 				return nil, sim.EngineDriverConfig{}, fmt.Errorf("scenario %q: %w", kernelScenario, err)
 			}
 		}

@@ -35,7 +35,7 @@ func TestReplayCmd_SimConfigFlags_Registered(t *testing.T) {
 		"num-instances",
 
 		// registerSimConfigFlags: the llm-d router's environment (cmd/router.go); its deployment inputs are the scenario's
-		"gateway-latency", "epp-scrape-jitter", "kv-event-delay",
+		"gateway-latency", "gateway-latency-per-1k-tokens", "epp-scrape-jitter", "kv-event-delay",
 
 		// registerSimConfigFlags: policy bundle
 		"policy-config",

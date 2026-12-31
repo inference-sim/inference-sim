@@ -266,8 +266,122 @@ def classes() -> list[list[str]]:
     return out
 
 
+# --- nvme_gen4_local -------------------------------------------------------------------------
+#
+# A SOURCED class (🟨): a single local enterprise PCIe Gen4 NVMe SSD, the medium the
+# SimpleCPUOffloadConnector's disk backend (kv_offload_backend=disk, #3114) writes whole KV blocks
+# to under disk_path. Unlike the four PR1594 classes, the rates here are datasheet figures of a
+# named representative drive, not a value seeded without a source; unlike cpu_dram they are not a
+# BLIS fit, and no transfer-timing oracle covers them (no secondary tier's does). So the method is
+# `assumed` — a datasheet-sourced judgement with its evidence, scoped to the device class it
+# represents — NOT a measurement of the path priced.
+
+NVME_LOCAL_SOURCES = [
+    src("datasheet",
+        "Samsung PM9A3 NVMe PCIe Gen4 U.2 datacenter SSD datasheet (MZ-QL2 family, 960GB/1.92TB/3.84TB/7.68TB), "
+        "Samsung Semiconductor: PCIe 4.0 x4, sequential read up to 6,900 MB/s, sequential write up to 4,100 MB/s, "
+        "random read/write up to 1,100K/200K IOPS, V-NAND 3bit TLC; "
+        "https://www.dandh.com/media/pdf/pages/landing-technicalsolutions/Samsung-SSD-Datasheet-Enterprise-PM9A3.pdf "
+        "(accessed 2026-12-17)", "primary"),
+    src("vendor_doc",
+        "Lenovo Press 'ThinkSystem 7450 PRO Read Intensive NVMe PCIe 4.0 SSDs' product guide (Micron 7450 PRO "
+        "family, Micron 176-layer 3D TLC, U.3): PCIe 4.0 x4, up to 8 GBps overall throughput — a same-class Gen4 "
+        "enterprise NVMe drive corroborating the ~7 GB/s read class; https://lenovopress.lenovo.com/lp1590.pdf "
+        "(accessed 2026-12-17)", "supporting"),
+    src("datasheet",
+        "Samsung PM1733 datasheet: 128 KiB QD1 read 220 us and write 80 us — a single-drive QD1 per-transfer "
+        "latency figure of the Gen4 enterprise NVMe class", "upper_bound"),
+    src("publication", "FxMark, USENIX ATC 2016: 25-50 us of ext4 create/rename metadata per file", "supporting"),
+    src("publication", "XRP, OSDI 2022: ~3 us of O_DIRECT software path", "supporting"),
+]
+
+NVME_LOCAL_COMMON = (
+    "SOURCED CLASS (datasheet), not a BLIS fit and not independently oracle-measured: a single local enterprise "
+    "PCIe Gen4 NVMe SSD (Samsung PM9A3 class; the Micron 7450 PRO is the same class), the medium the "
+    "SimpleCPUOffloadConnector's disk backend writes whole KV blocks to under disk_path "
+    "(kv_offload_backend=disk, simple_cpu_offload_connector.py:58, 136-178@3b3ffc97; #3114). It is the same on "
+    "every chip because the drive is node-local and nothing about the class depends on the GPU. The caveat is "
+    "its size: these are datasheet SEQUENTIAL maxima; a device's sustained TLC write and its QD1 single-stream "
+    "rate sit below the datasheet maximum, and TierTime divides the rate by the queue depth rather than "
+    "modelling saturation, so the figure is optimistic at low concurrency. The transfer TIMING rests on these "
+    "datasheet rates, as every secondary tier's does — there is no transfer-timing oracle. To replace it, run "
+    "fio on the operator's disk_path volume at the concurrency vLLM's SimpleCPU disk backend uses and fit "
+    "floor + bytes / rate per direction as fit_host_link.py does for host memory."
+)
+
+NVME_LOCAL_TERMS = {
+    "read_rate": (6.9e3, "bytes_per_us",
+                  "Read 6,900 MB/s (tier to GPU, a load): the Samsung PM9A3 datasheet PCIe Gen4 sequential read "
+                  "maximum."),
+    "write_rate": (4.1e3, "bytes_per_us",
+                   "Write 4,100 MB/s (GPU to tier, a store): the Samsung PM9A3 datasheet PCIe Gen4 sequential "
+                   "write maximum."),
+    "base_latency": (1.0e2, "us_per_transfer",
+                     "Base latency 100 us per block-file transfer: a 128 KiB QD1 write is ~80 us and a read "
+                     "~220 us on the Gen4 enterprise class (Samsung PM1733 datasheet), plus 25-50 us of ext4 "
+                     "create/rename metadata on a store (FxMark, ATC 2016) and ~3 us of O_DIRECT software path "
+                     "(XRP, OSDI 2022); the range assumed is 50-250 us."),
+}
+
+
+def nvme_gen4_local() -> list[list[str]]:
+    out = []
+    for term, (value, units, why) in NVME_LOCAL_TERMS.items():
+        name = f"offload_tier_nvme_gen4_local_{term}"
+        out.append(entry(name, value, units, "assumed", CHIPS, NVME_LOCAL_SOURCES, why + " " + NVME_LOCAL_COMMON))
+    return out
+
+
+# --- host_page_cache_copy_rate ---------------------------------------------------------------
+#
+# A SOURCED host property (🟨), not a tier. When an fs offload tier's filesystem rejects O_DIRECT
+# (overlayfs, some NFS mounts, older tmpfs), vLLM falls back to BUFFERED I/O
+# (vllm/v1/kv_offload/tiering/fs/manager.py:181-191@3b3ffc97; probe_o_direct in fs/io.py:42@3b3ffc97,
+# which OR's O_DIRECT into the open iff the probe succeeds). Buffered I/O moves the same bytes over
+# the same device, but through the host page cache: every transfer additionally pays a host-memory
+# copy between the user buffer and the page cache (copy_to_user / copy_from_user). The kernel's
+# TierTimeBuffered composes THIS rate in series with the tier's device rate (inference-sim#2462).
+# It is a HOST property, not a tier's, so it has no offload_tier_ prefix and is one entry per chip,
+# the same figure everywhere (nothing about a single-stream host memcpy depends on the GPU).
+
+PAGE_CACHE_SOURCES = [
+    src("publication",
+        "John D. McCalpin, STREAM: Sustainable Memory Bandwidth in High Performance Computers "
+        "(https://www.cs.virginia.edu/stream/, accessed 2026-12-17): the standard single-kernel "
+        "memory-bandwidth benchmark; the Copy kernel is the memcpy this rate stands for", "primary"),
+    src("publication",
+        "Single-core STREAM Copy on an Intel Xeon Platinum 8592+ 'Emerald Rapids' (8 channels of "
+        "DDR5-5600): ~12.5 GB/s, range 11.8-13.5 "
+        "(https://notes.elimelt.com/systems/operating-systems/benchmarks/bandwidth, accessed "
+        "2026-12-17) — a measured single-thread DRAM-resident copy figure of a modern server core", "supporting"),
+]
+
+PAGE_CACHE_RATIONALE = (
+    "ASSUMED HOST PROPERTY (G2), not a datasheet figure of a device and not a BLIS fit: the rate at "
+    "which the host copies bytes between a user buffer and the page cache (copy_to_user / "
+    "copy_from_user) on a single stream, which buffered-I/O offload pays IN SERIES with the device "
+    "transfer (vLLM's O_DIRECT fallback, tiering/fs/manager.py:181-191@3b3ffc97; inference-sim#2462). "
+    "12,500 MB/s is a single-core STREAM Copy figure on a modern DDR5 server core (Intel Emerald "
+    "Rapids, 8 x DDR5-5600, ~12.5 GB/s). The dimension is bytes per microsecond (= MB/s), the unit "
+    "TierTimeBuffered needs. The CAVEAT is its size: a single-stream memcpy, not a device rate. A "
+    "DDR4 server core sits lower (~8-10 GB/s) and the kernel copy_to_user path can run slower than a "
+    "bare userspace memcpy, so the figure is OPTIMISTIC on older or contended hosts; it is the same on "
+    "every chip because a host memcpy does not depend on the GPU, and it makes buffered I/O a touch "
+    "slower than O_DIRECT (the extra copy), which is the conservative direction. The regime's two "
+    "page-cache SPEED-UPS — a read served from a recently-written block still cached, and a write that "
+    "returns before its asynchronous writeback — are NOT modelled, both in the faster direction, so "
+    "TierTimeBuffered is an upper bound. To replace it, time copy_to_user / copy_from_user (or a "
+    "single-thread memcpy of the KV block size) on the operator's host and fit bytes / rate."
+)
+
+
+def page_cache_copy_rate() -> list[list[str]]:
+    return [entry("host_page_cache_copy_rate", 12500.0, "bytes_per_us", "assumed", CHIPS,
+                  PAGE_CACHE_SOURCES, PAGE_CACHE_RATIONALE)]
+
+
 def all_entries() -> list[list[str]]:
-    return classes() + cpu_dram() + raid()
+    return classes() + cpu_dram() + raid() + nvme_gen4_local() + page_cache_copy_rate()
 
 
 HEADER = """\

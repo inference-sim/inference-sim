@@ -3,7 +3,9 @@ name: contracts-nightly
 # The behavioural contract tests that enumerate the catalog (cmd/contract_*_test.go and the cluster
 # matrix) run a stratified subset on every pull request, to keep CI time reasonable. Every night this
 # runs them over every recorded cell (BLIS_MATRIX_FULL=1), so a drift outside the subset is seen within
-# a day. It never rewrites a recorded file.
+# a day. It never rewrites a recorded file. The support matrix's leg searches every cell, checks it
+# against docs/support-matrix.tsv (which lists only the cells that differ from the default), and
+# uploads the full matrix it renders as the support-matrix artifact.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -25,5 +27,14 @@ jobs:
       - name: Every contract over every recorded cell
         env:
           BLIS_MATRIX_FULL: "1"
+          BLIS_MATRIX_RENDER: ${{ runner.temp }}/support-matrix
           GOFLAGS: -modcacherw -p=2
-        run: go test ./cmd -run 'TestContract_|TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason' -count=1 -timeout 280m
+        run: go test ./cmd -run 'TestContract_|TestClusterMatrix_SearchRendersTheFullMatrix' -count=1 -timeout 280m
+      - name: Keep the full support matrix
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: support-matrix
+          path: ${{ runner.temp }}/support-matrix
+          retention-days: 30
+          if-no-files-found: warn

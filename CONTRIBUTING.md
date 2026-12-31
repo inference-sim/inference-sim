@@ -232,7 +232,7 @@ BLIS has four extension types. Identify which type your change is, then follow t
 
 ### Adding a New Model to the Catalog
 
-A model runs **if and only if it is in the catalog** (NS-6). The catalog is `substrate/catalog/` in this repository, embedded in the binary; `--catalog <dir>` or `BLIS_CATALOG` replaces it whole for one run. BLIS resolves a model from `<catalog>/models/<short-name>/graph.yaml` and never reads a `config.json` at run time or downloads one, so an uncatalogued model is refused naming that path.
+A model runs **if and only if it is in the catalog** (NS-6). The catalog is `substrate/catalog/` in this repository, embedded in the binary; `--catalog <dir>` or `BLIS_CATALOG` replaces it whole for one run, and `--catalog-overlay <dir>` adds entries to it ([docs/external-catalog.md](docs/external-catalog.md)). BLIS resolves a model from `<catalog>/models/<short-name>/graph.yaml` and never reads a `config.json` at run time or downloads one, so an uncatalogued model is refused naming that path.
 
 1. **Add the entry** under `substrate/catalog/models/<short-name>/` (`<short-name>` is the part of the model id after the `/`, lowercased): the vendor `config.json`, a `model.yaml` stating its source (provider, repo, revision, retrieval date and licence with evidence; never commit third-party data beyond the config), and the `graph.yaml` derived from it.
 2. **Derive the graph, never write it by hand:** `cd substrate/catalog && python3 scripts/derive_graph.py --model <short-name>` (needs `pip install -r scripts/requirements-dev.txt`). `--check` re-derives every graph and fails on a hand edit; it is a CI gate.
@@ -243,7 +243,7 @@ A model runs **if and only if it is in the catalog** (NS-6). The catalog is `sub
 
 ### Adding an engine setting
 
-An engine's configuration fields are listed by `blis fields`: every field and environment variable of the modelled release, each with a status (`modelled` with evidence, `inert`, or `not_modelled` citing an open issue). Each engine generates its list from the upstream source and a hand-written status file; `engines/vllm/README.md` and `engines/sglang/fields/README.md` give the generator commands, and CI regenerates and compares them. Edit the status file, regenerate, and commit both; never edit `fields.json` or `surface.json` by hand. A setting the engine models changes behaviour only through the engine's code and is proven against the upstream project's own classes (the oracle jobs).
+An engine's configuration fields are listed by `blis fields`: every field and environment variable of the modelled release, each with a status (`modelled` with evidence, `inert`, or `not_modelled` citing an open issue). Each engine generates its list from the upstream source and a hand-written status file; `engines/vllm/README.md` and `engines/sglang/fields/README.md` give the generator commands, and CI regenerates and compares them. Edit the status file, regenerate, and commit both; never edit `fields.json` (committed gzipped, as `fields.json.gz`) or `surface.json` by hand. A setting the engine models changes behaviour only through the engine's code and is proven against the upstream project's own classes (the oracle jobs).
 
 ### Testing the substrate, engines and tools
 

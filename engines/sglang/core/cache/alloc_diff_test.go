@@ -35,7 +35,10 @@ func loadPoolGoldens(t *testing.T) map[string]Trace {
 func TestAllocatorAndRequestPoolAnswerAsSGLang(t *testing.T) {
 	all := loadGoldens(t)
 	for name, tr := range loadPoolGoldens(t) {
-		all["pools/"+name] = tr
+		// A sizing-only trace (hybrid-swa-sizing, TestHybridSWASplitMatchesTheOracle) records no call.
+		if len(tr.Calls) > 0 {
+			all["pools/"+name] = tr
+		}
 	}
 	for name, tr := range all {
 		t.Run(name, func(t *testing.T) {

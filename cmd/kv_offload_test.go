@@ -33,6 +33,26 @@ func TestKVOffloadHeaderConversion_RoundTrip(t *testing.T) {
 	}
 }
 
+// A disk-backend Simple config round-trips its pricing device class (#3114). Unlike the cpu-tier
+// cases above, this exercises KVOffloadBackend/DiskCapacityBytes/DiskDeviceClass — the field that
+// prices every disk transfer must survive sim→header→sim, or replay's reconcile could not refuse a
+// scenario that drifts it (INV-13).
+func TestKVOffloadHeaderConversion_DiskRoundTrip(t *testing.T) {
+	cfg := kvOffloadConfig{
+		Enabled: true, CPUBytesToUse: 1 << 30, PerBlockBytes: 4096, BlockSize: 16,
+		BlocksPerChunk: 1, TokensPerHash: 16, EvictionPolicy: "lru", OffloadPromptOnly: true,
+		Simple: true, KVOffloadBackend: "disk", DiskCapacityBytes: 107374182400,
+		DiskDeviceClass: "nvme_gen4_local",
+	}
+	back := headerToSimOffload(simToHeaderOffload(cfg))
+	if !reflect.DeepEqual(cfg, back) {
+		t.Errorf("disk sim→header→sim dropped a field:\n got  %+v\n want %+v", back, cfg)
+	}
+	if back.DiskDeviceClass != "nvme_gen4_local" {
+		t.Errorf("disk_device_class not preserved through the round-trip: %q", back.DiskDeviceClass)
+	}
+}
+
 // T7/BC-G3 + INV-13: metamorphic round-trip fuzz. Any bytes that parse+resolve+validate
 // must survive the FULL trace-header serialization path unchanged —
 // sim→header→yaml.Marshal→strict-decode→header→sim (the exact primitives ExportTraceV2
@@ -45,6 +65,7 @@ func FuzzKVOffloadRoundTrip(f *testing.F) {
 	f.Add("kv_offload:\n  cpu_bytes_to_use: 1024\n  block_size: 16\n  blocks_per_chunk: 1\n")
 	f.Add("kv_offload:\n  cpu_bytes_to_use: 1024\n  secondary_tiers:\n    - {type: p2p, root_dir: /x, direct_io: true}\n")
 	f.Add("kv_offload:\n  cpu_bytes_to_use: 1024\n  secondary_tiers:\n    - {type: fs, root_dir: /m, direct_io: false, read_bandwidth: 100.0, write_bandwidth: 50.0, base_latency: 0.0, locality: REMOTE, enable_kv_events: true}\n")
+	f.Add("kv_offload:\n  cpu_bytes_to_use: 1073741824\n  simple_cpu_offload: true\n  blocks_per_chunk: 1\n  kv_offload_backend: disk\n  disk_capacity_bytes: 107374182400\n  disk_device_class: nvme_gen4_local\n")
 	f.Add("not yaml: [")
 	devices := testDevices()
 	f.Fuzz(func(t *testing.T, data string) {

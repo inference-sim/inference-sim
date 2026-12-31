@@ -48,6 +48,39 @@ func dpRunArgs(numInstances int, extra ...string) []string {
 	}, extra...)
 }
 
+// Each rank records its own prefix lookups independently of the driver's
+// per-request read. A shared prefix must contribute hits from both ranks.
+func TestDPGroupCacheHitsIncludeEveryRank(t *testing.T) {
+	t.Parallel()
+	dir, _, _ := kernelRepos(t)
+	d := capExampleRun(t, dir, "run", "--scenario", dpScenario, "--prefix-tokens", "2048",
+		"--rate", "8", "--num-requests", "60", "--seed", "2", "--server-series-interval-s", "0.1")
+	ranks := d.serverSeries().Engines
+	if len(ranks) != 2 {
+		t.Fatalf("got %d engine series, want two ranks", len(ranks))
+	}
+	var hits, queried int64
+	for _, rank := range ranks {
+		var local int64
+		for _, n := range rank.PrefixCacheHits {
+			local += n
+		}
+		if local == 0 {
+			t.Fatalf("rank %s had no hits on the shared prefix", rank.ID)
+		}
+		hits += local
+		for _, n := range rank.PrefixCacheQueries {
+			queried += n
+		}
+	}
+	if got := d.num("engine.cluster.prompt_tokens_cached_by_source.device"); got != float64(hits) {
+		t.Errorf("device hits %v, ranks reported %d", got, hits)
+	}
+	if got := d.num("engine.cluster.cache_hit_rate"); queried == 0 || got != float64(hits)/float64(queried) {
+		t.Errorf("cache hit rate %v, ranks reported %d hits in %d queries", got, hits, queried)
+	}
+}
+
 // instanceIDs returns the engine instance ids a run reported, sorted.
 func instanceIDs(t *testing.T, stdout string) []string {
 	t.Helper()

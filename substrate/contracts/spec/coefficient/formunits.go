@@ -44,6 +44,7 @@ var FormUnits = []FormUnit{
 	{`^host_launch_(eager_|blocking_)?per_kernel$`, vocab.UnitMicrosecondsPerXfer, "microseconds per kernel launch"},
 	{`^host_launch_eager_per_layer$`, vocab.UnitMicrosecondsPerLayer, "microseconds per layer"},
 	{`^host_link_bandwidth$`, vocab.UnitBytesPerMicrosecond, "a byte rate"},
+	{`^host_page_cache_copy_rate$`, vocab.UnitBytesPerMicrosecond, "a byte rate; TierTimeBuffered composes it in series with a tier's device rate"},
 	{`^host_output_token$`, vocab.UnitMicrosecondsPerToken, "microseconds per emitted token"},
 	{`^engine_step_device_overhead$`, vocab.UnitMicrosecondsPerStep, "microseconds of device time per step"},
 	{`^engine_step_factor$`, vocab.UnitDimensionless, "a multiplier on the time of every step, device and host"},

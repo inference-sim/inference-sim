@@ -774,6 +774,30 @@ func (r *Result) validateRows(p *validate.Problems) {
 				p.Field(at+"."+f, "must not be negative")
 			}
 		}
+		if h := row.CachedTokensBySource; h != nil {
+			path := at + ".cached_tokens_by_source"
+			if h.Device != int64(row.CachedLocalTokens) {
+				p.Field(path, "device must equal cached_local_tokens")
+			}
+			// Subtract from the total so that even malformed counts cannot wrap a sum.
+			left := int64(row.CachedExternalTokens)
+			for _, part := range []struct {
+				name string
+				n    int64
+			}{{"host", h.Host}, {"disk", h.Disk}, {"p2p", h.P2P}, {"external_unspecified", h.ExternalUnspecified}} {
+				if part.n < 0 {
+					p.Field(path+"."+part.name, "must not be negative")
+				} else if left >= 0 {
+					left -= part.n
+				}
+			}
+			if left != 0 {
+				p.Field(path, "external sources must sum to cached_external_tokens")
+			}
+			if row.PromptTokens-row.CachedLocalTokens-row.CachedExternalTokens != row.ComputedTokens {
+				p.Field(path, "cached and computed tokens must sum to prompt_tokens")
+			}
+		}
 		if row.ArrivalUs < 0 {
 			p.Field(at+".arrival_us", "must not be negative")
 		}

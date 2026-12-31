@@ -22,6 +22,7 @@ import (
 	vllm "github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 )
 
@@ -119,19 +120,31 @@ func (v *view) Metrics(now engine.Time) engine.Metrics { return v.g.RankMetrics(
 func (v *view) Snapshot() engine.State                 { return v.g.RankSnapshot(v.rank) }
 func (v *view) KVCacheCapacity() kv.Capacity           { return v.g.RankKVCacheCapacity(v.rank) }
 
+// PublishedCounter reads only the counter published by this endpoint's rank.
+func (v *view) PublishedCounter(family, source string) float64 {
+	return v.g.RankPublishedCounter(v.rank, family, source)
+}
+
 // OffloadMetrics is this view's rank's KV offload series, which its endpoint serves.
 func (v *view) OffloadMetrics() ([]string, []map[string]string, int64, int64) {
 	return v.g.RankOffloadMetrics(v.rank)
 }
 
-// Assumptions, EnableKVEvents, KVEventsRefusal and OffloadCachedTokens forward to the group. Each
+// OffloadTieringMetrics is this view's rank's tiering-manager series, which its endpoint serves: each
+// rank runs its own tiering manager, so EngineMetricsAt reads the rank's own series (with the rank's
+// engine label) rather than none under data parallelism.
+func (v *view) OffloadTieringMetrics() []engine.Family {
+	return v.g.RankOffloadTieringMetrics(v.rank)
+}
+
+// Assumptions, EnableKVEvents, KVEventsRefusal and CachedTokensBySource forward to the group. Each
 // view enabling events enables every rank's (idempotent); the leader then routes each rank's events
-// to its endpoint (LastKVEventsByRank). OffloadCachedTokens acts by request id, so it reaches the
+// to its endpoint (LastKVEventsByRank). CachedTokensBySource acts by request id, so it reaches the
 // request's rank whichever view the host asks.
-func (v *view) Assumptions() []string             { return v.g.Assumptions() }
-func (v *view) EnableKVEvents()                   { v.g.EnableKVEvents() }
-func (v *view) KVEventsRefusal() error            { return v.g.KVEventsRefusal() }
-func (v *view) OffloadCachedTokens(id string) int { return v.g.OffloadCachedTokens(id) }
+func (v *view) Assumptions() []string                            { return v.g.Assumptions() }
+func (v *view) EnableKVEvents()                                  { v.g.EnableKVEvents() }
+func (v *view) KVEventsRefusal() error                           { return v.g.KVEventsRefusal() }
+func (v *view) CachedTokensBySource(id string) metrics.CacheHits { return v.g.CachedTokensBySource(id) }
 
 // StepDue, LockstepSteps, LastActive and LastKVEventsByRank are the group-step surface the sim
 // leader drives (the groupEngine it steps). They are the group's; the leader view is the one the

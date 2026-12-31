@@ -1,0 +1,22 @@
+{
+ "description": "ARC: two running requests share prefix a,b; r1 also holds c, r2 also holds e. An eviction drains each request's own suffix before the shared prefix (c then e then b), a running request giving up its chunks tail first so a store batch never strands a resident tail behind an evicted head (arc.py evict draining, 259-326@3b3ffc97).",
+ "policy": {"capacity": 8, "kind": "arc"},
+ "calls": [
+  {"m": "pos", "ctx": "r1", "key": "a", "pos": 16},
+  {"m": "pos", "ctx": "r1", "key": "b", "pos": 32},
+  {"m": "pos", "ctx": "r1", "key": "c", "pos": 48},
+  {"m": "insert", "ctx": "r1", "key": "a", "chunk": {"id": 0, "ref": 0}},
+  {"m": "insert", "ctx": "r1", "key": "b", "chunk": {"id": 1, "ref": 0}},
+  {"m": "insert", "ctx": "r1", "key": "c", "chunk": {"id": 2, "ref": 0}},
+  {"m": "pos", "ctx": "r2", "key": "a", "pos": 16},
+  {"m": "pos", "ctx": "r2", "key": "b", "pos": 32},
+  {"m": "pos", "ctx": "r2", "key": "e", "pos": 48},
+  {"m": "on_request_access", "ctx": "r2", "keys": ["a", "b"]},
+  {"m": "insert", "ctx": "r2", "key": "e", "chunk": {"id": 4, "ref": 0}},
+  {"m": "evict", "n": 3, "protected": []},
+  {"m": "get", "ctx": "obs", "key": "a"},
+  {"m": "get", "ctx": "obs", "key": "b"},
+  {"m": "get", "ctx": "obs", "key": "c"},
+  {"m": "get", "ctx": "obs", "key": "e"}
+ ]
+}

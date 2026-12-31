@@ -930,8 +930,11 @@ type RequestRow struct {
 	PromptTokens         int `yaml:"prompt_tokens"`
 	CachedLocalTokens    int `yaml:"cached_local_tokens,omitempty"`
 	CachedExternalTokens int `yaml:"cached_external_tokens,omitempty"`
-	ComputedTokens       int `yaml:"computed_tokens,omitempty"`
-	OutputTokens         int `yaml:"output_tokens"`
+	// CachedTokensBySource splits the local and external totals at first admission.
+	// Older Results and requests with no hits can omit the split.
+	CachedTokensBySource *metrics.CacheHits `yaml:"cached_tokens_by_source,omitempty"`
+	ComputedTokens       int                `yaml:"computed_tokens,omitempty"`
+	OutputTokens         int                `yaml:"output_tokens"`
 	// LengthCapped: the request completed at a length limit rather than at end of
 	// sequence.
 	LengthCapped bool `yaml:"length_capped,omitempty"`

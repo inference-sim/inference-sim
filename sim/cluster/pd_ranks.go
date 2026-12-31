@@ -170,15 +170,14 @@ func (t *pdRanks) release(role PoolRole, id InstanceID) bool {
 	return true
 }
 
-// releasePDRank frees a terminated pod's rank, if it held one, and places the pods waiting for
-// room in arrival order. A no-op until the run's first P/D scale-up.
-func (cs *ClusterSimulator) releasePDRank(inst *InstanceSimulator) {
+// releasePDRank frees a terminated pod's rank, if it held one, reporting whether it did; the
+// caller (releaseInstanceGPUs) places the pods waiting for room. A no-op until the run's first
+// P/D scale-up.
+func (cs *ClusterSimulator) releasePDRank(inst *InstanceSimulator) bool {
 	if cs.pdRanks == nil {
-		return
+		return false
 	}
-	if cs.pdRanks.release(cs.poolMembership[string(inst.ID())], inst.ID()) {
-		cs.placePending()
-	}
+	return cs.pdRanks.release(cs.poolMembership[string(inst.ID())], inst.ID())
 }
 
 // placePending places every pending pod that now fits, in arrival order, and starts it (#741).

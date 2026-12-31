@@ -686,10 +686,13 @@ func (i *InstanceSimulator) SetRunStateHook(h func(req *sim.Request, running boo
 	i.drv.OnRunState = h
 }
 
-// AdapterCapacity returns the resident LoRA adapter slots (vLLM max_loras), 0 when LoRA is inert.
+// AdapterCapacity returns the adapter cache capacity (vLLM max_cpu_loras), 0 when LoRA is inert.
 func (i *InstanceSimulator) AdapterCapacity() int {
 	return i.drv.AdapterCapacity()
 }
+
+// AdapterBatchLimit returns the maximum number of distinct adapters in one batch.
+func (i *InstanceSimulator) AdapterBatchLimit() int { return i.drv.AdapterBatchLimit() }
 
 // AdapterPins is how many of the instance's requests pin each LoRA adapter's resident slot (nil
 // when LoRA is inert): an eviction must release its victim's pin (INV-L5).

@@ -47,7 +47,10 @@ Where each field of the MetricsOutput JSON lives in the Result document, or why 
 | `measured_window_source` | `frame.phases.measured.start` and `.stop` (`first_arrival_after_warmup`/`last_completion` derived, `profiling_start`/`profiling_end` explicit) |
 | `measured_completed_requests` | `window.requests` |
 | `cancelled_requests`, `context_overflow_requests`, `failed_requests` | `reports.engine.cluster.measured_cancelled_requests`, `..._context_overflow_requests`, `..._failed_requests` |
-| `cpu_tier_hit_rate` | `reports.engine.cluster.cpu_tier_hit_rate` |
+| `cpu_tier_hit_rate` | `reports.engine.cluster.cpu_tier_hit_rate` (host only) |
+| `disk_tier_hit_rate` | `reports.engine.cluster.disk_tier_hit_rate` |
+| `p2p_tier_hit_rate` | `reports.engine.cluster.p2p_tier_hit_rate` |
+| `external_unspecified_tier_hit_rate` | `reports.engine.cluster.external_unspecified_tier_hit_rate` |
 | `gateway_queue_delay_mean_ms`, `gateway_queue_delay_p90_ms` | `reports.engine.cluster.gateway_queue_delay_*_ms` |
 | `in_flight_requests_mean`, `in_flight_requests_max` | `reports.engine.cluster.in_flight_requests_*` |
 | `kv_capacity_tokens_per_replica` | `reports.engine.cluster.kv_capacity_tokens_per_replica` |

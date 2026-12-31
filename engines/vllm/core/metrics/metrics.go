@@ -10,9 +10,7 @@
 // requests by reason, and tokens per step. It reads what one engine step decided and keeps
 // each series as vLLM's PrometheusStatLogger.record does (loggers.py:1152-1344@3b3ffc97).
 //
-// Families that need time (latencies) or supplied inputs (spec-decode acceptance, transfer
-// durations) are not here: they are "derived" in the manifest and reported on the
-// simulator's values elsewhere.
+// The derived LoRA activity gauge uses the virtual time supplied with each step.
 package metrics
 
 import (
@@ -69,6 +67,8 @@ type Finish struct {
 
 // Step is what one engine step decided, as the scheduler's stats and outputs report it.
 type Step struct {
+	At          int64 // virtual time in microseconds
+	LoRAOutputs []LoRAOutput
 	// Running and Waiting are get_request_counts after the step; Deferred is the waiting
 	// requests deferred by transient constraints (vllm:num_requests_waiting_by_reason).
 	Running, Waiting, Deferred int
@@ -93,8 +93,8 @@ type Step struct {
 	// engine itself ends (a pause in abort mode, a shutdown with no timeout) arrives instead as
 	// a Finished entry with Reason "abort", and is counted.
 	Forgotten []string
-	// EngineAborts is the number of requests the engine itself aborted this step (each is also a
-	// Finished entry with reason "abort"). The frontend processes their abort outputs as an
+	// EngineAborts counts the leading entries in Finished that the engine aborted.
+	// The frontend processes their abort outputs as an
 	// iteration of their own, before the step's batch (EngineCoreProc._send_abort_outputs,
 	// core.py:2678-2688@3b3ffc97).
 	EngineAborts int
@@ -119,6 +119,7 @@ type Bucketed struct {
 
 // Model keeps the series of one engine.
 type Model struct {
+	lora *loraActivity
 	// specTokens is num_speculative_tokens: the positions vllm:spec_decode_num_accepted_tokens_per_pos
 	// registers, which exists only when speculation is on (SpecDecodingProm, metrics.py:249-258).
 	specTokens int
@@ -132,7 +133,10 @@ type Model struct {
 	cached map[string]int
 }
 
-type prefill struct{ prompt, localHit, external int }
+type prefill struct {
+	prompt, localHit, external int
+	sources                    map[string]int
+}
 
 type histogram struct {
 	bounds []float64
@@ -200,8 +204,13 @@ func (m *Model) WithSpeculation(numSpecTokens int) *Model {
 }
 
 // Step records one engine step: its scheduler stats, then the iteration stats its outputs
-// carry, in the order PrometheusStatLogger.record applies them.
-func (m *Model) Step(s Step) {
+// carry, in the order PrometheusStatLogger.record applies them. It returns the split
+// of this step's external_kv_transfer increment for the server series. The cache
+// counters advance at admission, which can be several steps earlier.
+func (m *Model) Step(s Step) map[string]int {
+	if m.lora != nil {
+		m.recordLoRA(s)
+	}
 	// SchedulerStats (loggers.py:1160-1189@3b3ffc97).
 	m.gauges["vllm:num_requests_running"] = float64(s.Running)
 	m.gauges["vllm:num_requests_waiting"] = float64(s.Waiting)
@@ -231,13 +240,14 @@ func (m *Model) Step(s Step) {
 		}
 		// PrefillStats.set at the first admission (scheduler.py:1336-1342@3b3ffc97): a request
 		// not preempted before is being admitted for the first time.
-		m.pending[a.ID] = prefill{prompt: a.PromptTokens, localHit: a.LocalHit, external: a.External}
+		m.pending[a.ID] = prefill{prompt: a.PromptTokens, localHit: a.LocalHit, external: a.External, sources: a.ExternalBySource}
 	}
 	// The scheduler counts each preemption when it happens (_num_preempted_reqs, sched/scheduler.py:1997@3b3ffc97
 	// @3b3ffc97) and reports the step's count in its SchedulerStats (make_stats, :3783), which
 	// increments vllm:num_preemptions (loggers.py:1160-1163@3b3ffc97, 2be71b1831 #65317).
 	m.counters["vllm:num_preemptions_total"] += float64(len(s.Preempted))
 	computed := 0
+	var transfers map[string]int
 	for _, id := range s.FirstTokens {
 		// The first output carries the request's PrefillStats (PromptTokenStats.update_from_output).
 		p, ok := m.pending[id]
@@ -254,6 +264,14 @@ func (m *Model) Step(s Step) {
 		m.counters["vllm:prompt_tokens_by_source_total{source=local_compute}"] += float64(p.prompt - cached)
 		m.counters["vllm:prompt_tokens_by_source_total{source=local_cache_hit}"] += float64(p.localHit)
 		m.counters["vllm:prompt_tokens_by_source_total{source=external_kv_transfer}"] += float64(p.external)
+		if p.external > 0 {
+			if transfers == nil {
+				transfers = make(map[string]int)
+			}
+			for src, n := range p.sources {
+				transfers[src] += n
+			}
+		}
 		computed += p.prompt - cached
 	}
 	generated := 0
@@ -305,6 +323,7 @@ func (m *Model) Step(s Step) {
 		}
 		delete(m.pending, f.ID)
 	}
+	return transfers
 }
 
 // Value is a gauge's or a counter's current value by its series key, as Series names it; 0 for

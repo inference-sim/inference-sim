@@ -11,7 +11,7 @@ import (
 // Build pr-72024 takes both settings into the engine block's own fields; the pin refuses
 // draft_kv_pool_cache_fraction by name, as it refuses draft_kv_pool.
 func TestDraftKVPool_BuildTakesTheSettings(t *testing.T) {
-	e, err := decodeYAML(t, "vllm_build: pr-72024\ndraft_kv_pool: true\ndraft_kv_pool_cache_fraction: 0.5\n")
+	e, err := Decode(block(t, "testdata/build-only/pr-72024.yaml"))
 	if err != nil || !e.DraftKVPool || e.DraftKVPoolCacheFraction == nil || *e.DraftKVPoolCacheFraction != 0.5 {
 		t.Fatalf("build pr-72024: got %+v, %v", e, err)
 	}

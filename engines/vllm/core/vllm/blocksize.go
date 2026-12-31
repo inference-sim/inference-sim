@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -29,7 +30,8 @@ func DefaultBlockSize() int { return blockSizes().DefaultBlockSize }
 const MaxBlockSizeTP = 16
 
 // blockSizeTable is the output of the block-size oracle (oracle/blocksize/oracle.py) at the commit
-// this build models (upstream.Commit). For each model, GPU compute capability and KV dtype it holds
+// this build models (upstream.Commit). For each attention shape (BlockSizeShape: what vLLM's selection
+// reads of a model, not the model's name), GPU compute capability and KV dtype it holds
 // the block size vLLM resolves an unstated block_size to. A combination is resolved only if that size is the same under every
 // setting of the facts a CPU cannot discover: FlashAttention 3 and 4 in the wheel, FlashInfer's
 // TRTLLM kernels, and FlashMLA in the wheel. Otherwise it is refused, naming the fact.
@@ -65,11 +67,12 @@ var blockSizeTableGz []byte
 var blockSizeRecordedTableGz []byte
 
 type blockSizeCombination struct {
-	Model        string `json:"model"`
-	GPU          string `json:"gpu"`
-	Capability   string `json:"capability"`
-	KVCacheDType string `json:"kv_cache_dtype"`
-	Status       string `json:"status"`
+	// Shape is the attention shape the row was run for; every model of that shape reads the row.
+	Shape        BlockSizeShape `json:"shape"`
+	GPU          string         `json:"gpu"`
+	Capability   string         `json:"capability"`
+	KVCacheDType string         `json:"kv_cache_dtype"`
+	Status       string         `json:"status"`
 	// Path is how the size was resolved: "selector" (the platform's attention selector per layer) or
 	// "layer_backends" (the model hands the platform its own backend classes, as DeepSeek-V4 does).
 	Path      string   `json:"path"`
@@ -87,8 +90,9 @@ type blockSizeCombination struct {
 
 // blockSizeSpeculative is the drafter a speculative row was run with (oracle DRAFTERS).
 type blockSizeSpeculative struct {
-	Method     string `json:"method"`
-	DraftModel string `json:"draft_model"`
+	Method string `json:"method"`
+	// DraftShape is the drafter's layers the row was run with.
+	DraftShape BlockSizeDraftShape `json:"draft_shape"`
 	// AttentionBackend is speculative_config.attention_backend, nil when unstated.
 	AttentionBackend *string `json:"attention_backend"`
 	// AdaptiveVerification is speculative_config.enable_adaptive_verification.
@@ -101,16 +105,8 @@ func (s *blockSizeSpeculative) matches(in BlockSizeInput) bool {
 	if s.AttentionBackend != nil {
 		backend = *s.AttentionBackend
 	}
-	return s.Method == in.SpeculativeMethod && s.DraftModel == in.DraftModel &&
+	return in.DraftShape != nil && s.Method == in.SpeculativeMethod && shapeKey(s.DraftShape) == shapeKey(*in.DraftShape) &&
 		backend == in.DraftAttentionBackend && s.AdaptiveVerification == in.AdaptiveVerification
-}
-
-// blockSizeModelFlags are the model-level facts a model's rows were run with.
-type blockSizeModelFlags struct {
-	// IsMMPrefixLM: the model's attention carries a bidirectional multimodal prefix, which narrows the
-	// backends that may be selected. It holds for a Gemma-4 model unless multimodal inputs are
-	// configuration-disabled (ModelConfig._supports_multimodal_for_mm_prefix, vllm/config/model.py:1082-1107@3b3ffc97), which the rows do not cover.
-	IsMMPrefixLM bool `json:"is_mm_prefix_lm"`
 }
 
 // blockSizeAssumption is a fact the oracle assumes for a compute capability.
@@ -130,10 +126,13 @@ type blockSizeFile struct {
 	} `json:"replacements"`
 	// Assumptions are the facts assumed per compute capability.
 	Assumptions map[string]map[string]blockSizeAssumption `json:"assumptions"`
-	NotResolved map[string]string                         `json:"not_resolved"`
-	// ModelFlags are model-level facts the rows were run with.
-	ModelFlags   map[string]blockSizeModelFlags `json:"model_flags"`
-	Combinations []blockSizeCombination         `json:"combinations"`
+	// Architectures are the ones the oracle has a rule for (oracle ARCHITECTURES): only a model of
+	// one of them reads a row, since only for those does the oracle vouch that vLLM's model code builds
+	// the attention layers the shape states.
+	Architectures []string `json:"architectures"`
+	// NotResolved are architectures the oracle does not resolve, with the reason.
+	NotResolved  map[string]string      `json:"not_resolved"`
+	Combinations []blockSizeCombination `json:"combinations"`
 }
 
 var (
@@ -209,8 +208,13 @@ var blockSizeCites = map[string]blockSizeCite{
 
 // BlockSizeInput is what vLLM's block-size resolution depends on that BLIS knows.
 type BlockSizeInput struct {
-	// Model is the catalog model name, and Capability the chip's ComputeCapability ("9.0").
+	// Model is the catalog model name, which only the messages name, and Capability the chip's
+	// ComputeCapability ("9.0").
 	Model, Capability string
+	// Architecture is the model's architecture, and Shape its attention shape (BlockSizeShapeOf),
+	// nil when its layers are not ones the oracle runs. The rows are looked up by these, not by Model.
+	Architecture string
+	Shape        *BlockSizeShape
 	// KVCacheDType is the KV dtype that runs, "auto" when unstated.
 	KVCacheDType string
 	// Speculative is whether the pool's speculation adds attention layers whose backends join the
@@ -218,13 +222,15 @@ type BlockSizeInput struct {
 	// SpeculationAddsAttentionLayers.
 	Speculative bool
 	// SpeculativeMethod and DraftModel are speculative_config.method and the catalog drafter
-	// (speculative_config.model, "" for the target's own speculator). DraftAttentionBackend is
+	// (speculative_config.model, "" for the target's own speculator), which only the messages name;
+	// DraftShape is the drafter's layers (BlockSizeDraftShapeOf), nil when it has none the oracle runs. DraftAttentionBackend is
 	// speculative_config.attention_backend upper-cased, "" when unstated or "auto". DraftKVCacheDType is
 	// speculative_config.kv_cache_dtype, "" when unstated. AdaptiveVerification is
 	// speculative_config.enable_adaptive_verification. A speculative input resolves only from a row
 	// the oracle ran with the same drafter.
 	SpeculativeMethod, DraftModel, DraftAttentionBackend, DraftKVCacheDType string
 	AdaptiveVerification                                                    bool
+	DraftShape                                                              *BlockSizeDraftShape
 	// ContextParallel is whether the pool shards a sequence (dcp or pcp above 1), which the
 	// selector's validity filter reads (v1/attention/selector.py:175-177@3b3ffc97, use_pcp and use_dcp).
 	ContextParallel bool
@@ -299,6 +305,9 @@ func selectorEnv(name string) bool {
 // (oracle/blocksize) resolves, at a tensor-parallel width up to MaxBlockSizeTP. Otherwise it
 // returns an error naming why, and https://github.com/inference-sim/inference-sim/issues/2425.
 //
+// A model is looked up by its architecture and attention shape (BlockSizeInput.Shape), never by its
+// name (design X3): a model of a shape the table holds reads that row, whatever it is called.
+//
 // vLLM picks the size in Platform.update_block_size_for_backend
 // (vllm/platforms/interface.py:814-828@3b3ffc97). When the user did not state block_size, it calls
 // _preferred_block_size_for_backends (:728-794) with CacheConfig.DEFAULT_BLOCK_SIZE, 64 at the pin
@@ -340,11 +349,20 @@ func ResolveBlockSizeAsRecorded(in BlockSizeInput) (BlockSize, error) {
 	return resolveBlockSizeFrom(recordedBlockSizes(), in)
 }
 
-// runsDrafter reports whether the table holds a row run with the input's drafter, method and
-// stated draft attention backend.
+// readsRow reports whether the row c answers a model of the input's architecture and shape.
+func readsRow(blockSizes blockSizeFile, c blockSizeCombination, in BlockSizeInput) bool {
+	return in.Shape != nil && slices.Contains(blockSizes.Architectures, in.Architecture) && shapeKey(c.Shape) == shapeKey(*in.Shape)
+}
+
+// BlockSizeArchitectures are the architectures the pin's block-size oracle has a rule for: a model of
+// another reads no row.
+func BlockSizeArchitectures() []string { return slices.Clone(blockSizes().Architectures) }
+
+// runsDrafter reports whether the table holds a row run with the input's target shape, drafter, method
+// and stated draft attention backend.
 func runsDrafter(blockSizes blockSizeFile, in BlockSizeInput) bool {
 	for _, c := range blockSizes.Combinations {
-		if c.Speculative != nil && c.Model == in.Model && c.Speculative.matches(in) {
+		if c.Speculative != nil && readsRow(blockSizes, c, in) && c.Speculative.matches(in) {
 			return true
 		}
 	}
@@ -356,7 +374,7 @@ func resolveBlockSizeFrom(blockSizes blockSizeFile, in BlockSizeInput) (BlockSiz
 	refuse := func(why string) (BlockSize, error) {
 		return BlockSize{}, fmt.Errorf("block_size is not stated, and %s (%s)", why, BlockSizeIssue)
 	}
-	if why, ok := blockSizes.NotResolved[in.Model]; ok {
+	if why, ok := blockSizes.NotResolved[in.Architecture]; ok {
 		return refuse(fmt.Sprintf("%s resolves it from the attention backends of the model's layers, which are not resolved for %s: %s", cite.release, in.Model, why))
 	}
 	switch {
@@ -373,7 +391,7 @@ func resolveBlockSizeFrom(blockSizes blockSizeFile, in BlockSizeInput) (BlockSiz
 		return refuse("attention_config.use_trtllm_attention is stated, which the oracle does not run")
 	case in.MLAPrefillBackend != "":
 		return refuse("attention_config.mla_prefill_backend is stated, which the oracle does not run")
-	case in.LanguageModelOnly && blockSizes.ModelFlags[in.Model].IsMMPrefixLM:
+	case in.LanguageModelOnly && in.Shape != nil && in.Shape.MMPrefixLM:
 		return refuse(fmt.Sprintf("language_model_only is true, which switches off %s's multimodal-prefix attention and so changes the backends the selector may pick; the oracle ran it with multimodal inputs on (%s)", in.Model, cite.mmPrefix))
 	}
 	for k := range in.Env {
@@ -385,7 +403,7 @@ func resolveBlockSizeFrom(blockSizes blockSizeFile, in BlockSizeInput) (BlockSiz
 		return refuse("the chip states no ComputeCapability")
 	}
 	for _, c := range blockSizes.Combinations {
-		if c.Model != in.Model || c.Capability != in.Capability || c.KVCacheDType != in.KVCacheDType {
+		if c.Capability != in.Capability || c.KVCacheDType != in.KVCacheDType || !readsRow(blockSizes, c, in) {
 			continue
 		}
 		if (c.Speculative != nil) != in.Speculative || (in.Speculative && !c.Speculative.matches(in)) {
@@ -393,7 +411,7 @@ func resolveBlockSizeFrom(blockSizes blockSizeFile, in BlockSizeInput) (BlockSiz
 		}
 		if c.Status != "resolved" {
 			return refuse(fmt.Sprintf("%s on compute capability %s with KV dtype %s is not the same under every setting of what a CPU cannot discover: %s",
-				c.Model, c.Capability, c.KVCacheDType, c.Note))
+				in.Model, c.Capability, c.KVCacheDType, c.Note))
 		}
 		var src string
 		switch {
@@ -403,20 +421,20 @@ func resolveBlockSizeFrom(blockSizes blockSizeFile, in BlockSizeInput) (BlockSiz
 					"since it sizes the blocks after it loads both (uniproc_executor.py:71-72, multiproc_executor.py:889-890@3b3ffc97; Platform._find_non_ssm_backends, "+
 					"vllm/platforms/interface.py:708-726@3b3ffc97), starting from CacheConfig.DEFAULT_BLOCK_SIZE %d (%s): Platform.update_block_size_for_backend, %s, "+
 					"_preferred_block_size_for_backends %s, backend selection platforms/cuda.py; the oracle's table, oracle/blocksize",
-				cite.release, strings.Join(c.Backends, ", "), c.Model, c.Speculative.Method, c.Speculative.DraftModel, c.Capability, c.KVCacheDType,
+				cite.release, strings.Join(c.Backends, ", "), in.Model, c.Speculative.Method, in.DraftModel, c.Capability, c.KVCacheDType,
 				blockSizes.DefaultBlockSize, cite.defaultAt, cite.update, cite.preferred)
 		case c.Path == "layer_backends":
 			src = fmt.Sprintf(
 				"%s resolves an unstated block_size to the smallest size the attention backends of %s's layers all accept (%s) on compute capability %s, starting from "+
 					"CacheConfig.DEFAULT_BLOCK_SIZE %d (%s): Platform.update_block_size_for_backend, %s, _preferred_block_size_for_backends %s; "+
 					"the oracle's table, oracle/blocksize",
-				cite.release, c.Model, strings.Join(c.Backends, ", "), c.Capability, blockSizes.DefaultBlockSize, cite.defaultAt, cite.update, cite.preferred)
+				cite.release, in.Model, strings.Join(c.Backends, ", "), c.Capability, blockSizes.DefaultBlockSize, cite.defaultAt, cite.update, cite.preferred)
 		default:
 			src = fmt.Sprintf(
 				"%s resolves an unstated block_size from the attention backend it selects (%s) for %s on compute capability %s with KV dtype %s, starting from "+
 					"CacheConfig.DEFAULT_BLOCK_SIZE %d (%s): Platform.update_block_size_for_backend, %s, _preferred_block_size_for_backends %s, backend selection platforms/cuda.py; "+
 					"the oracle's table, oracle/blocksize",
-				cite.release, strings.Join(c.Backends, ", "), c.Model, c.Capability, c.KVCacheDType, blockSizes.DefaultBlockSize, cite.defaultAt, cite.update, cite.preferred)
+				cite.release, strings.Join(c.Backends, ", "), in.Model, c.Capability, c.KVCacheDType, blockSizes.DefaultBlockSize, cite.defaultAt, cite.update, cite.preferred)
 		}
 		facts := make([]string, 0, len(c.AssumedFacts))
 		for f := range c.AssumedFacts {

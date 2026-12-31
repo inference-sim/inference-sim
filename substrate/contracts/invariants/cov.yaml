@@ -278,3 +278,13 @@
     milestone: 5
   note: >-
     Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: COV-14
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v11.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).

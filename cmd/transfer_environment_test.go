@@ -342,10 +342,8 @@ type noPlacement struct {
 	engine.Planned
 }
 
-// A disaggregated run whose engine must be placed and cannot be is refused with the contract's
-// error, and not run with every instance at the pool's first node: an engine with the transfer
-// boundary and no PlaceAt, in a pool of more than one node, is engine.ErrPlacementUnsupported
-// naming the instance; an engine that accepts placement is placed; a colocated run needs none.
+// A disaggregated run whose engine cannot take its endpoint must name the
+// instance and refuse the run before any transfer is priced on the wrong node.
 func TestPlaceInstance_AnEngineThatAcceptsNoPlacementIsRefusedInADisaggregatedRun(t *testing.T) {
 	pools, restore := openPools(t, pdScenarios, "glm-5-h200-3p1d-ib.yaml", 3, 1)
 	defer restore()
@@ -371,8 +369,37 @@ func TestPlaceInstance_AnEngineThatAcceptsNoPlacementIsRefusedInADisaggregatedRu
 	if !errors.Is(err, engine.ErrPlacementUnsupported) || !strings.Contains(err.Error(), "instance_2") {
 		t.Errorf("an engine with Plan/Move/Peer and no PlaceAt: err = %v, want engine.ErrPlacementUnsupported naming instance_2", err)
 	}
-	if err := placeInstance(bad, nil, 0); err != nil {
-		t.Errorf("a colocated run (no pools) must leave the engine as built: %v", err)
+	if err := placeColocatedInstance(bad, pools.prefill, 2); err != nil {
+		t.Errorf("a colocated engine without a tier or peer address needs no placement: %v", err)
+	}
+}
+
+// A tier alone requires placement for each startup instance, even without P2P.
+// Later build indices count scale-ups and cannot identify a node in this layout.
+func TestPlaceColocatedInstance_TierRequiresAStartupEndpoint(t *testing.T) {
+	const scenario = "cpu-tier.yaml"
+	m := openScenarioModel(t, capExamplesDir, scenario)
+	saved := numInstances
+	t.Cleanup(func() { numInstances = saved })
+	numInstances = 2
+	registerContractEngines()
+	data, err := load.Open(load.Options{Catalog: testCatalogDir(), Registry: testRegistryDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := builtEngines()[engineKindVLLM]
+	eng, err := newContractEngine(engine.Spec{Kind: ref.Kind, UpstreamVersion: ref.Version,
+		Roots: contractRoots(filepath.Join(capExamplesDir, scenario)), Seed: 1}, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := noPlacement{Engine: eng, Planned: eng.(engine.Planned)}
+	err = placeColocatedInstance(bad, m, 1)
+	if !errors.Is(err, engine.ErrPlacementUnsupported) || !strings.Contains(err.Error(), "instance_1") {
+		t.Errorf("got %v, want engine.ErrPlacementUnsupported naming instance_1", err)
+	}
+	if err := placeColocatedInstance(bad, m, numInstances); err != nil {
+		t.Errorf("a live build index has no startup endpoint: %v", err)
 	}
 }
 

@@ -45,7 +45,7 @@ func measuredFixture() *Metrics {
 		{CompletionUs: 5_000_000, Steps: 2, Phase: PhaseWarmup},  // w1
 	}
 	m.MeasuredContextOverflows, m.MeasuredFailures = 2, 1
-	m.MeasuredPrefixCacheQueryTokens, m.MeasuredPrefixCacheHitTokens, m.MeasuredCPUTierHitTokens = 1000, 600, 250
+	m.MeasuredPrefixCacheQueryTokens, m.MeasuredCacheHits.Device, m.MeasuredCacheHits.Host = 1000, 600, 250
 	m.PrefixCacheQueryTokens, m.PrefixCacheHitTokens, m.CPUTierHitTokens = 2000, 1500, 250 // warm-up hits too
 	m.CacheHitRate = m.PromptCacheHitRate()
 	m.KVCapacityTokensPerReplica = 12345

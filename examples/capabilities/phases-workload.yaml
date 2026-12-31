@@ -1,6 +1,6 @@
 # Drain-gated phases: a warm-up, then the measured requests, as a benchmark sends them. The
-# measured phase starts when every warm-up request has its fate, not at a clock time, and the
-# engine, KV cache and prefix cache run on across the phases, so the measured requests hit the
+# measured phase starts when the client receives the last warm-up chunk. The engine, KV cache
+# and prefix cache run on across the phases, so the measured requests hit the
 # 512-token system prompt the warm-up left in cache. Each Result row carries its phase, and the
 # warm-up rows are outside the measured window.
 #

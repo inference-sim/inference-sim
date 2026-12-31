@@ -1,0 +1,199 @@
+{
+ "manager": [],
+ "policy": [
+  {
+   "args": {
+    "chunk": {
+     "id": 0,
+     "ref": 0
+    },
+    "ctx": "c1",
+    "key": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb00000000",
+    "positions": {
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb00000000": 16
+    },
+    "req": "r1"
+   },
+   "m": "insert",
+   "ret": null
+  },
+  {
+   "args": {
+    "chunk": {
+     "id": 1,
+     "ref": 0
+    },
+    "ctx": "c1",
+    "key": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d00000000",
+    "positions": {
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d00000000": 32
+    },
+    "req": "r1"
+   },
+   "m": "insert",
+   "ret": null
+  },
+  {
+   "args": {
+    "chunk": {
+     "id": 2,
+     "ref": 0
+    },
+    "ctx": "c1",
+    "key": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc600000000",
+    "positions": {
+     "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc600000000": 48
+    },
+    "req": "r1"
+   },
+   "m": "insert",
+   "ret": null
+  },
+  {
+   "args": {
+    "ctx": "c2",
+    "keys": [
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb00000000",
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d00000000"
+    ],
+    "positions": {
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d00000000": 32,
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb00000000": 16
+    },
+    "req": "r2"
+   },
+   "m": "on_request_access",
+   "ret": null
+  },
+  {
+   "args": {
+    "chunk": {
+     "id": 4,
+     "ref": 0
+    },
+    "ctx": "c2",
+    "key": "3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea00000000",
+    "positions": {
+     "3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea00000000": 48
+    },
+    "req": "r2"
+   },
+   "m": "insert",
+   "ret": null
+  },
+  {
+   "args": {
+    "n": 3,
+    "protected": []
+   },
+   "m": "evict",
+   "ret": [
+    {
+     "id": 2,
+     "key": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc600000000"
+    },
+    {
+     "id": 4,
+     "key": "3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea00000000"
+    },
+    {
+     "id": 1,
+     "key": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d00000000"
+    }
+   ]
+  },
+  {
+   "args": {
+    "key": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb00000000"
+   },
+   "m": "get",
+   "ret": {
+    "id": 0,
+    "ref": 0
+   }
+  },
+  {
+   "args": {
+    "key": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d00000000"
+   },
+   "m": "get",
+   "ret": null
+  },
+  {
+   "args": {
+    "key": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc600000000"
+   },
+   "m": "get",
+   "ret": null
+  },
+  {
+   "args": {
+    "key": "3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea00000000"
+   },
+   "m": "get",
+   "ret": null
+  }
+ ],
+ "policy_capacity": 8,
+ "policy_kind": "arc",
+ "provenance": {
+  "blis_vllm_commit": "bf6ab0179d5b4dd6b6e70e5181ab590174508993",
+  "kind": "direct",
+  "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+  "mock_version": "gpu-mock/16+8ff2d943439c",
+  "mocks": [
+   "vllm.v1.outputs.ModelRunnerOutput",
+   "tests.v1.core.utils.create_scheduler",
+   "sampled token stream",
+   "vllm.v1.core.sched.scheduler.time",
+   "vllm.v1.metrics.stats.time",
+   "vllm.v1.engine.time",
+   "vllm.v1.outputs.DraftTokenIds",
+   "spec-decode acceptance",
+   "tests.v1.core.utils.VllmConfig",
+   "tests.v1.core.utils.SchedulerConfig",
+   "KV event publisher",
+   "tests.v1.core.utils.KVCacheConfig",
+   "tests.v1.core.utils.CacheConfig",
+   "tests.v1.core.utils.ParallelConfig",
+   "vllm.v1.executor.abstract.Executor",
+   "EngineCore construction",
+   "vllm.platforms.cpu async override",
+   "vllm.config.ParallelConfig.sync_dp_state",
+   "DP coordinator stats transport",
+   "DPLBAsyncMPClient construction",
+   "DPEngineCoreProc construction",
+   "DP wave loop (harness copy of DPEngineCoreProc.run_busy_loop)",
+   "NIXL connector scheduler config",
+   "KV-transfer parameters on a request",
+   "OffloadingConnector scheduler config",
+   "OffloadingConnector worker (OffloadingWorkerMetadata transport)",
+   "finished_req_ids iteration order (per-process hash seed)",
+   "nixl._api.nixl_agent (OBJ and UCX backends)",
+   "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
+   "time.monotonic",
+   "vLLM environment variables of a tiering sequence",
+   "vllm.triton_utils.importing.HAS_TRITON"
+  ],
+  "model": "facebook/opt-125m",
+  "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
+  "oracle_inputs": {
+   "oracle/drive_kv_interfaces.py": "8638f67743f477b209789871591e15649d87075050f8725042bd9499c8eb2a02",
+   "oracle/kv_interfaces.py": "0d4f57d60580249f87b26374df47cd0c702235e1707405e4be3fc095423c2fc1",
+   "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
+   "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+   "oracle/run_scheduler.py": "58553b072c72996f3ef84bd20ef9ec158162a8383964b1ebbc7fbf1085830911",
+   "oracle/scenarios-fid5/arc-shared-prefix-drain.json": "c77f594f9bd4fc5e2dcbb6c14079b4f5f0a065630733dea8b8519b1002c71c73"
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12.16",
+  "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+  "scenario_sha256": "c77f594f9bd4fc5e2dcbb6c14079b4f5f0a065630733dea8b8519b1002c71c73",
+  "seed": null,
+  "tier": 2,
+  "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+  "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
+ },
+ "spec": []
+}

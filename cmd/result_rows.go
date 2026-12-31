@@ -55,12 +55,16 @@ func requestRows(cs *cluster.ClusterSimulator, m *sim.Metrics) []result.RequestR
 		row.PreemptedAtUs = m.RequestPreemptions[rec.ID]
 		if rm, ok := byID[rec.ID]; ok {
 			row.Instance = rm.HandledBy
-			row.CachedLocalTokens, row.CachedExternalTokens = rm.CachedLocalTokens, rm.CachedExternalTokens
+			row.CachedLocalTokens, row.CachedExternalTokens = int(rm.CacheHits.Device), int(rm.CacheHits.External())
 			if d, ok := m.RequestSchedulingDelays[rec.ID]; ok {
 				row.SchedulingDelayUs = &d
+				if row.CachedLocalTokens != 0 || row.CachedExternalTokens != 0 {
+					hits := rm.CacheHits
+					row.CachedTokensBySource = &hits
+				}
 				// The prompt tokens the engine computed itself at first scheduling: the prompt
 				// less what the device cache and the external tier supplied (#1973).
-				row.ComputedTokens = max(f.PromptTokens-rm.CachedLocalTokens-rm.CachedExternalTokens, 0)
+				row.ComputedTokens = max(f.PromptTokens-row.CachedLocalTokens-row.CachedExternalTokens, 0)
 			}
 			if rm.GatewayQueueDelay > 0 {
 				us := int64(float64(rm.GatewayQueueDelay*1e3) + 0.5)

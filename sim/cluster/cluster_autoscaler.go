@@ -15,7 +15,8 @@ import (
 // replica counts: the two meet only in the pending-placement queue (#741). The model autoscaler
 // asks for a replica, no node has room, the placement waits in the queue; the cluster autoscaler
 // reads the queue, with a read-only view of each pool, and answers with node decisions; a node
-// that becomes Ready retries the queue. It acts only on those published values.
+// that becomes Ready retries the queue, as does a pod's release that frees room (#3100). It acts
+// only on those published values.
 
 // NodeDecision is a request to add or remove a node of a pool. Delta > 0 provisions nodes.
 type NodeDecision struct {
@@ -110,6 +111,8 @@ func (c ClusterAutoscalerConfig) Validate() error {
 // longer than the threshold, unless a node of the pool is already on its way or the pool is at its
 // ceiling. It adds at most one node per pool per call, so a burst of requests does not provision
 // a node for each (the first node's arrival retries the whole queue).
+// A startup pod with no GPU type selects the first pool in configuration order
+// that can supply its entire GPU footprint on one node.
 type PendingDrivenProvisioner struct{ cfg PendingDrivenConfig }
 
 // NewPendingDrivenProvisioner returns the provisioner.
@@ -120,8 +123,12 @@ func NewPendingDrivenProvisioner(cfg PendingDrivenConfig) *PendingDrivenProvisio
 // Decide implements ClusterAutoscaler.
 func (p *PendingDrivenProvisioner) Decide(now int64, pools []NodePoolState, pending []PendingPlacement) []NodeDecision {
 	var out []NodeDecision
+	// Each incoming node retries the whole queue. Later pools only need to
+	// consider unrestricted pods too large for every earlier incoming node.
+	largestIncoming := 0
 	for _, pool := range pools {
 		if pool.ProvisioningNodes > 0 {
+			largestIncoming = max(largestIncoming, pool.GPUsPerNode)
 			continue // a node is already coming; its arrival retries the queue
 		}
 		ceiling := pool.MaxNodes
@@ -132,11 +139,16 @@ func (p *PendingDrivenProvisioner) Decide(now int64, pools []NodePoolState, pend
 			continue
 		}
 		for _, w := range pending {
-			if w.Variant.GPUType != pool.GPUType && w.Variant.GPUType != "" {
+			if w.Variant.GPUType == "" {
+				if w.GPUs <= largestIncoming || w.GPUs > pool.GPUsPerNode {
+					continue
+				}
+			} else if w.Variant.GPUType != pool.GPUType {
 				continue
 			}
 			if float64(now-w.RequestedAt) >= p.cfg.PendingThresholdUs {
 				out = append(out, NodeDecision{PoolName: pool.PoolName, Delta: 1})
+				largestIncoming = max(largestIncoming, pool.GPUsPerNode)
 				break
 			}
 		}

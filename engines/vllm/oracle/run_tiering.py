@@ -217,7 +217,7 @@ def wait_p2p(tier) -> None:
         fake_nixl.REG_GATE.clear()
 
 
-def run_sequence(vllm_root: str, path: str) -> dict:
+def run_sequence(vllm_root: str, path: str, monitor_factory=None) -> dict:
     if vllm_root not in sys.path:
         sys.path.append(vllm_root)
     sys.path.insert(0, HERE)
@@ -242,7 +242,8 @@ def run_sequence(vllm_root: str, path: str) -> dict:
     os.environ.update({k: str(v) for k, v in sq.get("env", {}).items()})
     try:
         return _run_sequence(sq, vllm_root, path, fake_nixl, call_manager, key_of, offloading_config, provenance,
-                             _parse_tier_filter, ReqContext, ScheduleEndContext, OffloadingSpecFactory)
+                             _parse_tier_filter, ReqContext, ScheduleEndContext, OffloadingSpecFactory,
+                             monitor_factory=monitor_factory)
     finally:
         for k, v in saved_env.items():
             if v is None:
@@ -252,7 +253,8 @@ def run_sequence(vllm_root: str, path: str) -> dict:
 
 
 def _run_sequence(sq, vllm_root, path, fake_nixl, call_manager, key_of, offloading_config, provenance,
-                  _parse_tier_filter, ReqContext, ScheduleEndContext, OffloadingSpecFactory) -> dict:
+                  _parse_tier_filter, ReqContext, ScheduleEndContext, OffloadingSpecFactory,
+                  monitor_factory=None) -> dict:
     name = os.path.basename(path)[:-5]
     root = tempfile.mkdtemp(prefix="blis-tiering-")
     # A sequence drives one instance ("spec"), or several ("instances", each with its "spec"; a
@@ -283,7 +285,7 @@ def _run_sequence(sq, vllm_root, path, fake_nixl, call_manager, key_of, offloadi
     def ks(c: dict) -> list:
         return [key_of(k) for k in c["keys"]]
 
-    mon = tier_monitor()
+    mon = tier_monitor() if monitor_factory is None else monitor_factory()
     files: dict = {}
     mgrs: list = []
     try:

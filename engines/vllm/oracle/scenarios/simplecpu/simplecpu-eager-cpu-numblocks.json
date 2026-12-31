@@ -1,0 +1,100 @@
+{
+ "config": {
+  "max_num_seqs": 4,
+  "max_num_batched_tokens": 32,
+  "block_size": 4,
+  "num_blocks": 8,
+  "max_model_len": 64,
+  "enable_prefix_caching": true,
+  "scheduling_policy": "fcfs",
+  "kv_page": {
+   "num_kv_heads": 1,
+   "head_size": 512
+  },
+  "transfer": {
+   "load_delay": 1,
+   "store_delay": 1
+  },
+  "connector": {
+   "name": "SimpleCPUOffloadConnector",
+   "kv_role": "kv_both",
+   "extra_config": {
+    "cpu_bytes_to_use": 131072,
+    "num_cpu_blocks": 5
+   }
+  }
+ },
+ "requests": [
+  {
+   "id": "q00",
+   "arrival_step": 0,
+   "prompt": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    200,
+    201,
+    202,
+    203
+   ],
+   "output": [
+    301,
+    302,
+    303
+   ]
+  },
+  {
+   "id": "q01",
+   "arrival_step": 6,
+   "prompt": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    210,
+    211,
+    212,
+    213
+   ],
+   "output": [
+    311,
+    312,
+    313
+   ]
+  },
+  {
+   "id": "q02",
+   "arrival_step": 12,
+   "prompt": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    220,
+    221,
+    222,
+    223
+   ],
+   "output": [
+    321,
+    322,
+    323
+   ]
+  }
+ ],
+ "max_steps": 200,
+ "name": "simplecpu-eager-cpu-numblocks"
+}

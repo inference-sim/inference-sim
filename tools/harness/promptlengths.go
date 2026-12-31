@@ -8,16 +8,20 @@ package harness
 // reproduces that construction offline with each point's tokenizer at pinned Hugging Face
 // revisions (the one current at the run date, and today's), and writes, per point, the largest
 // |sent - target| and the tokens a server adds, with every tokenizer file's sha256, to
-// testdata/inferencex-workloads/prompt-lengths.json. A point is verified when every pinned
-// revision gives zero on both; a point the file does not hold is not verified, and the coverage
-// report says so.
+// testdata/inferencex-workloads/prompt-lengths.json.gz (gzipped, being over internal/repocheck's
+// PlainTableLimit). A point is verified when every pinned revision gives zero on both; a point the
+// file does not hold is not verified, and the coverage report says so.
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 )
 
@@ -70,9 +74,9 @@ type RevisionEvidence struct {
 	ServerAddedTokens  []int   `json:"server_added_tokens"`
 }
 
-// DefaultPromptLengthsPath is the committed evidence file.
+// DefaultPromptLengthsPath is the committed evidence file, stored gzipped.
 func DefaultPromptLengthsPath() string {
-	return filepath.Join(repoRoot(), "testdata", "inferencex-workloads", "prompt-lengths.json")
+	return filepath.Join(repoRoot(), "testdata", "inferencex-workloads", "prompt-lengths.json.gz")
 }
 
 var (
@@ -82,11 +86,21 @@ var (
 
 // LoadPromptLengthEvidence reads the evidence file and refuses one without its provenance: a
 // generator, the environment, a pinned 40-hex revision with a role and a sha256 for every file
-// for each revision a point cites, and a point that cites a revision the header lacks.
+// for each revision a point cites, and a point that cites a revision the header lacks. A path
+// ending in .gz is read decompressed.
 func LoadPromptLengthEvidence(path string) (*PromptLengthEvidence, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("prompt-length evidence: %w", err)
+	}
+	if strings.HasSuffix(path, ".gz") {
+		zr, err := gzip.NewReader(bytes.NewReader(raw))
+		if err == nil {
+			raw, err = io.ReadAll(zr)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("prompt-length evidence %s: %w", path, err)
+		}
 	}
 	var e PromptLengthEvidence
 	if err := json.Unmarshal(raw, &e); err != nil {

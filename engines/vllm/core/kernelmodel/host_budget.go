@@ -5,6 +5,7 @@ package kernelmodel
 import (
 	"fmt"
 
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
@@ -32,12 +33,20 @@ type hostBudget struct {
 // UsedGiB is what the pool keeps in one node's host memory.
 func (b hostBudget) UsedGiB() float64 { return b.TierGiB + b.TablesGiB }
 
+// hostTables describes one copy of the host tables. A private copy belongs
+// to a single replica, even when another replica reads the same TP shards.
+type hostTables struct {
+	copyBytes float64
+	shards    int
+	private   bool
+}
+
 // hostBudgetOf is the host memory one node of the pool holds against the node's, or nil where no
 // source states the node's memory (scenario.Cluster.HostMemory): then nothing can be checked, and
 // the pool is not refused for it. The chip's entry states it only where the product fixes it (a
 // Grace compute tray); any other scenario states host_memory_gib to have it checked.
 func hostBudgetOf(cluster scenario.Cluster, chip *hardware.Chip, par deployment.Parallelism, tiers []deployment.Tier,
-	gpusPerNode int, tableBytes float64, tableShards int) *hostBudget {
+	gpusPerNode int, tables hostTables) *hostBudget {
 	hm := cluster.HostMemory(chip)
 	if hm.GiB <= 0 {
 		return nil
@@ -55,9 +64,13 @@ func hostBudgetOf(cluster scenario.Cluster, chip *hardware.Chip, par deployment.
 	}
 	const gib = float64(1 << 30)
 	b.TierGiB = float64(tier) * float64(onNode) / float64(perEngine) / gib
-	if tableBytes > 0 {
-		shards := max(tableShards, 1)
-		b.TablesGiB = tableBytes * float64(min(shards, onNode)) / float64(shards) / gib
+	if tables.private {
+		// As with the CPU tier, count the replicas (or fraction of a replica)
+		// packed onto this node, even when they all read the same shards.
+		b.TablesGiB = tables.copyBytes * float64(onNode) / float64(perEngine) / gib
+	} else {
+		shards := max(tables.shards, 1)
+		b.TablesGiB = tables.copyBytes * float64(min(shards, onNode)) / float64(shards) / gib
 	}
 	return b
 }
@@ -70,9 +83,11 @@ func checkHostBudget(in latencykernel.Inputs, k *latencykernel.Kernel, gpusPerNo
 	if o := in.Deployment.PoolOffload(in.PoolIndex); o != nil {
 		tiers = o.Tiers
 	}
-	tableBytes, shards := k.HostResidentTables()
+	var tables hostTables
+	tables.copyBytes, tables.shards = k.HostResidentTables()
+	tables.private = v0_35.IsFlashEngram(architectureOf(in.Model))
 	pool := in.Deployment.Pools[in.PoolIndex]
-	b := hostBudgetOf(in.Scenario.Cluster, in.Chip, pool.Parallel, tiers, gpusPerNode, tableBytes, shards)
+	b := hostBudgetOf(in.Scenario.Cluster, in.Chip, pool.Parallel, tiers, gpusPerNode, tables)
 	if b == nil || b.UsedGiB() <= b.NodeGiB {
 		return nil
 	}

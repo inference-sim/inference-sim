@@ -214,7 +214,12 @@ type Kernel struct {
 	uplinkBytesPerSecond []float64
 	uplinkStreams        int
 	hostBytesPerSecond   float64
-	moeImbalance         float64
+	// pageCacheBytesPerSecond is the host page-cache copy rate (host_page_cache_copy_rate),
+	// in bytes per second, used by TierTimeBuffered to price buffered-I/O offload transfers.
+	// 0 when the scenario's sets carry no such coefficient, which makes a buffered transfer
+	// unpriceable (the sentinel) rather than priced as O_DIRECT.
+	pageCacheBytesPerSecond float64
+	moeImbalance            float64
 	// asyncScheduling is the engine's resolved async_scheduling (resolveAsyncScheduling).
 	asyncScheduling bool
 	// schedPerRequest is the engine-core scheduler CPU cost per scheduled request
@@ -1903,9 +1908,43 @@ func (m graphMode) String() string {
 	return "NONE"
 }
 
-// TierTime prices one transfer between GPU and an offload tier.
+// TierTime prices one transfer between GPU and an offload tier under O_DIRECT I/O, which
+// bypasses the host page cache and moves bytes straight to or from the device.
 func (k *Kernel) TierTime(tier string, dir kernel.Direction, bytes int64,
 	queueDepth int) time.Duration {
+	return k.tierTime(tier, dir, bytes, queueDepth, 0)
+}
+
+// TierTimeBuffered prices one transfer on an offload tier whose filesystem rejected O_DIRECT
+// and fell back to buffered (page-cache) I/O -- vLLM's fallback on overlayfs, some NFS mounts
+// and older tmpfs (vllm/v1/kv_offload/tiering/fs/manager.py:181-191@3b3ffc97; probe_o_direct in
+// fs/io.py:42@3b3ffc97, which OR's O_DIRECT into the open iff it is supported, inference-sim
+// #2462). Buffered I/O moves the same bytes over the same device as O_DIRECT, but through the
+// host page cache: every transfer additionally pays a host-memory copy between the user buffer
+// and the page cache (copy_to_user / copy_from_user), in SERIES with the device transfer. The
+// two rates therefore compose harmonically.
+//
+// This is the conservative "cold" regime. Buffered I/O also has two speed-ups this does not
+// model, both in the faster direction, so the price is an upper bound (BLIS's safe direction):
+// a read that hits a recently written block still in the page cache is served from DRAM with no
+// device access, and a write returns once it reaches the page cache, its writeback to the
+// device deferred -- which a sustained offload workload still ultimately pays at the device
+// write rate, so the backlog is not free. The page-cache copy rate is the host property
+// host_page_cache_copy_rate (assumed, G2); without it the tier cannot be priced buffered and
+// the transfer returns the unknown-tier sentinel rather than silently pricing as O_DIRECT.
+func (k *Kernel) TierTimeBuffered(tier string, dir kernel.Direction, bytes int64,
+	queueDepth int) time.Duration {
+	if k.pageCacheBytesPerSecond <= 0 {
+		return time.Duration(math.MaxInt64)
+	}
+	return k.tierTime(tier, dir, bytes, queueDepth, k.pageCacheBytesPerSecond)
+}
+
+// tierTime is the shared body of TierTime and TierTimeBuffered. bufferedCopyRate is 0 for
+// O_DIRECT (no page-cache copy) and the host page-cache copy rate in bytes per second for
+// buffered I/O.
+func (k *Kernel) tierTime(tier string, dir kernel.Direction, bytes int64,
+	queueDepth int, bufferedCopyRate float64) time.Duration {
 	dev, ok := k.tiers[tier]
 	if !ok {
 		// An unknown tier is not a free transfer. Returning zero would make an offload
@@ -1921,6 +1960,12 @@ func (k *Kernel) TierTime(tier string, dir kernel.Direction, bytes int64,
 	// binds. Which one that is depends on the pairing rather than on either alone.
 	if k.hostBytesPerSecond > 0 && rate > k.hostBytesPerSecond {
 		rate = k.hostBytesPerSecond
+	}
+	// Buffered I/O copies the same bytes between the user buffer and the page cache in series
+	// with the device transfer (copy_to_user / copy_from_user), so the device rate and the copy
+	// rate compose harmonically: 1/effective = 1/device + 1/copy.
+	if bufferedCopyRate > 0 {
+		rate = 1 / (1/rate + 1/bufferedCopyRate)
 	}
 	// Storage bandwidth saturates under concurrency. The coefficient behind this is an
 	// assumption, so the effect is linear in queue depth beyond the first request rather

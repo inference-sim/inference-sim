@@ -67,7 +67,7 @@ func openWithLanguageModelOnly(t *testing.T, path, chip, stated string) *Model {
 // engine.language_model_only over {a multimodal checkpoint whose graph prices its tower, a text-only
 // model} x {unset, true, false}. Every value builds, and none is a substitution: a priced tower is
 // resident or not as the key says, and a text-only model builds no MultiModalConfig, so nothing differs.
-// (A graph that prices no tower is still disclosed: TestPricedAndTowerlessConfigsFollowTheCatalogGraphs.)
+// (A graph that prices no tower is still disclosed: TestLanguageModelOnlyFollowsTheGraphsEncoderSection.)
 func TestLanguageModelOnlyIsNotASubstitutionWhereTheGraphPricesItsTower(t *testing.T) {
 	for _, f := range languageModelOnlyFixtures {
 		for _, stated := range []string{"", "true", "false"} {
@@ -194,12 +194,12 @@ func TestPipelineParallelMuseSparkIsPricedWithoutItsTowerAndSaysSo(t *testing.T)
 	}
 }
 
-// A catalog graph that prices at least one vision tower is in pricedTowerConfigs; one that lists its
-// only tower as omitted is in towerlessMultimodalConfigs and is disclosed when the key is unset or
-// false. Both lists are keyed by the digest of the config the graph was derived from, and every catalog
-// graph with an encoder section is in exactly one of them, so a multimodal checkpoint cannot be left
-// without a decision. A committed vendor config.json with a vision_config must have an encoder section.
-func TestPricedAndTowerlessConfigsFollowTheCatalogGraphs(t *testing.T) {
+// The rule follows the graph, for every catalog model: a graph whose encoder section prices no tower
+// (every tower listed under omitted) is disclosed, naming the model, when the key is unset or false; a
+// graph that prices a tower, and a text-only graph, are disclosed never; true is never a substitution. A
+// committed vendor config.json with a vision_config must have an encoder section, so a multimodal
+// checkpoint cannot reach the rule as text-only.
+func TestLanguageModelOnlyFollowsTheGraphsEncoderSection(t *testing.T) {
 	dir, err := substratedata.Catalog()
 	if err != nil {
 		t.Fatal(err)
@@ -209,87 +209,39 @@ func TestPricedAndTowerlessConfigsFollowTheCatalogGraphs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed := map[string]bool{}
-	listedDigest := map[string]bool{}
-	for _, table := range []struct {
-		lists  map[string]string
-		priced bool
-	}{{towerlessMultimodalConfigs, false}, {pricedTowerConfigs, true}} {
-		for sha, name := range table.lists {
-			if listed[name] {
-				t.Errorf("%s is in both lists", name)
-			}
-			listed[name] = true
-			listedDigest[sha] = true
-			g, err := data.Model(name)
-			if err != nil {
-				t.Fatalf("%s: %v", name, err)
-			}
-			if g.DerivedFrom.SHA256 != sha {
-				t.Errorf("%s: the catalog graph was derived from %s, the list has %s", name, g.DerivedFrom.SHA256, sha)
-			}
-			if g.Encoder == nil {
-				t.Errorf("%s: the graph states no encoder section, so it is not a multimodal checkpoint", name)
-				continue
-			}
-			if g.PricesEncoder() != table.priced {
-				t.Errorf("%s: the graph prices a tower: %t, the list says %t", name, g.PricesEncoder(), table.priced)
-			}
-			unset := languageModelOnlyAssumptions(g, engineconfig.Engine{}, 1)
-			f := false
-			stated := languageModelOnlyAssumptions(g, engineconfig.Engine{LanguageModelOnly: &f}, 1)
-			if table.priced && (unset != nil || stated != nil) {
-				t.Errorf("%s: a graph that prices its tower was given assumptions %q %q", name, unset, stated)
-			}
-			if !table.priced {
-				if len(unset) != 1 || !strings.Contains(unset[0], name) {
-					t.Errorf("%s: unset gives assumptions %q, want one naming the model", name, unset)
-				}
-				if len(stated) != 1 || !strings.Contains(stated[0], "= false") {
-					t.Errorf("%s: false gives assumptions %q, want one stating false", name, stated)
-				}
-			}
-			if got := languageModelOnlyAssumptions(g, engineconfigStating(true), 1); got != nil {
-				t.Errorf("%s: true gives assumptions %q, want none", name, got)
-			}
-		}
-	}
+	f := false
+	towerless := map[string]bool{}
 	for _, e := range entries {
 		g, err := data.Model(e.Name())
-		if err != nil || g.Encoder == nil {
+		if err != nil {
 			continue
 		}
-		// The lists are keyed by the digest of the vendor config, so a quantised repack that ships
-		// the same config (inkling-nvfp4 beside inkling) is covered by its sibling's entry.
-		if !listed[e.Name()] && !listedDigest[g.DerivedFrom.SHA256] {
-			t.Errorf("%s has an encoder section and is in neither towerlessMultimodalConfigs nor pricedTowerConfigs", e.Name())
+		disclosed := g.Encoder != nil && !g.PricesEncoder()
+		towerless[e.Name()] = disclosed
+		unset := languageModelOnlyAssumptions(g, engineconfig.Engine{}, 1)
+		stated := languageModelOnlyAssumptions(g, engineconfig.Engine{LanguageModelOnly: &f}, 1)
+		switch {
+		case disclosed && (len(unset) != 1 || !strings.Contains(unset[0], e.Name())):
+			t.Errorf("%s: the graph omits its tower, and unset gives assumptions %q, want one naming the model", e.Name(), unset)
+		case disclosed && (len(stated) != 1 || !strings.Contains(stated[0], "= false")):
+			t.Errorf("%s: the graph omits its tower, and false gives assumptions %q, want one stating false", e.Name(), stated)
+		case !disclosed && (unset != nil || stated != nil):
+			t.Errorf("%s: the graph prices its tower or has none, and was given assumptions %q %q", e.Name(), unset, stated)
 		}
-	}
-	for _, e := range entries {
+		if got := languageModelOnlyAssumptions(g, engineconfigStating(true), 1); got != nil {
+			t.Errorf("%s: true gives assumptions %q, want none", e.Name(), got)
+		}
 		cfg, err := testgz.ReadFile(filepath.Join(dir, "models", e.Name(), "config.json"))
-		if err != nil || !strings.Contains(string(cfg), `"vision_config"`) {
-			continue
-		}
-		if g, err := data.Model(e.Name()); err != nil || g.Encoder == nil {
+		if err == nil && strings.Contains(string(cfg), `"vision_config"`) && g.Encoder == nil {
 			t.Errorf("%s: config.json has a vision_config and the graph states no encoder section", e.Name())
 		}
 	}
-	for _, want := range []string{"minimax-m3", "kimi-k3", "kimi-k2.5", "qwen3.5-397b-a17b", "gemma-4-31b-it", "glm-5.3-flash"} {
-		g, err := data.Model(want)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := pricedTowerConfigs[g.DerivedFrom.SHA256]; !ok {
-			t.Errorf("%s is not in pricedTowerConfigs", want)
-		}
-	}
-	for _, want := range []string{"deepseek-v4.1-flash", "inkling"} {
-		g, err := data.Model(want)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := towerlessMultimodalConfigs[g.DerivedFrom.SHA256]; !ok {
-			t.Errorf("%s is not in towerlessMultimodalConfigs", want)
+	// Anchors, so the law is not vacuous: models of each class the catalog is known to hold.
+	for name, want := range map[string]bool{"minimax-m3": false, "kimi-k3": false, "kimi-k2.5": false,
+		"qwen3.5-397b-a17b": false, "glm-5.3-flash": false, "llama-3.1-70b-instruct": false,
+		"deepseek-v4.1-flash": true, "inkling": true} {
+		if got, ok := towerless[name]; !ok || got != want {
+			t.Errorf("%s: disclosed %t (in the catalog: %t), want %t", name, got, ok, want)
 		}
 	}
 	if languageModelOnlyAssumptions(nil, engineconfigStating(true), 1) != nil {

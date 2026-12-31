@@ -55,7 +55,7 @@ AISimulators.
 | `engines/vllm`, `engines/sglang` | the two engine models; see their READMEs |
 | `examplescenarios/`, `testdata/` | ready-to-run scenarios; test inputs, the byte-gate goldens |
 | `tools/`, `scripts/` | scoring and validation harnesses; CI and delivery scripts |
-| `docs/` | [support-matrix.md](./docs/support-matrix.md) (generated, below) and [deferred.md](./docs/deferred.md) |
+| `docs/` | [support-matrix.md](./docs/support-matrix.md) (generated, below), [deferred.md](./docs/deferred.md) and [external-catalog.md](./docs/external-catalog.md) (models kept outside the core) |
 
 The router fork is the one external module that is substituted: `go.mod` carries a single
 `replace` of `github.com/llm-d/llm-d-router` by `github.com/inference-sim/llm-d-router` at the
@@ -73,7 +73,10 @@ registry validators, the cost model's mutation check, and the engines' oracle jo
 engine's decisions compared with the upstream project's own classes, GPU mocked) are jobs of the
 same workflow; each engine's README gives its commands. `docs/support-matrix.md` is generated:
 `go test ./cmd -run ClusterMatrix -update-matrix` rewrites it and `docs/support-matrix.tsv` by
-running every cell; never edit either by hand.
+running every cell; never edit either by hand. The TSV lists only the cells that differ from the
+default (every refusal, and every cell that runs above tensor-parallel size 1 or the smallest block
+size; a P/D pool on an NVL72 tray defaults to the tray's 4 GPUs); the full matrix with its counts is the `support-matrix` artifact of the `contracts-nightly`
+workflow.
 
 ## Engines
 
@@ -89,8 +92,8 @@ pool's `engine:` block states SGLang's own `ServerArgs` field names (`mem_fracti
 `chunked_prefill_size`, ...) and a name that is not one is refused naming it; `blis fields` prints each
 engine's field list. Two SGLang scenarios run in CI, `testdata/kernel/sglang/glm-5-h200-fp8-sglang-tp8.yaml`
 and `deepseek-r1-h200-fp8-sglang-tp8.yaml`. A feature an engine does not model is refused, naming the
-issue that holds it; [docs/support-matrix.md](./docs/support-matrix.md) lists every model, chip and
-serving mode that runs or is refused, and [docs/deferred.md](./docs/deferred.md) lists what M3.2
+issue that holds it; [docs/support-matrix.md](./docs/support-matrix.md) says which models, chips and
+serving modes run and why the others are refused, and [docs/deferred.md](./docs/deferred.md) lists what M3.2
 leaves out on purpose.
 
 The host adopts an SGLang run from the SGLang engine itself: the scenario's model, hardware, parallel widths
@@ -121,9 +124,31 @@ within it). The catalog and the coefficient registry default to the copies embed
 `--registry`/`BLIS_REGISTRY` replace them whole (the flag wins). The Result records which data the
 run read under `data`.
 
-### `blis run --check`: the start-up's verdict, without simulating
+### Gateway latency
 
-`blis run --check` and `blis replay --check` take the same flags as the full command. They apply every start-up rule (the scenario load, the catalog resolve, the deployment adoption and lowering, the capacity gates, the engine build and the router) and stop before the first simulated step. Standard output is one JSON document instead of a Result:
+The deployment's `router.environment` can charge a fixed delay per request and a delay
+proportional to the full prompt length before the Endpoint Picker sees it. Both settings
+are non-negative integers and default to zero.
+
+```yaml
+router:
+  environment:
+    gateway_latency_us: 1700
+    gateway_latency_per_1k_tokens_us: 1850
+```
+
+With these [example settings](https://github.com/inference-sim/inference-sim/issues/2985),
+a 1,500-token prompt adds 1,700 + 1.5 × 1,850 = 4,475 µs. BLIS rounds the total to the
+nearest microsecond, with a minimum of 1 µs for a positive delay. Each turn includes
+the prompt tokens shared with earlier turns. A trace records both settings for replay.
+
+### Check inputs without simulating with `blis run --check` and `blis replay --check`
+
+`blis run --check` and `blis replay --check` take the same flags as the full command. They apply every start-up rule (the scenario load, the catalog resolve, the deployment adoption and lowering, the capacity gates, the engine build and the router) and stop before the first simulated step.
+
+Both commands check that `--output` and `--trace-output` are writable without creating or truncating the requested files. `blis run --check` also reports sampler errors on the first request, a warm-up that covers the request cap and invalid `--fitness-weights`. With only a time limit, the full run must count the requests to tell whether any remain after warm-up.
+
+Each check prints one JSON document to standard output.
 
 ```bash
 ./blis run --check --scenarios examplescenarios \
@@ -131,7 +156,7 @@ run read under `data`.
 # {"valid":true,"refusals":[],"warnings":["...","skipped rule quantization-known: ..."]}
 ```
 
-- **refusals** holds the message a full run refuses with, word for word. A start-up stops at its first refusal, so it holds at most one.
+- **refusals** holds the message a full run refuses with, word for word. The check stops at the first refusal.
 - **warnings** holds each warning the start-up logs, the skipped-rule findings among them, whatever `--log` says.
 - **Exit status** follows `blis schema validate`: 0 valid, 1 refused, 2 could not run: a usage error (an unknown flag, `--replications`, an invalid `--log`, no `--scenario`, no workload source or two) or a file that cannot be read.
 - **Not seen**: rules that act only while the run runs, such as an SGLang prefill/decode request the engine drops as unservable, or an instance the autoscaler adds later.
@@ -149,6 +174,48 @@ the ones the run admits against, and `per_replica` holds the same figures summed
 one replica. The block is a component report, not a typed part of the Result schema: `blis schema
 result` does not describe its fields yet, and its shape is unstable until SUB-19 types it in
 `substrate/contracts/spec/result` (inference-sim/inference-sim#2761).
+
+To see how much prompt computation each KV tier saved, read
+`reports.engine.cluster.prompt_tokens_cached_by_source`. It counts tokens from `device` (GPU),
+`host` (CPU), `disk` (including the file-system tier), `p2p` (a peer) and
+`external_unspecified` (a connector that supplied no source). Each `<source>_tier_hit_rate`
+divides that count by all prompt tokens queried on first admission, excluding warm-up and
+repeat lookups after preemption. With no queries the rates are zero. `cache_hit_rate` is the
+device rate. `cpu_tier_hit_rate` now counts only host hits. For a CPU plus file-system run,
+add `host_tier_hit_rate` and `disk_tier_hit_rate` to recover the former combined rate.
+
+In a disaggregated run, `breakdowns.pd.cpu_tier_hit_rate_prefill` and
+`breakdowns.pd.cpu_tier_hit_rate_decode` count only host hits, even when a peer transfer
+passes through host memory. Each divides by that pool's prompt tokens queried over the
+whole run, including warm-up. A pool with no queries omits the field. The cluster's
+`p2p_tier_hit_rate` covers measured lookups across both pools.
+
+On a request with hits, `cached_tokens_by_source.device` equals `cached_local_tokens` and
+the other four counts sum to `cached_external_tokens`. A disaggregated request's row uses
+its prefill lookup. In the server series, `prompt_tokens_external_kv_transfer_by_source`
+splits each engine's `prompt_tokens_external_kv_transfer` into those four sources.
+NIXL pulls count as `p2p` transfers. A remote prefill adds no second lookup at decode.
+The transfer counts in the bin of the first output token, which can follow the lookup by
+several steps. A request that never emits a token contributes no transfer to the series.
+
+For online scaling, each Ready or Draining vLLM pod publishes cumulative token counts
+to control-loop plugins, including warm-up. The simulated model server exposes the same
+counts to the router. SGLang pods omit these vLLM counters. A plugin can measure prefill
+work from the change in `prompt_tokens_local_compute_total` between two samples of the
+same pod.
+
+| Model server counter | Control-loop metric |
+|---|---|
+| `vllm:prefix_cache_queries_total` | `prefix_cache_queries_total` |
+| `vllm:prefix_cache_hits_total` | `prefix_cache_hits_total` |
+| `vllm:prompt_tokens_by_source_total{source="…"}` | `prompt_tokens_<source>_total` for `local_compute`, `local_cache_hit` and `external_kv_transfer` |
+| `vllm:prompt_tokens_cached_total` | `prompt_tokens_cached_total` |
+| `vllm:prompt_tokens_cached_by_source_total{source="…"}` | `prompt_tokens_cached_<source>_total` for the five KV sources above |
+
+Prefix queries, local hits and cached counts by source advance when the admission step
+ends. Prompt counts by source and the cached total advance with the first output token.
+For a local prefix hit rate over a window, divide the increase in hits by the increase
+in queries when the latter is positive.
 
 To read a catalog of your own:
 

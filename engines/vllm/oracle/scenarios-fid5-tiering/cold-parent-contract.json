@@ -1,0 +1,27 @@
+{
+ "description": "The ParentManager cold contract: a _SecondaryTierFacingParent handle for the single fs tier (which excludes that tier from the manager's fan-out) is driven directly in orderings no feature makes -- on_new_request, a lookup with no prior store, a claim of absent keys with promote off (so no key is pinned, promoted or rejected), an on_demand of absent keys, and on_request_finished. With one secondary tier the parent excludes it, so every answer is the CPU primary's alone and no secondary lookup nests inside.",
+ "spec": {
+  "name": "TieringOffloadingSpec",
+  "cpu_bytes_to_use": 32768,
+  "worker_kv_bytes_per_block": 16384,
+  "world_size": 1,
+  "blocks_per_chunk": 1,
+  "extra": {
+   "secondary_tiers": [
+    {
+     "type": "fs",
+     "root_dir": "@root/a",
+     "n_read_threads": 1,
+     "n_write_threads": 0
+    }
+   ]
+  }
+ },
+ "ops": [
+  {"op": "parent_new_request", "tier": 0, "ctx": "a"},
+  {"op": "parent_lookup", "tier": 0, "ctx": "a", "key": "k1"},
+  {"op": "parent_claim", "tier": 0, "ctx": "a", "keys": ["k1", "k2"], "promote": false},
+  {"op": "parent_on_demand", "tier": 0, "keys": ["k1"]},
+  {"op": "parent_request_finished", "tier": 0, "ctx": "a"}
+ ]
+}

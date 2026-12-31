@@ -82,6 +82,34 @@ func isRefusal(err error) bool {
 		issueRef.MatchString(err.Error()))
 }
 
+// A host can supply an already priced pool. Engine startup and the memory report must still
+// enforce the builder's refusal (python/sglang/srt/layers/attention/attention_registry.py:114-117@c4af57ff).
+func TestAttentionBackendRefusalFromOpenedPool(t *testing.T) {
+	h := newHost()
+	h.oracleCase = "mixtral-b200-tp2" // A Blackwell GPU passes the earlier ServerArgs platform check.
+	s := specOf(t, "model_path: m\nattention_backend: trtllm_mla\n")
+	_, buildErr := FactoryFor(h).New(s)
+	_, memoryErr := MemoryOf(h, s)
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{{"engine", buildErr}, {"memory", memoryErr}} {
+		var up *config.UpstreamRefusal
+		if !errors.As(tc.err, &up) || up.Message != "trtllm_mla backend can only be used with MLA models." {
+			t.Errorf("%s: got %v, want the trtllm_mla refusal", tc.name, tc.err)
+		}
+	}
+	// A pure SSM skips attention (python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py:92-102@c4af57ff).
+	p, err := h.Open(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Model.AttentionArch = "SSM"
+	if _, err := MemoryOfPool(p, s); err != nil {
+		t.Fatalf("SSM builds no attention backend: %v", err)
+	}
+}
+
 // stateItem returns the ServerArgs settings and environment that select a surface item, or false
 // for a category no single setting selects (a class SGLang's code picks by the model, a metric, a
 // scheduler loop, a stage of the pipeline).

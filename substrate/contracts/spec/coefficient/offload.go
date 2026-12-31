@@ -27,3 +27,10 @@ func OffloadTierWriteRate(tier string) string { return OffloadTierPrefix + tier 
 
 // OffloadTierBaseLatency names the fixed cost of one transfer, in microseconds.
 func OffloadTierBaseLatency(tier string) string { return OffloadTierPrefix + tier + "_base_latency" }
+
+// HostPageCacheCopyRate names the rate, in bytes per microsecond, at which the host copies bytes
+// between a user buffer and the page cache (copy_to_user / copy_from_user). It is a host property,
+// not a tier's -- so it has no offload_tier_ prefix and is not per-tier -- and the kernel's
+// TierTimeBuffered composes it in series with a tier's device rate to price a transfer on a tier
+// that fell back to buffered (page-cache) I/O where O_DIRECT is unsupported (inference-sim#2462).
+const HostPageCacheCopyRate = "host_page_cache_copy_rate"

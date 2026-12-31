@@ -26,7 +26,10 @@ COPY . .
 # CGO_ENABLED=0: required for a fully static binary compatible with the musl-based
 # Alpine runtime image. Without this, the binary links against glibc and crashes
 # at startup inside the Alpine container.
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /blis main.go
+# The build names the main package (`.`), never a file: a file list builds outside the module, so
+# the binary carries no module build information and its start-up check (cmd/blismain checkPins)
+# refuses to run it.
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /blis .
 
 # ── Runtime stage ──────────────────────────────────────────────────────────────
 FROM alpine:3.19

@@ -162,7 +162,7 @@ func (cs *ClusterSimulator) pushLegDone(inst *InstanceSimulator, parent *ParentR
 		cs.pushPrefillDone(parent)
 	case !req.IsDecodeSubRequest:
 		// Its prefill engine timed it out or could not serve it.
-		cs.endByOutcome(parent.OriginalRequest, doneOutcome(req), sim.DropUnservable, tick)
+		cs.endFailedRequest(parent.OriginalRequest, doneOutcome(req), tick)
 		cs.parentDone(parent, tick, doneOutcome(req))
 	case req.State == sim.StateCompleted:
 		cs.decodeCompleted(inst, req.ID)
@@ -170,7 +170,7 @@ func (cs *ClusterSimulator) pushLegDone(inst *InstanceSimulator, parent *ParentR
 		cs.decodeTimedOut(req.ID, tick)
 	default:
 		// Its decode engine failed or refused it before it emitted anything.
-		cs.endByOutcome(parent.OriginalRequest, DoneDropped, sim.DropUnservable, tick)
+		cs.endFailedRequest(parent.OriginalRequest, DoneDropped, tick)
 		cs.parentDone(parent, tick, DoneDropped)
 	}
 }

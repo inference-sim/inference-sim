@@ -544,15 +544,21 @@ func TestRunCmd_KernelBackend_KVOffload(t *testing.T) {
 		t.Errorf("the offload run's replay differs from the run\n--- run\n%s\n--- replay\n%s", runOut, repOut)
 	}
 
-	// The offload cache simulates LRU only: arc is refused at config time, never a panic.
+	// The offload cache models LRU and ARC (#2481): an arc eviction policy runs rather than being
+	// refused, and never panics.
 	arc := writeOffloadScenario(t, testScenarios, scenario, "", strings.Replace(block, "  tiers:\n", "  eviction_policy: arc\n  tiers:\n", 1))
-	_, stderr, err = runKernelCLI(t, "run", "--num-requests", "30", "--rate", "10",
+	arcOut, stderr, err := runKernelCLI(t, "run", "--num-requests", "30", "--rate", "10",
 		"--scenarios", arc, "--scenario", scenario, "--seed", "4", "--horizon", "600000000")
-	if err == nil || !strings.Contains(stderr, `eviction_policy \"arc\" is not simulated`) {
-		t.Errorf("an arc eviction policy: want a refusal naming it, got err=%v\n%s", err, lastLines(stderr, 3))
+	if err != nil {
+		t.Errorf("an arc eviction policy: want it to run (arc is modelled, #2481), got err=%v\n%s", err, lastLines(stderr, 3))
 	}
 	if strings.Contains(stderr, "panic:") {
-		t.Errorf("refused by a panic rather than an error:\n%s", lastLines(stderr, 10))
+		t.Errorf("arc eviction ran into a panic:\n%s", lastLines(stderr, 10))
+	}
+	// A run that exits 0 having completed nothing is the eviction-drops-everything failure mode; the
+	// arc arm must complete its 30 requests like the lru arm, not merely avoid an error.
+	if err == nil && !completedIs(arcOut, 30) {
+		t.Errorf("an arc eviction run did not complete its 30 requests:\n%s", arcOut)
 	}
 }
 
@@ -870,6 +876,81 @@ func TestRunCmd_KernelBackend_PDTopologyIsTakenFromThePools(t *testing.T) {
 func lastLines(s string, n int) string {
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
 	return strings.Join(lines[max(0, len(lines)-n):], "\n")
+}
+
+// writeSimpleCPUScenario writes the tp4 scenario with synchronous scheduling (the connector's
+// scope) and a SimpleCPUOffloadConnector offload block on the given tier (cpu_dram -> cpu backend;
+// a local disk device -> disk backend), into a fresh directory.
+func writeSimpleCPUScenario(t *testing.T, device string, bytes int64) (dir, name string) {
+	t.Helper()
+	name = "llama-3.1-70b-instruct-h200-fp8-vllm-tp4.yaml"
+	raw, err := os.ReadFile(filepath.Join(testScenarios, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(raw)
+	// Synchronous scheduling: the SimpleCPUOffloadConnector is modelled for sync only.
+	body = strings.Replace(body, "      max_model_len: 32768\n",
+		"      max_model_len: 32768\n      async_scheduling: false\n", 1)
+	body += fmt.Sprintf("    offload:\n      connector: SimpleCPUOffloadConnector\n      tiers:\n        - tier: %s\n          bytes: %d\n", device, bytes)
+	if !strings.Contains(body, "cost-model-offload-tiers") {
+		re := regexp.MustCompile(`(?m)^(coefficients: \[[^\]]*)\]`)
+		body = re.ReplaceAllString(body, "${1}, cost-model-offload-tiers]")
+	}
+	dir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir, name
+}
+
+// A SimpleCPUOffloadConnector run (cpu AND disk backend) is no longer refused (#3114): it completes
+// its requests and its exported trace replays byte-identically (INV-13). The disk backend prices
+// its CPU-mediated transfers at the sourced nvme_gen4_local coefficient; the run grades G2 because
+// that timing has no oracle (blis-design v10.0.0 §9/§11.3).
+func TestRunCmd_KernelBackend_SimpleCPUOffload(t *testing.T) {
+	for _, tc := range []struct {
+		name, device string
+		bytes        int64
+	}{
+		{"cpu backend", "cpu_dram", 4294967296},
+		{"disk backend", "nvme_gen4_local", 107374182400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, name := writeSimpleCPUScenario(t, tc.device, tc.bytes)
+			common := []string{"--scenarios", dir, "--scenario", name, "--seed", "4", "--horizon", "600000000"}
+			base := append([]string{"--num-requests", "30", "--rate", "10"}, common...)
+			prefix := filepath.Join(t.TempDir(), "trace")
+			runOut, stderr, err := runKernelCLI(t, append([]string{"run", "--trace-output", prefix}, base...)...)
+			if err != nil {
+				t.Fatalf("simplecpu %s run: %v\n%s", tc.name, err, lastLines(stderr, 5))
+			}
+			if !completedIs(runOut, 30) {
+				t.Fatalf("simplecpu %s run did not complete its 30 requests:\n%s", tc.name, runOut)
+			}
+			repOut, stderr, err := runKernelCLI(t, append([]string{"replay", "--trace-header", prefix + ".yaml",
+				"--trace-data", prefix + ".csv"}, common...)...)
+			if err != nil {
+				t.Fatalf("simplecpu %s replay: %v\n%s", tc.name, err, lastLines(stderr, 5))
+			}
+			if inv13View(t, repOut) != inv13View(t, runOut) {
+				t.Errorf("simplecpu %s: replay differs from run (INV-13)\n--- run\n%s\n--- replay\n%s", tc.name, runOut, repOut)
+			}
+			// INV-6: a second run with identical args at the same seed is byte-identical outside
+			// runtime timing. The worker iterates maps (inflight, completedStores) whose order
+			// determinism rests on the sort in started/take, which INV-13 parity (both legs share the
+			// code) cannot catch. The args match the first run exactly (same --trace-output prefix, so
+			// the recorded trace-output input and the artifacts digests are the same on both sides);
+			// the replay above already consumed the trace, so rewriting it here is harmless.
+			runOut2, stderr, err := runKernelCLI(t, append([]string{"run", "--trace-output", prefix}, base...)...)
+			if err != nil {
+				t.Fatalf("simplecpu %s second run: %v\n%s", tc.name, err, lastLines(stderr, 5))
+			}
+			if withoutRuntime(t, runOut2) != withoutRuntime(t, runOut) {
+				t.Errorf("simplecpu %s: a second run at the same seed is not byte-identical (INV-6)\n--- first\n%s\n--- second\n%s", tc.name, runOut, runOut2)
+			}
+		})
+	}
 }
 
 // A disaggregated run's exported trace, replayed on the same scenario, reproduces the run

@@ -18,7 +18,7 @@ import (
 // any of them: a tier's read rate, write rate and fixed cost are registry coefficients
 // (offload_tier_<tier>_read_rate, _write_rate, _base_latency), and blis-substrate's own tests hold
 // the figures the catalog used to carry to the digit.
-var catalogDeviceClasses = []string{"cpu_dram", "nvme_gen3", "nvme_gen4", "nvme_gen4_raid0_8x", "s3", "sata_ssd"}
+var catalogDeviceClasses = []string{"cpu_dram", "nvme_gen3", "nvme_gen4", "nvme_gen4_local", "nvme_gen4_raid0_8x", "s3", "sata_ssd"}
 
 // dataWithStorageDevices is the default data with devices/storage.yaml replaced by body,
 // through a catalog overlay, opened and checked by blis-substrate's loader as a run's data is.

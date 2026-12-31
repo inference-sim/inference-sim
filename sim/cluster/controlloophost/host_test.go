@@ -18,6 +18,7 @@ import (
 	"github.com/inference-sim/inference-sim/sim/cluster"
 	"github.com/inference-sim/inference-sim/substrate/contracts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop"
+	report "github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginconfig"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginrecord"
@@ -31,19 +32,35 @@ import (
 // steady is the test binary's control loop: it wakes every second from the start and sets its
 // pool's role (setting role, prefill-decode by default) to its setting replicas. Setting pool
 // names another pool in its action; with wrong_status its Status after a wake names a wake other
-// than its decision's.
+// than its decision's. With check_compute it checks that the initial pod's local compute
+// counter advances across wakes.
 type steady struct {
-	replicas    int
-	wrongStatus bool
-	pool, role  string
-	failFinish  bool
-	stated      map[string]bool // the settings the deployment states
-	last        controlloop.Decision
-	woken       bool
+	replicas     int
+	wrongStatus  bool
+	pool, role   string
+	failFinish   bool
+	checkCompute bool
+	firstCompute *controlloop.Metric
+	advanced     bool
+	stated       map[string]bool // the settings the deployment states
+	last         controlloop.Decision
+	woken        bool
 }
 
 func (s *steady) Wake(now int64, v controlloop.View) (controlloop.Decision, error) {
 	s.woken = true
+	if pods := v.Pools[0].Roles[0].Pods; s.checkCompute && len(pods) > 0 {
+		for _, m := range pods[0].Metrics {
+			if m.Name != MetricPromptTokensLocalCompute {
+				continue
+			}
+			if s.firstCompute == nil {
+				s.firstCompute = &m
+			} else if m.Value > s.firstCompute.Value && m.Published > s.firstCompute.Published {
+				s.advanced = true
+			}
+		}
+	}
 	pool := s.pool
 	if pool == "" {
 		pool = v.Pools[0].Name
@@ -65,13 +82,14 @@ func (s *steady) Status(int64) plugin.Status {
 }
 
 func (s *steady) Settings() (plugin.Settings, error) {
-	canon := map[string]any{"replicas": s.replicas, "wrong_status": s.wrongStatus, "pool": s.pool, "role": s.role, "fail_finish": s.failFinish}
+	canon := map[string]any{"replicas": s.replicas, "wrong_status": s.wrongStatus, "pool": s.pool, "role": s.role,
+		"fail_finish": s.failFinish, "check_compute": s.checkCompute}
 	b, err := yaml.Marshal(canon)
 	if err != nil {
 		return plugin.Settings{}, err
 	}
 	out := plugin.Settings{Canonical: b}
-	for _, k := range []string{"fail_finish", "pool", "replicas", "role", "wrong_status"} {
+	for _, k := range []string{"check_compute", "fail_finish", "pool", "replicas", "role", "wrong_status"} {
 		kind := plugin.SourceSchemaDefault
 		if s.stated[k] {
 			kind = plugin.SourceDocument
@@ -82,6 +100,9 @@ func (s *steady) Settings() (plugin.Settings, error) {
 }
 
 func (s *steady) Finish() (controlloop.Report, error) {
+	if s.checkCompute && !s.advanced {
+		return controlloop.Report{}, errors.New("the initial pod's prompt_tokens_local_compute_total did not advance across wakes")
+	}
 	if s.failFinish {
 		return controlloop.Report{}, errors.New("the loop could not finish")
 	}
@@ -94,11 +115,12 @@ func newSteady(b plugin.Build[controlloop.Host]) (controlloop.Loop, error) {
 		return nil, err
 	}
 	var cfg struct {
-		Replicas    int    `yaml:"replicas"`
-		WrongStatus bool   `yaml:"wrong_status"`
-		Pool        string `yaml:"pool"`
-		Role        string `yaml:"role"`
-		FailFinish  bool   `yaml:"fail_finish"`
+		Replicas     int    `yaml:"replicas"`
+		WrongStatus  bool   `yaml:"wrong_status"`
+		Pool         string `yaml:"pool"`
+		Role         string `yaml:"role"`
+		FailFinish   bool   `yaml:"fail_finish"`
+		CheckCompute bool   `yaml:"check_compute"`
 	}
 	if err := yaml.Unmarshal(b.Settings, &cfg); err != nil {
 		return nil, err
@@ -106,7 +128,8 @@ func newSteady(b plugin.Build[controlloop.Host]) (controlloop.Loop, error) {
 	if cfg.Role == "" {
 		cfg.Role = string(controlloop.RolePrefillDecode)
 	}
-	st := &steady{replicas: cfg.Replicas, wrongStatus: cfg.WrongStatus, pool: cfg.Pool, role: cfg.Role, failFinish: cfg.FailFinish, stated: map[string]bool{}}
+	st := &steady{replicas: cfg.Replicas, wrongStatus: cfg.WrongStatus, pool: cfg.Pool, role: cfg.Role, failFinish: cfg.FailFinish,
+		checkCompute: cfg.CheckCompute, stated: map[string]bool{}}
 	for k := range raw {
 		st.stated[k] = true
 	}
@@ -279,6 +302,50 @@ func TestViewOfIsAValidViewAcrossWakes(t *testing.T) {
 	}
 }
 
+// The label-free plugin view gives each source a distinct token counter, published at
+// the engine's instant. Counters can change as the pod drains after accepting requests.
+func TestViewOfPublishesPromptCountersAcrossWakes(t *testing.T) {
+	m := metrics(90, 0, 0)
+	m.Prompt = sim.PromptCounters{Available: true, PrefixCacheQueries: 100, PrefixCacheHits: 12,
+		CachedBySource: report.CacheHits{Device: 12, Disk: 3, Host: 4, P2P: 5, ExternalUnspecified: 6}}
+	var tr controlloop.Tracker
+	for _, state := range []cluster.PodState{cluster.PodReady, cluster.PodDraining} {
+		if state == cluster.PodDraining {
+			// The first output arrives after the admission lookups.
+			m.PublishedAt = 190
+			m.Prompt.LocalCompute, m.Prompt.LocalCacheHit, m.Prompt.ExternalKVTransfer, m.Prompt.Cached = 70, 12, 18, 30
+		}
+		pod := cluster.LoopPod{ID: "p", State: state, Metrics: m}
+		snap := cluster.PoolSnapshot{Name: "chat", At: m.PublishedAt + 10, Roles: []cluster.LoopRolePods{
+			{Role: cluster.PoolRolePrefill, Pods: []cluster.LoopPod{pod}},
+		}}
+		view := ViewOf(snap)
+		if err := tr.Observe(snap.At, view); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]float64{
+			"prefix_cache_hits_total": 12, "prefix_cache_queries_total": 100,
+			"prompt_tokens_cached_device_total": 12, "prompt_tokens_cached_disk_total": 3,
+			"prompt_tokens_cached_external_unspecified_total": 6, "prompt_tokens_cached_host_total": 4,
+			"prompt_tokens_cached_p2p_total": 5, "prompt_tokens_cached_total": float64(m.Prompt.Cached),
+			"prompt_tokens_external_kv_transfer_total": float64(m.Prompt.ExternalKVTransfer),
+			"prompt_tokens_local_cache_hit_total":      float64(m.Prompt.LocalCacheHit),
+			"prompt_tokens_local_compute_total":        float64(m.Prompt.LocalCompute),
+		}
+		for _, got := range view.Pools[0].Roles[0].Pods[0].Metrics {
+			if value, ok := want[got.Name]; ok {
+				if got.Kind != controlloop.Counter || got.Unit != "tokens" || got.Published != m.PublishedAt || got.Value != value {
+					t.Errorf("got %+v, want a counter of %g tokens published at %d", got, value, m.PublishedAt)
+				}
+				delete(want, got.Name)
+			}
+		}
+		if len(want) != 0 {
+			t.Errorf("at wake %d missing counters %v", snap.At, want)
+		}
+	}
+}
+
 // A decision's actions become the cluster's counts in the order returned.
 func TestCountsKeepTheOrderReturned(t *testing.T) {
 	got, err := Counts(controlloop.Decision{Actions: []controlloop.Action{{Pool: "p", Role: controlloop.RolePrefill, Replicas: 2}, {Pool: "p", Role: controlloop.RoleDecode, Replicas: 0}}})
@@ -407,7 +474,7 @@ func TestAPluginBinaryRunsTheLoopItCarries(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs blis")
 	}
-	dir, name := withLoop(t, map[string]any{"replicas": 3}, nil)
+	dir, name := withLoop(t, map[string]any{"replicas": 3, "check_compute": true}, nil)
 	run := []string{"run", "--scenarios", dir, "--scenario", name, "--num-requests", "40", "--rate", "20", "--seed", "3"}
 	out, stderr, err := blis(t, run...)
 	if err != nil {

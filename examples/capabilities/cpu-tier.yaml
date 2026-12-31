@@ -1,8 +1,10 @@
-# KV tiers: a CPU tier below HBM. Llama-3.1-70B, one TP4 engine per node on two H200 nodes,
+# KV tiers: a CPU tier below HBM. Llama-3.1-70B, up to two TP4 engines per eight-GPU H200 node,
 # with HBM budgeted so tight (gpu_memory_utilization 0.2, 258,560 KV tokens) that a workload
 # of 160 distinct 2,000-token system prompts does not fit. Blocks evicted from HBM spill to the
 # 512 GiB CPU tier, and a later request for the same prompt finds them there.
 #
+# With --num-instances 2 both engines share the first node's CPU link. Set gpus_per_node
+# to 4 to put one engine on each node and give each its own link.
 # The offload block is the deployment's only offload configuration (there is no flag).
 # cost-model-offload-tiers lists the registry set that prices a tier's transfers.
 #

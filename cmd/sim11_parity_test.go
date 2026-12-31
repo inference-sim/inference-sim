@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,13 +22,16 @@ import (
 // refusal pair (SIM-9): the smallest refused value and the closest accepted one, through each
 // input.
 func TestSIM11_SameInvalidValueRefusedThroughEveryInput(t *testing.T) {
-	// The router's three timings: spans of simulated time, refused below 0.
+	// The router's timings are all refused below 0.
 	timings := []struct {
 		flag, key string
 		header    func(v int64) *workload.TraceRouterConfig
 	}{
 		{"--gateway-latency", "router.gateway_latency_us", func(v int64) *workload.TraceRouterConfig {
 			return &workload.TraceRouterConfig{EPPFlags: simEPPFlags, GatewayLatencyUs: v}
+		}},
+		{"--gateway-latency-per-1k-tokens", "router.gateway_latency_per_1k_tokens_us", func(v int64) *workload.TraceRouterConfig {
+			return &workload.TraceRouterConfig{EPPFlags: simEPPFlags, GatewayLatencyPer1KTokensUs: v}
 		}},
 		{"--epp-scrape-jitter", "router.scrape_jitter_us", func(v int64) *workload.TraceRouterConfig {
 			return &workload.TraceRouterConfig{EPPFlags: simEPPFlags, ScrapeJitterUs: v}
@@ -38,11 +42,13 @@ func TestSIM11_SameInvalidValueRefusedThroughEveryInput(t *testing.T) {
 	}
 	for _, tm := range timings {
 		t.Run(tm.flag, func(t *testing.T) {
+			saveRouterVars(t)
 			for _, c := range []struct {
 				v      int64
 				refuse bool
 			}{{-1, true}, {0, false}} {
-				cliErr := routerTimingsFlagError(tm.flag, c.v)
+				routerCmd(t, tm.flag, strconv.FormatInt(c.v, 10))
+				cliErr := routerTimingsError()
 				hdrErr := headerError(t, &workload.TraceHeader{Version: workload.TraceVersion, TimeUnit: "microseconds", Mode: "generated", Router: tm.header(c.v)})
 				assertRefusal(t, tm.flag, c.v, c.refuse, cliErr, "-1")
 				assertRefusal(t, tm.key, c.v, c.refuse, hdrErr, "-1")
@@ -89,20 +95,6 @@ func sim11Client() workload.ClientSpec {
 	one := workload.DistSpec{Type: "constant", Params: map[string]float64{"value": 1}}
 	return workload.ClientSpec{ID: "c", RateFraction: 1, Arrival: workload.ArrivalSpec{Process: "poisson"},
 		InputDist: one, OutputDist: one}
-}
-
-// routerTimingsFlagError is validateRouterFlags' check of one flag set to v, the others 0.
-func routerTimingsFlagError(flag string, v int64) error {
-	g, j, d := int64(0), int64(0), int64(0)
-	switch flag {
-	case "--gateway-latency":
-		g = v
-	case "--epp-scrape-jitter":
-		j = v
-	default:
-		d = v
-	}
-	return routerTimingsError("--gateway-latency", "--epp-scrape-jitter", "--kv-event-delay", g, j, d)
 }
 
 // headerError loads a one-request trace with header h, and returns the load error.

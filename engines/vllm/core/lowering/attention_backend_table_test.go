@@ -10,6 +10,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"testing"
 
@@ -51,6 +52,9 @@ func attentionQueryDomain(t *testing.T) (attnDomain, []attnQuery) {
 	nodes := map[string]model.Node{}
 	sparse := map[string]model.Node{}
 	mla := map[string]model.Node{}
+	// byConfig is the models of each model-keyed config: the backends read the config, not the model,
+	// so the domain records each config once (attnShape.ConfigSHA256).
+	byConfig := map[string][]string{}
 	for _, name := range data.Models() {
 		g, err := data.Model(name)
 		if err != nil {
@@ -66,9 +70,10 @@ func attentionQueryDomain(t *testing.T) (attnDomain, []attnQuery) {
 				for _, n := range lk.Nodes {
 					if selectorSparse && n.ReadsEngineKV() && n.AttentionKind == model.AttentionSparseMLA {
 						s := attnShape{HeadSize: n.HeadDim, NumQHeads: n.NumQHeads, NumKVHeads: n.NumKVHeads,
-							UseMLA: true, Model: name}
+							UseMLA: true, ConfigSHA256: configKey(g)}
 						k, _ := json.Marshal(s)
 						sparse[string(k)] = n
+						byConfig[s.ConfigSHA256] = append(byConfig[s.ConfigSHA256], name)
 						continue
 					}
 					if !n.ReadsEngineKV() || n.AttentionKind.Sparse() {
@@ -76,9 +81,10 @@ func attentionQueryDomain(t *testing.T) (attnDomain, []attnQuery) {
 					}
 					if n.AttentionKind.LatentKV() {
 						s := attnShape{HeadSize: n.HeadDim, NumQHeads: n.NumQHeads, NumKVHeads: n.NumKVHeads,
-							UseMLA: true, Model: name}
+							UseMLA: true, ConfigSHA256: configKey(g)}
 						k, _ := json.Marshal(s)
 						mla[string(k)] = n
+						byConfig[s.ConfigSHA256] = append(byConfig[s.ConfigSHA256], name)
 					}
 					s := attnShape{HeadSize: n.HeadDim, NumQHeads: n.NumQHeads, NumKVHeads: n.NumKVHeads,
 						HasSink: n.Sinks, SlidingWindow: n.AttentionKind == model.AttentionSWA,
@@ -122,10 +128,53 @@ func attentionQueryDomain(t *testing.T) (attnDomain, []attnQuery) {
 	d.Shapes = shapes(nodes)
 	d.SparseKVCacheDTypes = attnDomainSparseCacheDType
 	d.SparseBackends = append(append([]string{}, modelledAttentionBackends...), modelledSparseBackends...)
-	d.SparseShapes = shapes(sparse)
+	recordedUnder := representativeModels(t, byConfig)
+	keyed := func(m map[string]model.Node) []attnShape {
+		out := shapes(m)
+		for i := range out {
+			out[i].Model = recordedUnder[out[i].ConfigSHA256]
+		}
+		return out
+	}
+	d.SparseShapes = keyed(sparse)
 	d.MLABackends = []string{backendTokenSpeedMLA}
-	d.MLAShapes = shapes(mla)
+	d.MLAShapes = keyed(mla)
 	return d, attentionQueries(d)
+}
+
+// configKey is the digest of the config.json g was derived from, or its name for a graph that states
+// none, so a config is never shared by accident.
+func configKey(g *model.Graph) string {
+	if g.DerivedFrom.SHA256 != "" {
+		return g.DerivedFrom.SHA256
+	}
+	return "model:" + g.Name
+}
+
+// representativeModels names the model each model-keyed config is recorded under: the one domain.json
+// already names, while it is still a catalog model with that config, else the first by name. So adding a
+// model whose config is in the catalog leaves the domain, and the table that answers it, unchanged.
+func representativeModels(t *testing.T, byConfig map[string][]string) map[string]string {
+	t.Helper()
+	committed := map[string]string{}
+	if raw, err := os.ReadFile(attentionDomainPath); err == nil {
+		var d attnDomain
+		if err := json.Unmarshal(raw, &d); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range append(append([]attnShape{}, d.SparseShapes...), d.MLAShapes...) {
+			committed[s.ConfigSHA256] = s.Model
+		}
+	}
+	out := map[string]string{}
+	for sha, models := range byConfig {
+		sort.Strings(models)
+		out[sha] = models[0]
+		if c, ok := committed[sha]; ok && slices.Contains(models, c) {
+			out[sha] = c
+		}
+	}
+	return out
 }
 
 // The oracle's input is the catalog's domain, and the table answers exactly it: a model, chip or
@@ -185,4 +234,78 @@ func mustJSON(t *testing.T, v any) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// Every catalog model's model-keyed layer (sparse-MLA, or latent for the backends of modelKeyed) reads
+// a recorded row, under the model its config is recorded under, which shares its config.
+func TestEveryModelKeyedLayerReadsARecordedRow(t *testing.T) {
+	d, _ := attentionQueryDomain(t)
+	rows, err := attentionBackends()
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, name := range data.Models() {
+		g, err := data.Model(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fam := range []int{0, 8, 9, 10, 12} {
+			gc, err := g.ForCapability(fam)
+			if err != nil {
+				continue
+			}
+			selectorSparse := selectorSparseMLA(gc)
+			for _, lk := range gc.LayerKinds {
+				for _, n := range lk.Nodes {
+					var backend string
+					switch {
+					case !n.ReadsEngineKV():
+						continue
+					case selectorSparse && n.AttentionKind == model.AttentionSparseMLA:
+						backend = d.SparseBackends[0]
+					case !n.AttentionKind.Sparse() && n.AttentionKind.LatentKV():
+						backend = d.MLABackends[0]
+					default:
+						continue
+					}
+					rep := attentionConfigModel(g)
+					if r, err := data.Model(rep); err != nil || configKey(r) != configKey(g) {
+						t.Fatalf("%s reads the rows of %s, whose config is not its own", name, rep)
+					}
+					q := attnQueryFor(n, d.Capabilities[0], 1, "auto", 0, backend)
+					q.Model = rep
+					if _, ok := rows[q.key()]; !ok {
+						t.Errorf("%s %s: the table does not answer %s", name, lk.ID, q.key())
+					}
+					checked++
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no model-keyed layer was checked")
+	}
+}
+
+// A model added with a config the domain already records leaves its row under the committed model,
+// even when the new name sorts first, so the domain and the table that answers it are unchanged.
+func TestRepresentativeModelStaysTheCommittedOne(t *testing.T) {
+	raw, err := os.ReadFile(attentionDomainPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d attnDomain
+	if err := json.Unmarshal(raw, &d); err != nil {
+		t.Fatal(err)
+	}
+	s := d.MLAShapes[0]
+	got := representativeModels(t, map[string][]string{s.ConfigSHA256: {s.Model, "0-sorts-first"},
+		"fresh": {"b", "a"}})
+	if got[s.ConfigSHA256] != s.Model {
+		t.Errorf("the committed model %s was replaced by %s", s.Model, got[s.ConfigSHA256])
+	}
+	if got["fresh"] != "a" {
+		t.Errorf("a config new to the domain is recorded under %s, want the first by name", got["fresh"])
+	}
 }

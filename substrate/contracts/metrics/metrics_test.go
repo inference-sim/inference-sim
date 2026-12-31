@@ -106,6 +106,34 @@ func TestTheThreeClientITLsAreNotComparable(t *testing.T) {
 	}
 }
 
+// A source and its legacy name measure the same hits. Two different
+// sources have different numerators even though they share a denominator.
+func TestCacheSourceDefinitions(t *testing.T) {
+	count := mustLookup(t, "prompt_tokens_cached_by_source")
+	if count.Statistic != StatTotal || count.Unit != UnitCount || count.Population != PopulationAdmissions ||
+		count.Window != WindowMeasured || count.Better != DirectionHigherIsBetter {
+		t.Errorf("unexpected cache hit count definition: %+v", count)
+	}
+	sources := []string{"device", "host", "disk", "p2p", "external_unspecified"}
+	for i, source := range sources {
+		rate := mustLookup(t, source+"_tier_hit_rate")
+		if rate.Statistic != StatRate || rate.Unit != UnitFraction || rate.Population != count.Population ||
+			rate.Window != count.Window || rate.Better != DirectionHigherIsBetter {
+			t.Errorf("unexpected %s rate definition: %+v", source, rate)
+		}
+		for _, other := range sources[:i] {
+			if Comparable(rate, mustLookup(t, other+"_tier_hit_rate")) == nil {
+				t.Errorf("%s and %s hit rates compare as the same metric", source, other)
+			}
+		}
+	}
+	for _, pair := range [][2]string{{"cache_hit_rate", "device_tier_hit_rate"}, {"cpu_tier_hit_rate", "host_tier_hit_rate"}} {
+		if err := Comparable(mustLookup(t, pair[0]), mustLookup(t, pair[1])); err != nil {
+			t.Errorf("aliases: %v", err)
+		}
+	}
+}
+
 // TestCompareRefusesDifferentDefinitions is DEV-8's test: a comparison of two figures is
 // refused unless their definitions are the same, and the refusal names the field.
 func TestCompareRefusesDifferentDefinitions(t *testing.T) {

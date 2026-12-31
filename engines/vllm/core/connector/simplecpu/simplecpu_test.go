@@ -441,3 +441,31 @@ func TestLoadCleanupFreesTailFirst(t *testing.T) {
 		t.Fatalf("load-cleanup free-queue order = %v, want [3 2 1] (tail first)", got)
 	}
 }
+
+// TestNewRejectsNilGPUPool is a regression guard for the typed-nil footgun New's doc comment used to
+// invite ("pass a typed-nil *BlockPool as the interface's nil"): a GPUPool is backed by a pointer,
+// so a typed-nil *BlockPool / *GPUBridge boxed in the interface is NOT == nil, slips past an
+// `s.gpu == nil` guard, and nil-derefs inside the stores (IterFreeBlocks -> p.numFree). New now binds
+// at construction and must reject every nil form loudly, rather than promise a nil-safety it cannot
+// honour. Before the fix New did not panic for any of these, so each case failed.
+func TestNewRejectsNilGPUPool(t *testing.T) {
+	cfg := Config{BlockSize: bs, HashBlockSize: bs, WorldSize: 1, NumCPUBlocks: 1}
+	cases := []struct {
+		name string
+		gpu  GPUPool
+	}{
+		{"nil interface", nil},
+		{"typed-nil *BlockPool", (*BlockPool)(nil)},
+		{"typed-nil *GPUBridge", (*GPUBridge)(nil)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatalf("New(gpu=%s) did not panic; a nil GPU pool must be rejected at construction", tc.name)
+				}
+			}()
+			New(cfg, NewBlockPool(2), tc.gpu)
+		})
+	}
+}

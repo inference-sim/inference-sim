@@ -220,6 +220,13 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 	if err := checkDrafter(g, draft, out.Drafter); err != nil {
 		return nil, err
 	}
+	arch, hasAttention := modelAttention(g)
+	if hasAttention {
+		major, _ := chip.CapabilityMajor()
+		if err := CheckAttentionBackends(a, arch, major); err != nil {
+			return nil, err
+		}
+	}
 	// The identity of the code that does the host and the launch work (Table DC): the engine-path
 	// coefficients are keyed by it, so a release that changes that code is priced by its own.
 	p.Host = HostPlan(a)
@@ -270,13 +277,13 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 	p.WeightFormat = served
 
 	// The KV cache format: kv_cache_dtype (kv_cache_hook.py:40-47@297e54fd) names the element.
-	switch a.KvCacheDtype {
-	case "auto", "bfloat16", "float16", "half":
-		p.Cache.Record, p.Cache.ElementBytes = "", 2
-	case "fp8_e4m3", "fp8_e5m2":
-		p.Cache.Record, p.Cache.ElementBytes = "fp8", 1
-	default:
+	elem, ok := kvElementBytes(a.KvCacheDtype)
+	if !ok {
 		return nil, &NotLowered{Name: "kv_cache_dtype=" + a.KvCacheDtype, Issue: issueLower}
+	}
+	p.Cache.Record, p.Cache.ElementBytes = "", float64(elem)
+	if elem == 1 {
+		p.Cache.Record = "fp8"
 	}
 	// The kernel requires the recurrent state's width stated even for a model with no recurrent
 	// layer (SUB-6); a model with one states it from mamba_ssm_dtype (qwen35.go).
@@ -302,7 +309,7 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 	// Any other attention: the same slot is missing, so the backend SGLang resolves is not what is
 	// priced either. The pool names the backends it resolved, so a result can name the substitution.
 	// A model with learned attention sinks states its attention backend below, with the sink term it is priced without.
-	if a.DsaPrefillBackend == nil && a.DsaDecodeBackend == nil && holdsEngineAttention(g) && !archTable[g.Global.Architecture].attentionSinks {
+	if a.DsaPrefillBackend == nil && a.DsaDecodeBackend == nil && hasAttention && !archTable[g.Global.Architecture].attentionSinks {
 		prefill, decode := AttentionBackends(a)
 		value := prefill
 		if decode != prefill {
@@ -543,6 +550,14 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 					"2048 tokens; the first layer's input norm follows no all-reduce and is counted as fused too")
 		}
 	}
+	if g.Global.Architecture == lagunaArch {
+		if err := lagunaHeads(g, ParallelOf(a).AttnTPSize); err != nil {
+			return nil, err
+		}
+		if moe {
+			note("router_dtype", "float32", lagunaRouterReason)
+		}
+	}
 	runs, err := collectiveRuns(a, g, draft)
 	if err != nil {
 		return nil, err
@@ -608,15 +623,6 @@ const tritonBF16ExpertsReason = "the routed experts run SGLang's Triton fused Mo
 	"(UnquantizedFusedMoEMethod, layers/quantization/unquant.py:1679-1702@c4af57ff); the registry measures that kernel's grouped ramp only " +
 	"for FP8 weights, so the substrate prices the experts on the bf16 GEMM ramp of their weight format, not a " +
 	"measurement of SGLang's kernel"
-
-// holdsEngineAttention is whether any node of the graph is an attention that holds the engine's KV cache.
-func holdsEngineAttention(g *model.Graph) bool {
-	holds := false
-	g.EachNode(func(_ string, n model.Node) {
-		holds = holds || n.ReadsEngineKV()
-	})
-	return holds
-}
 
 // allreduceFusionMaxTokens is FUSE_ALLREDUCE_MAX_BATCH_SIZE (layer_boundary/residual/add_norm.py:141@297e54fd).
 const allreduceFusionMaxTokens = 2048

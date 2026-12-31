@@ -305,9 +305,12 @@ func TestCatalogPresets_DistributionBoundsValidated(t *testing.T) {
 		{name: "negative output stdev is refused", mutate: func(w *presetWorkload) {
 			w.OutputTokensStdev = -1
 		}, refused: true},
-		{name: "prompt stdev above max is refused", mutate: func(w *presetWorkload) {
+		{name: "prompt stdev above max is accepted", mutate: func(w *presetWorkload) {
 			w.PromptTokensStdev = 900 // > max 800
-		}, refused: true},
+		}, refused: false},
+		{name: "output stdev below min is accepted", mutate: func(w *presetWorkload) {
+			w.OutputTokensMin = 200 // > stdev 100, below mean 256
+		}, refused: false},
 		{name: "omitted prompt min and max (zero) is refused", mutate: func(w *presetWorkload) {
 			// The exact silently-wrong case from the issue: a mean-only preset whose
 			// GaussianSampler (min==max==0) returns a zero-token distribution.

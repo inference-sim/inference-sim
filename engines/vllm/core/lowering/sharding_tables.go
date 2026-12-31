@@ -32,6 +32,7 @@ var decoderTP = map[string]plan.TPLayout{
 	"Elementwise/dflash_context_kv_insert_2":      "",
 	"Elementwise/dflash_context_kv_insert_3":      "",
 	"Elementwise/dflash_context_kv_insert_4":      "",
+	"Elementwise/dflash_context_kv_insert_5":      "",
 	"Elementwise/dflash_final_norm":               "replicated",
 	"Elementwise/dflash_hidden_norm":              "replicated",
 	"Elementwise/dspark_context_dummy_q_0":        "sharded",
@@ -324,6 +325,18 @@ var decoderTPByArch = map[string]map[string]plan.TPLayout{
 	},
 	"LagunaForCausalLM": {
 		"GEMM/g_proj": "column",
+	},
+	// Laguna's DFlash drafter builds LagunaDecoderLayer, so its output gate is the same
+	// ColumnParallelLinear (vllm/model_executor/models/laguna.py:326-353@3b3ffc97); its context path
+	// normalizes every captured state and every layer's copy of the context whole on every rank
+	// (aux_hidden_norms and _project_context_kv, laguna_dflash.py:126-134, 175-207@3b3ffc97), and the
+	// head is the target's vocabulary-parallel lm_head (ParallelLMHead, :264-268).
+	"DFlashLagunaForCausalLM": {
+		"Elementwise/dflash_aux_hidden_norms":    "replicated",
+		"Elementwise/dflash_context_input_norms": "replicated",
+		"Elementwise/final_norm":                 "replicated",
+		"GEMM/g_proj":                            "column",
+		"GEMM/lm_head":                           "column",
 	},
 	// Beam's output-gate projection is a ColumnParallelLinear, or the gate shard of the merged
 	// qkv_gate_proj (vllm/models/beam/nvidia/attention.py:72-102@3b3ffc97), and its residual

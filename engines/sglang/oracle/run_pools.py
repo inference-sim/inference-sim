@@ -8,7 +8,11 @@ at the pool's edge, extend and decode allocation across page boundaries), and re
 as oracle/cache_interfaces.py records every call at the cache interfaces. It also records each
 pool's buffer bytes (get_kv_size_bytes) and, for each `cells` entry, the per-token cell that
 SGLang's DefaultPoolConfigurator charges (pool_configurator.py:340-536), which divides the KV
-budget into the token capacity.
+budget into the token capacity. For each `swa_pools` entry it records how SGLang splits a hybrid
+sliding-window model's budget between the full and the SWA pools: the configurator
+create_memory_pool_configurator picks (HybridSWAPoolConfigurator or SWARequestCapPoolConfigurator),
+its per-token cells, its request cap, and the two pools' tokens that config_from_budget returns, or
+what it raises.
 
 Nothing is replaced: the pools and allocators run unmodified on CPU, and the cell size is
 SGLang's own _compute_cell_size called on an object that holds only that entry's inputs (the
@@ -22,7 +26,10 @@ A sequence:
      "calls": [{"on": name, "m": method, "args": {...}, "as": name}],
      "cells": [{"name": ..., "architecture": ..., "use_mla_backend": bool, "dtype": "bfloat16",
                 "layers": n, "head_num": n, "head_dim": n, "v_head_dim": n, "kv_lora_rank": n,
-                "qk_rope_head_dim": n, "index_head_dim": n, "index_topk": n}]}
+                "qk_rope_head_dim": n, "index_head_dim": n, "index_topk": n}],
+     "swa_pools": [{"name": ..., "architecture": ..., "dtype": "bfloat16", "full_layers": n, "swa_layers": n,
+                    "head_num": n, "head_dim": n, "sliding_window_size": n, "page_size": n,
+                    "available_bytes": n, "attn_dp_size": n, "server_args": {...}}]}
 An argument {"value": name} is a result bound by "as", {"value": [name, start, end]} a slice of
 it, {"tensor": [...]} an int64 tensor, {"dtype": "bfloat16"} a torch dtype.
 
@@ -101,6 +108,65 @@ def cell_size(entry: dict) -> int:
     return int(Configurator()._compute_cell_size(kvc, layers))
 
 
+def swa_pool(entry: dict) -> dict:
+    """SGLang's own hybrid SWA sizing for one entry: create_memory_pool_configurator and
+    KVCacheConfigurator.config_from_budget (mem_cache/kv_cache_configurator.py:3525-3562), run on an
+    object that holds only the entry's inputs (the model shape, the KV dtype, the layer split, the
+    window, the page size) under the entry's server arguments. The head count is the per-rank count."""
+    import torch
+    from sglang.srt.configs.model_config import AttentionArch
+    from sglang.srt.mem_cache.kv_cache_configurator import KVCacheConfigurator
+    from sglang.srt.model_executor.pool_configurator import create_memory_pool_configurator
+    from sglang.srt.runtime_context import get_context
+    from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
+    from transformers import PretrainedConfig
+
+    heads, dim = entry["head_num"], entry["head_dim"]
+    model_config = types.SimpleNamespace(
+        hf_config=PretrainedConfig(architectures=[entry["architecture"]]), hf_text_config=PretrainedConfig(),
+        attention_arch=AttentionArch.MHA, head_dim=dim, v_head_dim=dim, swa_head_dim=dim, swa_v_head_dim=dim,
+        get_num_kv_heads=lambda tp_size, dcp_size=1: heads, get_swa_num_kv_heads=lambda tp_size: heads)
+    class Configurator:
+        """Holds only this entry's inputs; the configurator's own methods run on it."""
+
+        _apply_token_constraints = KVCacheConfigurator._apply_token_constraints
+
+        def __init__(self):
+            self.model_config = model_config
+            self.kv_cache_dtype, self.kv_cache_dtype_str = getattr(torch, entry["dtype"]), "auto"
+            self.layer_info = types.SimpleNamespace(full_attention_layer_ids=list(range(entry["full_layers"])),
+                                                    swa_attention_layer_ids=list(range(entry["swa_layers"])))
+            self.sliding_window_size, self.page_size = entry["sliding_window_size"], entry["page_size"]
+            self.attn_dp_size = entry.get("attn_dp_size", 1)
+            self.spec_algorithm = SpeculativeAlgorithm.from_string(entry.get("server_args", {}).get("speculative_algorithm"))
+            self.spec_aux_config = types.SimpleNamespace(eagle_draft_num_layers=None)
+            self.is_draft_worker, self.is_hybrid_swa = False, True
+
+        def fused_entry_bytes(self, name):
+            return None
+
+        def target_window_sub_pool(self):
+            return None
+
+    kvc = Configurator()
+    out = {"name": entry["name"]}
+    with get_context().override_server_args(model_path="dummy", page_size=entry["page_size"],
+                                            **entry.get("server_args", {})):
+        configurator = create_memory_pool_configurator(kvc)
+        out["configurator"] = type(configurator).__name__
+        out["full_cell_bytes"] = int(configurator._full_cell_bytes())
+        out["swa_cell_bytes"] = int(configurator._swa_cell_bytes())
+        out["swa_cap"] = int(getattr(configurator, "_swa_cap", 0))
+        try:
+            config = KVCacheConfigurator.config_from_budget(kvc, entry["available_bytes"])
+            out["full_tokens"] = int(config.full_max_total_num_tokens)
+            out["swa_tokens"] = int(config.swa_max_total_num_tokens)
+        except (RuntimeError, ValueError) as e:
+            out["raises"] = type(e).__name__
+            out["message"] = str(e)
+    return out
+
+
 def drive(sglang_root: str, path: str) -> dict:
     import importlib
 
@@ -133,8 +199,11 @@ def drive(sglang_root: str, path: str) -> dict:
     sizing = [{"pool": p["as"], "class": p["class"], "kv_size_bytes": kv_size_bytes(bound[p["as"]])}
               for p in built if hasattr(bound[p["as"]], "get_kv_size_bytes")]
     cells = [{"name": e["name"], "cell_size": cell_size(e)} for e in sq.get("cells", [])]
-    return {"provenance": traces.provenance(TIER, sglang_root, path, sq, INPUTS), "kind": "direct",
-            "calls": mon.calls, "sizing": sizing, "cells": cells}
+    trace = {"provenance": traces.provenance(TIER, sglang_root, path, sq, INPUTS), "kind": "direct",
+             "calls": mon.calls, "sizing": sizing, "cells": cells}
+    if "swa_pools" in sq:
+        trace["swa_pools"] = [swa_pool(e) for e in sq["swa_pools"]]
+    return trace
 
 
 def main(argv) -> int:
@@ -147,8 +216,8 @@ def main(argv) -> int:
         return 2
     sys.path.insert(0, os.path.join(os.path.abspath(root), "python"))
     trace = drive(root, path)
-    if not any(c["i"] == "allocator" for c in trace["calls"]) and not trace["sizing"]:
-        print(f"{path}: no allocator call and no pool was recorded", file=sys.stderr)
+    if not any(c["i"] == "allocator" for c in trace["calls"]) and not trace["sizing"] and not trace.get("swa_pools"):
+        print(f"{path}: no allocator call, no pool and no SWA sizing was recorded", file=sys.stderr)
         return 1
     traces.write(out, trace)
     return 0

@@ -39,7 +39,7 @@
  "extra_config": {
   "draft_kv_pool": "--draft-kv-pool, a CacheConfig field of build pr-72024 (vllm/config/cache.py:418, engine/arg_utils.py:863@6cec31a2) that vLLM 3b3ffc97 does not have; the engine block takes it only with vllm_build: pr-72024 and refuses it otherwise (core/engineconfig builds.go, notinvllm.go)",
   "draft_kv_pool_cache_fraction": "--draft-kv-pool-cache-fraction, a CacheConfig field of build pr-72024 (vllm/config/cache.py:427, engine/arg_utils.py:864@6cec31a2) that vLLM 3b3ffc97 does not have; the engine block takes it only with vllm_build: pr-72024 and refuses it otherwise (core/engineconfig builds.go, notinvllm.go)",
-  "vllm_build": "BLIS's name for the vLLM build a pool runs, the pin or the pin plus one open vLLM PR (core/engineconfig builds.go); not a vLLM setting. Unset runs the pin"
+  "vllm_build": "BLIS uses this selector to run a pool on build pr-71223 or pr-72024 (core/engineconfig/builds.go). Unset runs the pin. The selector is absent from vLLM itself."
  },
  "extra_env": [
   "CUDA_LAUNCH_BLOCKING",
@@ -1873,6 +1873,7 @@
    },
    "evidence": {
     "traces": [
+     "core/engineconfig/testdata/build-only/pr-72024.yaml",
      "core/sched/draft_pool_oracle_test.go",
      "core/sched/testdata/golden-overlay-72024/ergo-dspark-draft-kv-pool-plan.json",
      "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-pressure.json",
@@ -1891,6 +1892,7 @@
    "evidence": {
     "traces": [
      "core/engineconfig/draftkvpool_test.go",
+     "core/engineconfig/testdata/build-only/pr-72024.yaml",
      "core/sched/draft_pool_oracle_test.go",
      "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-pressure.json",
      "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-watermark.json"
@@ -6157,6 +6159,8 @@
    "evidence": {
     "traces": [
      "core/engineconfig/builds_test.go",
+     "core/engineconfig/testdata/build-only/pr-71223.yaml",
+     "core/engineconfig/testdata/build-only/pr-72024.yaml",
      "core/lowering/ergo_megamoe_test.go",
      "core/vllm/draftpool_oracle_test.go",
      "core/vllm/draftpool_test.go"

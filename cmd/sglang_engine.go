@@ -126,10 +126,13 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	if !known || ctx <= 0 {
 		return sglangengine.Pool{}, fmt.Errorf("sglang engine: the model graph states no context window and the engine block no context_length (inference-sim/inference-sim#2344)")
 	}
+	// The kernel's graph includes the separate draft checkpoint's layers, which
+	// SGLang needs when sizing the pool. in.Model is the target alone.
+	graph := k.Graph()
 	pool := sglangengine.Pool{
 		Kernel: k, Chip: chip, Model: facts, Args: args,
 		PreModelLoadGiB: preLoad,
-		ContextLen:      ctx, VocabSize: in.Model.Global.VocabSize, Graph: in.Model,
+		ContextLen:      ctx, VocabSize: in.Model.Global.VocabSize, Graph: &graph,
 		HostKVTier: hostKVTier(in.Deployment.PoolOffload(in.PoolIndex)),
 		// The catalog carries no tokenizer. The simulator assigns each request its output and ends
 		// it at the script's end (engine.Request.Output), so the end-of-sequence id is one no script

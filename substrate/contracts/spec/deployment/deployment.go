@@ -93,8 +93,11 @@ type Router struct {
 
 // RouterEnvironment is the router's surroundings, in microseconds.
 type RouterEnvironment struct {
-	// GatewayLatencyUs is the time from a request's arrival to the router's first look at it.
+	// GatewayLatencyUs is the fixed delay before the router sees each request.
 	GatewayLatencyUs *int64 `yaml:"gateway_latency_us,omitempty"`
+	// GatewayLatencyPer1KTokensUs adds a delay proportional to the full prompt length,
+	// in microseconds per 1,000 tokens. Both gateway timings default to zero.
+	GatewayLatencyPer1KTokensUs *int64 `yaml:"gateway_latency_per_1k_tokens_us,omitempty"`
 	// ScrapeJitterUs bounds the seeded phase offset of each endpoint's metrics collection; 0 scrapes
 	// every endpoint in phase.
 	ScrapeJitterUs *int64 `yaml:"scrape_jitter_us,omitempty"`
@@ -390,6 +393,17 @@ type Offload struct {
 type Tier struct {
 	Device string `yaml:"tier"`
 	Bytes  int64  `yaml:"bytes"`
+	// DirectIO makes vLLM's runtime O_DIRECT probe an explicit axis of a file-system secondary
+	// tier, which a simulator cannot probe on the operator's disk. It is OPTIONAL and a pointer:
+	// absent (nil) is vLLM's default, O_DIRECT (direct_io: true), and a scenario that omits it is
+	// byte-identical to one written before the field existed. direct_io: false states that the
+	// tier's filesystem rejected O_DIRECT and fell back to buffered (page-cache) I/O -- vLLM's
+	// fallback on overlayfs, some NFS mounts and older tmpfs (tiering/fs/manager.py:181-191@3b3ffc97;
+	// inference-sim#2462) -- which the kernel prices through TierTimeBuffered (the device transfer
+	// in series with a host page-cache copy). It applies only to a file-system secondary tier: the
+	// cpu_dram primary tier (host DRAM) and an object-store tier have no O_DIRECT probe, so stating
+	// it on either is refused rather than silently ignored.
+	DirectIO *bool `yaml:"direct_io,omitempty"`
 }
 
 // PDTransfer describes prefill-to-decode KV movement. Bandwidth is absent: it

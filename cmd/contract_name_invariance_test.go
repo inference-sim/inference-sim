@@ -124,56 +124,129 @@ func renameTopLevel(b []byte, from, to string) ([]byte, int) {
 	return out, n
 }
 
-// nameInvarianceCells are the recorded cells the test runs. A pull request runs every model in
-// aggregated serving over InfiniBand on h200 for each engine, the prefill/decode cell of every fourth
-// model there, and every deployment at which a registry entry states a value for a named model
-// (scopedPointCells), on whichever chip it names, so a value keyed by a catalog name is always read.
-// BLIS_MATRIX_FULL=1 (the nightly contracts job) runs every recorded cell that runs.
-func nameInvarianceCells(t *testing.T) []matrixCell {
+// nameInvarianceCells are the cells the test runs, each a running cell of the support matrix's
+// search computed here from the catalog (climb, matrixModeCell), not read from
+// docs/support-matrix.tsv, so the test keeps every cell whatever the committed matrix holds. A pull
+// request runs every model in aggregated serving over InfiniBand on h200 for each engine, the
+// prefill/decode cell of every fourth model there, and every deployment at which a registry entry
+// states a value for a named model (scopedPointCells), on whichever chip it names, so a value keyed
+// by a catalog name is always read. BLIS_MATRIX_FULL=1 (the nightly contracts job) runs every
+// InfiniBand cell that runs. runsAt maps each cell's key to the tensor-parallel width at which it is
+// known to run.
+func nameInvarianceCells(t *testing.T, r *matrixRunner) (cells []matrixCell, runsAt map[string]int) {
 	t.Helper()
 	full := os.Getenv("BLIS_MATRIX_FULL") == "1"
+	models := matrixCatalogModels(t)
 	fourth := map[string]bool{}
-	for i, m := range matrixCatalogModels(t) {
+	var want []matrixCell
+	for i, m := range models {
 		fourth[m] = i%(matrixSampleEvery/2) == 0
-	}
-	var out []matrixCell
-	for _, c := range readMatrixTSV(t) {
-		if c.Outcome != "runs" || c.isRoCE() {
-			continue
-		}
-		if full || c.Chip == "h200" && (c.Mode == "agg" || fourth[c.Model]) {
-			out = append(out, c)
+		for _, e := range matrixEngines {
+			for _, chip := range matrixChips {
+				if full || chip.name == "h200" {
+					want = append(want, matrixCell{Model: m, Engine: e, Chip: chip.name})
+				}
+			}
 		}
 	}
-	if len(out) == 0 {
-		t.Fatal("the support matrix records no running cell to copy")
+	scoped := registryModelScopes(t)
+	for _, s := range scoped {
+		for _, m := range s.Model {
+			for _, chip := range s.Hardware {
+				if contains(models, m) && matrixHasChip(chip) {
+					for _, e := range matrixEngines {
+						want = append(want, matrixCell{Model: m, Engine: e, Chip: chip})
+					}
+				}
+			}
+		}
 	}
-	return append(out, scopedPointCells(t, out)...)
+	shapes := r.climbAll(t, want)
+	// The prefill/decode cells, at their shape's sizes, are taken where they run.
+	var pd []matrixCell
+	for _, s := range shapes {
+		if s.out.ok && (full || s.cell.Chip == "h200" && fourth[s.cell.Model]) {
+			pd = append(pd, matrixModeCell(s.cell, "pd", false))
+		}
+	}
+	sortCells(pd)
+	pdRuns := runAll(t, r, pd)
+	runsAt = map[string]int{}
+	for _, s := range shapes {
+		if s.out.ok {
+			runsAt[s.cell.key()] = s.cell.TP
+			if full || s.cell.Chip == "h200" {
+				cells = append(cells, s.cell)
+			}
+		}
+	}
+	for i, c := range pd {
+		if pdRuns[i].ok {
+			runsAt[c.key()] = c.TP
+			cells = append(cells, c)
+		}
+	}
+	sortCells(cells)
+	if len(cells) == 0 {
+		t.Fatal("no cell of the catalog runs to copy")
+	}
+	return append(cells, scopedPointCells(scoped, shapes, cells)...), runsAt
 }
 
-// scopedPointCells are the deployments at which a registry entry states a value for a named model:
-// for each entry whose scope lists models, its models on each matrix chip and at each tensor-parallel
-// width it lists (the recorded width when it lists none), in aggregated serving over InfiniBand, for
-// each engine whose recorded cell there runs. The registry only chooses where to look; the assertion
-// is on the two Results.
-func scopedPointCells(t *testing.T, base []matrixCell) []matrixCell {
+// runAll runs each cell, as many at once as clusterMatrixWorkers allows, and returns the outcomes in
+// the cells' order.
+func runAll(t *testing.T, r *matrixRunner, cells []matrixCell) []matrixOutcome {
+	t.Helper()
+	out := make([]matrixOutcome, len(cells))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for w, workers := 0, clusterMatrixWorkers(t); w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				out[i] = r.run(t, cells[i])
+			}
+		}()
+	}
+	for i := range cells {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	return out
+}
+
+func matrixHasChip(name string) bool {
+	for _, c := range matrixChips {
+		if c.name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// registryScope is the scope of a registry entry that names models.
+type registryScope struct {
+	Hardware, Model []string
+	TP              []int
+}
+
+// registryModelScopes are the scopes of the registry's coefficient entries that list models.
+func registryModelScopes(t *testing.T) []registryScope {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(testRegistryDir(), "coefficients", "*.yaml"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("listing the registry's coefficient sets: %v", err)
 	}
-	type scope struct {
-		Hardware, Model []string
-		TP              []int
-	}
-	var scopes []scope
+	var scopes []registryScope
 	var walk func(v any)
 	walk = func(v any) {
 		switch v := v.(type) {
 		case map[string]any:
 			if sc, ok := v["scope"].(map[string]any); ok && sc["model"] != nil {
 				b, _ := yaml.Marshal(sc)
-				var s scope
+				var s registryScope
 				if err := yaml.Unmarshal(b, &s); err != nil {
 					t.Fatalf("a scope: %v", err)
 				}
@@ -199,12 +272,15 @@ func scopedPointCells(t *testing.T, base []matrixCell) []matrixCell {
 		}
 		walk(doc)
 	}
-	recorded := map[string]matrixCell{}
-	for _, c := range readMatrixTSV(t) {
-		if c.Outcome == "runs" && c.Mode == "agg" && !c.isRoCE() {
-			recorded[c.Model+"/"+c.Engine+"/"+c.Chip] = c
-		}
-	}
+	return scopes
+}
+
+// scopedPointCells are the deployments at which a registry entry states a value for a named model:
+// for each scope that lists models, its models on each matrix chip and at each tensor-parallel width
+// it lists (the shape's width when it lists none), in aggregated serving over InfiniBand, for each
+// engine whose shape there runs. The registry only chooses where to look; the assertion is on the
+// two Results.
+func scopedPointCells(scopes []registryScope, shapes map[string]matrixShape, base []matrixCell) []matrixCell {
 	seen := map[string]bool{}
 	for _, c := range base {
 		seen[fmt.Sprintf("%s/%d", c.key(), c.TP)] = true
@@ -214,16 +290,16 @@ func scopedPointCells(t *testing.T, base []matrixCell) []matrixCell {
 		for _, m := range s.Model {
 			for _, chip := range s.Hardware {
 				for _, e := range matrixEngines {
-					c, ok := recorded[m+"/"+e+"/"+chip]
-					if !ok {
+					sh, ok := shapes[matrixShapeKey(m, e, chip)]
+					if !ok || !sh.out.ok {
 						continue
 					}
 					tps := s.TP
 					if len(tps) == 0 {
-						tps = []int{c.TP}
+						tps = []int{sh.cell.TP}
 					}
 					for _, tp := range tps {
-						v := c
+						v := sh.cell
 						v.TP = tp
 						if k := fmt.Sprintf("%s/%d", v.key(), tp); !seen[k] {
 							seen[k] = true
@@ -276,7 +352,8 @@ func TestContract_ACatalogEntryCopiedUnderAnotherNamePlansAndPricesTheSame(t *te
 	if testing.Short() {
 		t.Skip("simulates each model twice")
 	}
-	cells := nameInvarianceCells(t)
+	r := newMatrixRunner(t)
+	cells, runsAt := nameInvarianceCells(t, r)
 	// Each model's copy sits in an overlay of its own, which both runs of the model read, so the two
 	// Results record the same data and one copy's fault cannot refuse another model's runs.
 	clones, overlays := map[string]string{}, map[string]string{}
@@ -286,11 +363,6 @@ func TestContract_ACatalogEntryCopiedUnderAnotherNamePlansAndPricesTheSame(t *te
 			clones[c.Model] = cloneCatalogEntry(t, overlays[c.Model], c.Model)
 		}
 	}
-	recordedTP := map[string]int{}
-	for _, c := range readMatrixTSV(t) {
-		recordedTP[c.key()] = c.TP
-	}
-	r := newMatrixRunner(t)
 	next := make(chan matrixCell)
 	var wg sync.WaitGroup
 	for w, workers := 0, clusterMatrixWorkers(t); w < workers; w++ {
@@ -305,10 +377,10 @@ func TestContract_ACatalogEntryCopiedUnderAnotherNamePlansAndPricesTheSame(t *te
 				cc.Model = clone
 				copied, copyRefusal := r.runNamed(t, cc, overlay, "name-invariance")
 				switch {
-				case origRefusal != "" && c.TP == recordedTP[c.key()]:
-					// The recorded cell runs, so a refusal here is the overlay's or the test's fault,
+				case origRefusal != "" && c.TP == runsAt[c.key()]:
+					// The cell runs without the overlay, so a refusal here is the overlay's or the test's fault,
 					// and would make the comparison vacuous.
-					t.Errorf("%s: recorded as running, refused beside the copy's overlay: %s", c.key(), origRefusal)
+					t.Errorf("%s: runs without the overlay, refused beside the copy's overlay: %s", c.key(), origRefusal)
 				case origRefusal != "" || copyRefusal != "":
 					if origRefusal != strings.ReplaceAll(copyRefusal, clone, c.Model) {
 						t.Errorf("%s: the original %s and its copy %s are decided differently:\n  original: %s\n  copy:     %s",

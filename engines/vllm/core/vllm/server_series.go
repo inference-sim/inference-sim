@@ -32,8 +32,9 @@ import (
 // seriesGauges and seriesCounters are the Model series the server series bins, in
 // ServerSeriesEngine's order.
 var (
-	seriesGauges   = [...]string{"vllm:kv_cache_usage_perc", "vllm:num_requests_running", "vllm:num_requests_waiting"}
-	seriesCounters = [...]string{"vllm:prefix_cache_queries_total", "vllm:prefix_cache_hits_total",
+	transferSources = [...]string{"host", "disk", "p2p", "external_unspecified"}
+	seriesGauges    = [...]string{"vllm:kv_cache_usage_perc", "vllm:num_requests_running", "vllm:num_requests_waiting"}
+	seriesCounters  = [...]string{"vllm:prefix_cache_queries_total", "vllm:prefix_cache_hits_total",
 		"vllm:prompt_tokens_total", "vllm:prompt_tokens_by_source_total{source=local_compute}",
 		"vllm:prompt_tokens_by_source_total{source=local_cache_hit}",
 		"vllm:prompt_tokens_by_source_total{source=external_kv_transfer}", "vllm:generation_tokens_total"}
@@ -60,13 +61,14 @@ type ServerSeriesEngine struct {
 	NumRequestsWaiting     []float64 `json:"num_requests_waiting"`
 	NumRequestsWaitingLast []float64 `json:"num_requests_waiting_last"`
 
-	PrefixCacheQueries             []int64 `json:"prefix_cache_queries"`
-	PrefixCacheHits                []int64 `json:"prefix_cache_hits"`
-	PromptTokens                   []int64 `json:"prompt_tokens"`
-	PromptTokensLocalCompute       []int64 `json:"prompt_tokens_local_compute"`
-	PromptTokensLocalCacheHit      []int64 `json:"prompt_tokens_local_cache_hit"`
-	PromptTokensExternalKVTransfer []int64 `json:"prompt_tokens_external_kv_transfer"`
-	GenerationTokens               []int64 `json:"generation_tokens"`
+	PrefixCacheQueries                     []int64            `json:"prefix_cache_queries"`
+	PrefixCacheHits                        []int64            `json:"prefix_cache_hits"`
+	PromptTokens                           []int64            `json:"prompt_tokens"`
+	PromptTokensLocalCompute               []int64            `json:"prompt_tokens_local_compute"`
+	PromptTokensLocalCacheHit              []int64            `json:"prompt_tokens_local_cache_hit"`
+	PromptTokensExternalKVTransfer         []int64            `json:"prompt_tokens_external_kv_transfer"`
+	PromptTokensExternalKVTransferBySource map[string][]int64 `json:"prompt_tokens_external_kv_transfer_by_source"`
+	GenerationTokens                       []int64            `json:"generation_tokens"`
 }
 
 // stepGauge bins a step function: value v holds from time at until the next set.
@@ -106,10 +108,11 @@ func (g *stepGauge) set(t, interval int64, v float64) {
 
 // serverSeries is one engine core's recorder; nil when the series is off.
 type serverSeries struct {
-	interval int64
-	end      int64
-	gauges   [len(seriesGauges)]stepGauge
-	counters [len(seriesCounters)][]int64
+	interval  int64
+	end       int64
+	gauges    [len(seriesGauges)]stepGauge
+	counters  [len(seriesCounters)][]int64
+	transfers [len(transferSources)][]int64
 }
 
 // counts reads the Model's counters before a step, for the step's increments.
@@ -125,7 +128,7 @@ func (s *serverSeries) counts(m *metrics.Model) (v [len(seriesCounters)]float64)
 
 // record bins one step that ended at t: the gauges the Model holds after it, and its counters'
 // increments since before.
-func (s *serverSeries) record(t int64, before [len(seriesCounters)]float64, m *metrics.Model) {
+func (s *serverSeries) record(t int64, before [len(seriesCounters)]float64, m *metrics.Model, transfers map[string]int) {
 	if s == nil {
 		return
 	}
@@ -133,15 +136,20 @@ func (s *serverSeries) record(t int64, before [len(seriesCounters)]float64, m *m
 		s.gauges[i].set(t, s.interval, m.Value(k))
 	}
 	bin := t / s.interval
-	for i, k := range seriesCounters {
-		n := int64(m.Value(k) - before[i])
+	add := func(c *[]int64, n int64) {
 		if n == 0 {
-			continue
+			return
 		}
-		for int64(len(s.counters[i])) <= bin {
-			s.counters[i] = append(s.counters[i], 0)
+		for int64(len(*c)) <= bin {
+			*c = append(*c, 0)
 		}
-		s.counters[i][bin] += n
+		(*c)[bin] += n
+	}
+	for i, k := range seriesCounters {
+		add(&s.counters[i], int64(m.Value(k)-before[i]))
+	}
+	for i, src := range transferSources {
+		add(&s.transfers[i], int64(transfers[src]))
 	}
 	s.end = max(s.end, t)
 }
@@ -177,6 +185,10 @@ func (s *serverSeries) output(id string, end int64, bins int) ServerSeriesEngine
 	e.PrefixCacheQueries, e.PrefixCacheHits, e.PromptTokens = pad(c[0]), pad(c[1]), pad(c[2])
 	e.PromptTokensLocalCompute, e.PromptTokensLocalCacheHit = pad(c[3]), pad(c[4])
 	e.PromptTokensExternalKVTransfer, e.GenerationTokens = pad(c[5]), pad(c[6])
+	e.PromptTokensExternalKVTransferBySource = make(map[string][]int64, len(transferSources))
+	for i, src := range transferSources {
+		e.PromptTokensExternalKVTransferBySource[src] = pad(s.transfers[i])
+	}
 	return e
 }
 

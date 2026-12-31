@@ -5,7 +5,11 @@ package vllm
 import (
 	"fmt"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+
 	"github.com/inference-sim/inference-sim/engines/vllm/core/connector/simplecpu"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/placement"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 )
 
@@ -27,22 +31,30 @@ const defaultCPUCapacityBytes int64 = 8 * (1 << 30)
 // 100 GiB default (simple_cpu_offload_connector.py:148-149@3b3ffc97).
 const defaultDiskCapacityBytes int64 = 100 * (1 << 30)
 
-// buildSimpleCPUOffload validates a SimpleCPUOffloadConnector engine block and constructs its
-// scheduler-side model (core/connector/simplecpu): it sizes the host pool from the per-rank byte
-// budget (cpu) or disk_capacity_bytes (disk) via the sizing helpers that mirror
-// _derive_cpu_config, and builds the Scheduler over that pool. It is the sibling of buildOffload.
+// buildSimpleOffload installs vLLM's SimpleCPUOffloadConnector on the scheduler and returns its
+// worker side (simpleoffloadworker.go). It sizes the host pool from the per-rank byte budget (cpu
+// backend) or disk_capacity_bytes (disk backend) via the sizing helpers that mirror
+// _derive_cpu_config, builds the Scheduler over that pool bound to the engine's real GPU block pool
+// (bind_gpu_block_pool: s.KV.Pool), wraps it as a sched.Connector, and installs it. The worker side
+// prices each step's load/store move from Move.Tier — the cpu backend's host DRAM copy at cpu_dram,
+// the disk backend's CPU-mediated local write/read at the disk device class (DiskDeviceClass,
+// nvme_gen4_local), its sourced coefficient in registry cost-model-offload-tiers (#3114).
 //
-// The worker-side transfer translation (turning the connector's per-step load/store metadata into
-// engine.Transfer jobs the cost model prices, as offload.go's *offload does for the
-// OffloadingConnector) is NOT yet threaded through the engine. That — together with the
-// sched.Connector adapter that maps a sched.Request/StepOutput onto simplecpu's own view, and the
-// GPU block pool binding (bind_gpu_block_pool) — is the remaining engine integration, gated on the
-// oracle diff-test (oracle/run_simplecpu.py, #2604 / #3114). Until then this function validates and
-// constructs the model (so a malformed config is refused by name), and buildOffload reports the
-// gated boundary rather than running a half-wired connector.
-func buildSimpleCPUOffload(s *sched.Scheduler, c *offloadConfig) (*simplecpu.Scheduler, error) {
+// Scope, matching the model (core/connector/simplecpu): one full-attention KV cache group,
+// synchronous scheduling, no drafter. A multi-group/hybrid layout is refused by name.
+func buildSimpleOffload(s *sched.Scheduler, c *offloadConfig, at plan.Endpoint, install installer) (*simpleOffload, error) {
 	if c.Connector != simpleCPUConnector {
-		return nil, fmt.Errorf("vllm: buildSimpleCPUOffload called for connector %q", c.Connector)
+		return nil, fmt.Errorf("vllm: buildSimpleOffload called for connector %q", c.Connector)
+	}
+	// One full-attention KV cache group only: the model and its oracle (run_simplecpu.py) cover no
+	// hybrid/HMA, Mamba-boundary or multi-group layout, so refuse rather than mis-run one.
+	if n := s.KV.NumGroups(); n != 1 {
+		return nil, fmt.Errorf("vllm: kv_offload.connector SimpleCPUOffloadConnector is modelled for one "+
+			"full-attention KV cache group, but the model has %d groups (core/connector/simplecpu, #3114)", n)
+	}
+	if spec := s.KV.GroupSpec(0); spec.Kind == kv.Mamba || spec.Window > 0 || !s.KV.PrefixCacheable(0) {
+		return nil, fmt.Errorf("vllm: kv_offload.connector SimpleCPUOffloadConnector is modelled for a single " +
+			"prefix-cacheable full-attention group (no sliding window, no Mamba); this model's group is not one (#3114)")
 	}
 	// cpu_bytes_to_use is OPTIONAL for the SimpleCPUOffloadConnector: vLLM defaults it to
 	// DEFAULT_CPU_CAPACITY_BYTES (8 GiB) when unstated (simple_cpu_offload_connector.py:106-108,
@@ -96,9 +108,16 @@ func buildSimpleCPUOffload(s *sched.Scheduler, c *offloadConfig) (*simplecpu.Sch
 	if err != nil {
 		return nil, fmt.Errorf("vllm: kv_offload: %w", err)
 	}
-	medium := simplecpu.MediumCPU
+	// The medium labels the backend: the cpu backend writes host DRAM ("cpu", priced at cpu_dram),
+	// the disk backend a local file-backed pool ("storage", priced at the disk device class). The
+	// disk device class comes from the scenario tier (offloadOf), required for the disk backend.
+	medium, device, label := simplecpu.MediumCPU, placement.CPUDRAM, "cpu"
 	if backend == "disk" {
-		medium = simplecpu.MediumStorage
+		if c.DiskDeviceClass == "" {
+			return nil, fmt.Errorf("vllm: kv_offload.disk_device_class must be stated for the disk backend: the " +
+				"local disk's catalog device class, which prices its CPU-mediated transfers (#3114)")
+		}
+		medium, device, label = simplecpu.MediumStorage, c.DiskDeviceClass, "storage"
 	}
 	cfg := simplecpu.Config{
 		BlockSize:     s.BlockSize(),
@@ -108,9 +127,21 @@ func buildSimpleCPUOffload(s *sched.Scheduler, c *offloadConfig) (*simplecpu.Sch
 		NumCPUBlocks:  numCPUBlocks,
 		Medium:        medium,
 	}
+	// Lazy mode keeps target_free GPU blocks available each step (_estimate_lazy_target_blocks over
+	// the single full-attention group); eager mode does not read it.
+	if cfg.Lazy {
+		cfg.TargetFree = simplecpu.EstimateLazyTargetBlocks([]simplecpu.LazyGroup{{
+			PrefixCacheable: true, Mamba: false, SlidingWindow: 0, BlockSize: s.KV.GroupBlockSize(0)}},
+			s.MaxNumBatchedTokens())
+	}
 	host := simplecpu.NewBlockPool(numCPUBlocks)
-	// GPU block pool binding (bind_gpu_block_pool) and the lazy target_free (which reads
-	// max_num_batched_tokens) are supplied by the gated engine integration; nil/0 here keeps the
-	// constructed model inert until that lands.
-	return simplecpu.New(cfg, host, nil), nil
+	// bind_gpu_block_pool: the model reads and pins the engine's real GPU block pool through a bridge.
+	bridge := simplecpu.NewGPUBridge(s.KV.Pool)
+	model := simplecpu.New(cfg, host, bridge)
+	conn := simplecpu.NewConnector(s, model, s.KV.HashBlockSize())
+	// kv_both: the host pool is both loaded from and stored to.
+	if err := install(conn, sched.ConnectorConfig{Consumer: true, Producer: true}); err != nil {
+		return nil, fmt.Errorf("vllm: %w", err)
+	}
+	return newSimpleOffload(s.BlockSize(), world, at, device, label), nil
 }

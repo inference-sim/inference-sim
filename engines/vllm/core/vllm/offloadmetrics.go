@@ -9,6 +9,8 @@ package vllm
 import (
 	"fmt"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+
 	"github.com/inference-sim/inference-sim/engines/vllm/core/connector/offloading"
 	kvtier "github.com/inference-sim/inference-sim/engines/vllm/core/connector/tiering"
 )
@@ -160,4 +162,29 @@ func (e *Engine) OffloadMetrics() (infoKeys []string, info []map[string]string, 
 		info = st.info
 	}
 	return st.infoKeys, info, st.loadBytes, st.storeBytes
+}
+
+// OffloadTieringMetrics is the tiering manager's own series the engine publishes on its /metrics,
+// beside OffloadMetrics' config_info and total_bytes: the TieringOffloadingMetrics families the
+// manager accumulates (tiering/metrics.py@3b3ffc97), by family with vLLM's label names. It is empty
+// without a TieringOffloadingSpec secondary tier (a plain CPU offload runs no tiering manager), and
+// before the first step that folds a payload in. A clock counter (read_time, write_time) is dropped
+// and a clock histogram publishes only its observation count, because the port runs on virtual time
+// (PublishedSamples applies the rule Values does).
+func (e *Engine) OffloadTieringMetrics() []engine.Family {
+	if e.off == nil || e.off.tiers == nil || e.off.tiers.published == nil {
+		return nil
+	}
+	var out []engine.Family
+	byName := map[string]int{}
+	for _, s := range e.off.tiers.published.PublishedSamples() {
+		i, ok := byName[s.Family]
+		if !ok {
+			i = len(out)
+			byName[s.Family] = i
+			out = append(out, engine.Family{Name: s.Family, Kind: engine.MetricKind(s.Kind)})
+		}
+		out[i].Samples = append(out[i].Samples, engine.Sample{Name: s.Family + s.Suffix, Labels: s.Labels, Value: s.Value})
+	}
+	return out
 }

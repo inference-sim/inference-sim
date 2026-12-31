@@ -4,7 +4,6 @@ package blisvllm
 
 import (
 	"bytes"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -33,7 +32,7 @@ func TestTheFieldListLoadsAndNamesThisRelease(t *testing.T) {
 	if l.Engine.Kind != Kind || l.Engine.Version != Upstream.Version {
 		t.Errorf("fields.json is for %s %s; this build models %s %s", l.Engine.Kind, l.Engine.Version, Kind, Upstream.Version)
 	}
-	raw, err := os.ReadFile("fields.json")
+	raw, err := testgz.ReadFile("fields.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +63,7 @@ func TestTheFieldListLoadsAndNamesThisRelease(t *testing.T) {
 
 // FieldListJSON is the committed file, byte for byte: what a simulator prints is what CI checks.
 func TestFieldListJSONIsTheCommittedFile(t *testing.T) {
-	raw, err := os.ReadFile("fields.json")
+	raw, err := testgz.ReadFile("fields.json")
 	if err != nil {
 		t.Fatal(err)
 	}

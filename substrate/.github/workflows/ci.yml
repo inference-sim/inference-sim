@@ -550,7 +550,7 @@ jobs:
             exit 0
           fi
           mkdir -p "$RUNNER_TEMP/base"
-          git archive "$base" catalog/ledger | tar -x -C "$RUNNER_TEMP/base"
+          git archive "$base" | tar -x -C "$RUNNER_TEMP/base"
           go run ./ledger/cmd/ledger check-base "$RUNNER_TEMP/base/catalog/ledger" catalog/ledger
 
   # Every coefficient set validates through the Go types, and the registry's derivation

@@ -149,6 +149,9 @@ type Engine struct {
 	pd *pd
 	// off is the engine's KV offload side, nil when it runs none (offload.go).
 	off *offload
+	// simpleOff is the engine's SimpleCPUOffloadConnector side, nil when it runs none
+	// (simpleoffloadworker.go). An engine runs at most one of off / simpleOff.
+	simpleOff *simpleOffload
 	// plan is the PoolPlan the engine's transfers are priced against, and at the node and rack its
 	// workers sit on (Plan); both are zero for a pool that states no placement.
 	plan plan.PoolPlan
@@ -196,6 +199,9 @@ type batchOutput struct {
 	pd *pd
 	// off is the engine's KV offload side, whose completed jobs the workers report likewise.
 	off *offload
+	// simpleOff is the engine's SimpleCPUOffloadConnector side, whose completed load/store events the
+	// workers report likewise (simpleoffloadworker.go).
+	simpleOff *simpleOffload
 }
 
 // Output implements core/engine.GPU.
@@ -228,6 +234,9 @@ func newEngine(st settings, pricer Pricer) (*Engine, error) {
 		if e.adapterCache, err = lora.New(st.sched.MaxLoRAs, st.maxCPULoRAs); err != nil {
 			return nil, fmt.Errorf("vllm: %w", err)
 		}
+	}
+	if e.maxLoRAs > 0 {
+		e.metrics.WithLoRA(e.maxLoRAs)
 	}
 	if st.sched.Spec.NumTokens > 0 {
 		// A pool that speculates registers the spec_decode counters (SpecDecodingProm); one that
@@ -287,12 +296,16 @@ func (e *Engine) SetPlacement(p placement.Placement) error {
 	if e.off != nil {
 		e.off.at = e.at
 	}
+	if e.simpleOff != nil {
+		e.simpleOff.at = e.at
+	}
 	return nil
 }
 
 // startedTransfers reports whether the engine has stated a transfer against its place.
 func (e *Engine) startedTransfers() bool {
-	return (e.pd != nil && *e.pd.next > 0) || (e.off != nil && *e.off.next > 0)
+	return (e.pd != nil && *e.pd.next > 0) || (e.off != nil && *e.off.next > 0) ||
+		(e.simpleOff != nil && e.simpleOff.next > 0)
 }
 
 var _ placement.Placeable = (*Engine)(nil)
@@ -585,6 +598,15 @@ func (e *Engine) drainEmpty(at engine.Time) {
 		res := e.core.StepEnd(core.StepResult{})
 		e.emptyFinished = append(e.emptyFinished, res.Finished...)
 		e.finishStep(*res.Processed, nil, nil, res.Finished, at)
+		if e.off != nil {
+			// The batch-queue path (async scheduling or PP) applies an empty step here instead of
+			// through Complete, so its OnStepEnd tiering fold is otherwise skipped; vLLM folds
+			// get_kv_connector_stats in every update_from_output, the empty ones included
+			// (v1/core/sched/scheduler.py:2931-2933@3b3ffc97). Fold the step's get_stats so a trailing
+			// cascade reaches /metrics, as the synchronous admit branch does. Metrics-only
+			// (tierSet.foldStats); non-empty steps fold through Complete, so there is no double-fold.
+			e.off.tiers.foldStats()
+		}
 	}
 }
 
@@ -601,6 +623,14 @@ func (e *Engine) admit(cb core.Batch, now engine.Time) (engine.Batch, error) {
 		fins := e.core.Drop(cb)
 		e.emptyFinished = append(e.emptyFinished, fins...)
 		e.finishStep(cb, nil, nil, fins, now)
+		if e.off != nil {
+			// vLLM's loop runs update_from_output -- and the OffloadingConnector's on_step_end
+			// get_stats -- on every has_requests() step, the empty settling steps that drain a
+			// trailing cascade included (run_offloading.py run_tiered). A non-empty step folds that
+			// through Complete; an empty one skips Complete, so fold the tiering series here so a
+			// trailing cascade reaches /metrics. Metrics-only (tierSet.foldStats).
+			e.off.tiers.foldStats()
+		}
 		e.idleWake = 0
 		if e.polls() && len(e.pending) == 0 {
 			e.idleWake = now + idlePollUs
@@ -671,7 +701,7 @@ func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
 			// computed tokens, when prefix caching is on (record_prefix_cache_stats,
 			// vllm/v1/core/sched/scheduler.py:1637-1640@3b3ffc97 and kv_cache_manager.py:260-262, 304-313@3b3ffc97).
 			// A request that waited for an asynchronous load reports it in the batch that first
-			// runs it, with the tokens the KV offload tier supplied (OffloadCachedTokens).
+			// runs it, with the tokens the KV offload tier supplied (CachedTokensBySource).
 			sc.CachedTokens = st.lookup.cached
 			sc.PrefixLookup = e.prefixCaching()
 			st.lookup.reported = true
@@ -700,6 +730,9 @@ func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
 	b.TransfersStarted = e.pd.started(e.s)
 	if e.off != nil {
 		b.TransfersStarted = append(b.TransfersStarted, e.off.started(cb.ID, cb.Out.KVConnectorMetadata)...)
+	}
+	if e.simpleOff != nil {
+		b.TransfersStarted = append(b.TransfersStarted, e.simpleOff.started(cb.ID, cb.Out.KVConnectorMetadata)...)
 	}
 	for _, id := range cb.Out.Preempted {
 		e.reqs[id].preemptions++
@@ -1100,6 +1133,11 @@ func (e *Engine) TransferDone(id engine.TransferID, ok bool, now engine.Time) er
 			return err
 		}
 	}
+	if e.simpleOff != nil {
+		if err := e.simpleOff.done(id, ok); !errors.Is(err, engine.ErrUnknownTransfer) {
+			return err
+		}
+	}
 	return e.pd.done(id, ok)
 }
 
@@ -1128,6 +1166,7 @@ func (e *Engine) Finish(id string, _ engine.FinishReason, now engine.Time) error
 	}
 	st.finished = true
 	e.s.Abort([]string{id})
+	e.metrics.ForgetLoRA(id)
 	e.pd.aborted(id)
 	if e.inFlight(id) {
 		// A batch in flight still names it: its entry goes once that batch completes (apply).

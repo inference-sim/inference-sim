@@ -1,0 +1,402 @@
+{
+ "calls": [
+  {
+   "ctx": "r1",
+   "key": "k05",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "chunk": {
+    "id": 0,
+    "ref": 0
+   },
+   "ctx": "r1",
+   "key": "k05",
+   "m": "insert"
+  },
+  {
+   "ctx": "r1",
+   "groups": [
+    [
+     "k05"
+    ]
+   ],
+   "insertion_only": [
+    "k05"
+   ],
+   "m": "on_request_finished",
+   "reused": []
+  },
+  {
+   "ctx": "r2",
+   "key": "k05",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "ctx": "r2",
+   "key": "k04",
+   "m": "pos",
+   "pos": 32
+  },
+  {
+   "ctx": "r2",
+   "key": "k03",
+   "m": "pos",
+   "pos": 48
+  },
+  {
+   "ctx": "r2",
+   "key": "k06",
+   "m": "pos",
+   "pos": 64
+  },
+  {
+   "chunk": {
+    "id": 1,
+    "ref": 0
+   },
+   "ctx": "r2",
+   "key": "k04",
+   "m": "insert"
+  },
+  {
+   "ctx": "r2",
+   "keys": [
+    "k05"
+   ],
+   "m": "on_request_access"
+  },
+  {
+   "ctx": "obs",
+   "key": "k02",
+   "m": "get"
+  },
+  {
+   "chunk": {
+    "id": 2,
+    "ref": 0
+   },
+   "ctx": "r2",
+   "key": "k03",
+   "m": "insert"
+  },
+  {
+   "chunk": {
+    "id": 3,
+    "ref": 0
+   },
+   "ctx": "r2",
+   "key": "k06",
+   "m": "insert"
+  },
+  {
+   "ctx": "r2",
+   "groups": [
+    [
+     "k05",
+     "k04",
+     "k03",
+     "k06"
+    ]
+   ],
+   "insertion_only": [
+    "k03",
+    "k04",
+    "k06"
+   ],
+   "m": "on_request_finished",
+   "reused": [
+    "k05"
+   ]
+  },
+  {
+   "ctx": "r3",
+   "key": "k06",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "ctx": "r3",
+   "key": "k05",
+   "m": "pos",
+   "pos": 32
+  },
+  {
+   "ctx": "r3",
+   "key": "k04",
+   "m": "pos",
+   "pos": 48
+  },
+  {
+   "ctx": "r3",
+   "key": "k02",
+   "m": "pos",
+   "pos": 64
+  },
+  {
+   "m": "evict",
+   "n": 2,
+   "protected": [
+    "k06"
+   ]
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": [
+    "k04"
+   ]
+  },
+  {
+   "m": "evict",
+   "n": 2,
+   "protected": [
+    "k04"
+   ]
+  },
+  {
+   "ctx": "r3",
+   "keys": [
+    "k04"
+   ],
+   "m": "on_request_access"
+  },
+  {
+   "ctx": "obs",
+   "key": "k04",
+   "m": "get"
+  },
+  {
+   "chunk": {
+    "id": 4,
+    "ref": 0
+   },
+   "ctx": "r3",
+   "key": "k02",
+   "m": "insert"
+  },
+  {
+   "ctx": "r3",
+   "keys": [
+    "k05",
+    "k04"
+   ],
+   "m": "on_request_access"
+  },
+  {
+   "ctx": "obs",
+   "key": "k03",
+   "m": "get"
+  },
+  {
+   "ctx": "r4",
+   "key": "k04",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": [
+    "k05",
+    "k04"
+   ]
+  },
+  {
+   "ctx": "r3",
+   "keys": [
+    "k04"
+   ],
+   "m": "on_request_access"
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "ctx": "r5",
+   "key": "k05",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "m": "evict",
+   "n": 3,
+   "protected": [
+    "k04",
+    "k02"
+   ]
+  },
+  {
+   "ctx": "r3",
+   "groups": [
+    [
+     "k05",
+     "k04",
+     "k02"
+    ]
+   ],
+   "insertion_only": [
+    "k02"
+   ],
+   "m": "on_request_finished",
+   "reused": [
+    "k04",
+    "k05"
+   ]
+  },
+  {
+   "chunk": {
+    "id": 5,
+    "ref": 0
+   },
+   "ctx": "r4",
+   "key": "k04",
+   "m": "insert"
+  },
+  {
+   "ctx": "r6",
+   "key": "k00",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "ctx": "r6",
+   "key": "k02",
+   "m": "pos",
+   "pos": 32
+  },
+  {
+   "ctx": "r6",
+   "key": "k03",
+   "m": "pos",
+   "pos": 48
+  },
+  {
+   "ctx": "r6",
+   "key": "k04",
+   "m": "pos",
+   "pos": 64
+  },
+  {
+   "chunk": {
+    "id": 6,
+    "ref": 2
+   },
+   "ctx": "r6",
+   "key": "k00",
+   "m": "insert"
+  },
+  {
+   "chunk": {
+    "id": 7,
+    "ref": 2
+   },
+   "ctx": "r6",
+   "key": "k03",
+   "m": "insert"
+  },
+  {
+   "ctx": "r4",
+   "groups": [
+    [
+     "k04"
+    ]
+   ],
+   "insertion_only": [
+    "k04"
+   ],
+   "m": "on_request_finished",
+   "reused": []
+  },
+  {
+   "ctx": "r6",
+   "groups": [
+    [
+     "k00",
+     "k03"
+    ]
+   ],
+   "insertion_only": [
+    "k00",
+    "k03"
+   ],
+   "m": "on_request_finished",
+   "reused": []
+  },
+  {
+   "ctx": "obs",
+   "key": "k00",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k01",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k02",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k03",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k04",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k05",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k06",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k07",
+   "m": "get"
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  }
+ ],
+ "description": "ARC eviction fuzz, seed 2, capacity 3",
+ "policy": {
+  "capacity": 3,
+  "kind": "arc"
+ },
+ "seed": 2
+}

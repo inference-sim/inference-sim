@@ -69,6 +69,20 @@ type postRun struct {
 	numRequestsCap int
 }
 
+// runFitness checks both weight syntax and metric names. The names are independent of
+// the measured values, so --check can use the same evaluation with empty metrics.
+func runFitness(raw *cluster.RawMetrics, spec string) cluster.FitnessResult {
+	weights, err := cluster.ParseFitnessWeights(spec)
+	if err != nil {
+		logrus.Fatalf("Invalid fitness weights: %v", err)
+	}
+	fitness, err := cluster.ComputeFitness(raw, weights)
+	if err != nil {
+		logrus.Fatalf("Fitness evaluation failed: %v", err)
+	}
+	return fitness
+}
+
 // emitRunResult builds, validates and prints the Result document, and renders --view summary.
 func emitRunResult(p postRun) {
 	cs := p.cs
@@ -171,14 +185,7 @@ func emitRunResult(p postRun) {
 		Sessions:          cluster.ComputeSessionMetrics(aggregated),
 	}
 	if p.fitnessWeights != "" {
-		weights, err := cluster.ParseFitnessWeights(p.fitnessWeights)
-		if err != nil {
-			logrus.Fatalf("Invalid fitness weights: %v", err)
-		}
-		fitness, err := cluster.ComputeFitness(raw, weights)
-		if err != nil {
-			logrus.Fatalf("Fitness evaluation failed: %v", err)
-		}
+		fitness := runFitness(raw, p.fitnessWeights)
 		view.Fitness = &fitness
 		// The score is reported in the document too, under router: it scores the run's routing
 		// outcome from its raw metrics (#1871 review S5).

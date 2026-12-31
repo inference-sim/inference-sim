@@ -93,7 +93,15 @@ func (c cpuPrimary) TakeEvents() []Event { return nil }
 // Connector is the tiering manager as the OffloadingConnector's scheduler side calls it
 // (offloading.Manager): TieringOffloadingSpec's manager (spec.py) over the connector's CPU tier.
 // Each request's ReqContext is made at on_new_request and kept in the request's Access.
-type Connector struct{ M *Manager }
+//
+// Sink, when set, accumulates every step's get_stats payload (the one OnStepEnd discards for the
+// bool the offloading scheduler asks of it): the cumulative series the engine publishes, counters
+// summed, gauges kept latest and histograms extended, exactly as vLLM's PrometheusStatLogger folds
+// each step's OffloadingConnectorStats into its registry (offloading/metrics.py@3b3ffc97).
+type Connector struct {
+	M    *Manager
+	Sink *Stats
+}
 
 // ctx is the request's ReqContext (_create_req_context, offloading/scheduler.py:218-238@3b3ffc97): its
 // kv_transfer_params, its load-tier filter from their kv_load_tiers (every tier allowed without one),
@@ -150,13 +158,18 @@ func (c Connector) PrepareLoad(keys []offloading.Key, a *offloading.Access) []in
 	return c.M.PrepareLoad(tkeys(keys), ctx(a))
 }
 
-// OnStepEnd is on_step_end (tiering/manager.py:1664-1679@3b3ffc97): it answers the pending work.
+// OnStepEnd is on_step_end (tiering/manager.py:1664-1679@3b3ffc97): it answers the pending work, and
+// folds the step's stats into Sink so the engine can publish the series the scheduler's bool drops.
 func (c Connector) OnStepEnd(ts []offloading.Transfer) bool {
 	in := make([]Transfer, len(ts))
 	for i, t := range ts {
 		in[i] = Transfer{Keys: tkeys(t.Keys), Req: ctx(t.Access), Store: t.Store, Success: t.Success}
 	}
-	return c.M.OnStepEnd(in).Pending
+	res := c.M.OnStepEnd(in)
+	if c.Sink != nil && !res.Stats.IsEmpty() {
+		c.Sink.Aggregate(res.Stats)
+	}
+	return res.Pending
 }
 
 func (c Connector) PrepareStore(keys []offloading.Key, a *offloading.Access) (offloading.StoreOutput, bool) {

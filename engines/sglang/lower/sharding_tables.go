@@ -68,6 +68,12 @@ var decoderTPByArch = map[string]map[string]plan.TPLayout{
 		"GEMM/eagle3_lm_head":           "column",
 		"GEMM/lm_head":                  "column",
 	},
+	// Laguna's attention output gate g_proj is a ColumnParallelLinear over the attention-TP group with
+	// gather_output=False (LagunaAttention, models/laguna.py:296-310@c4af57ff): each rank computes the gates of
+	// its own heads, num_heads or num_heads x head_dim wide by gating mode, beside its shard of qkv_proj.
+	"LagunaForCausalLM": {
+		"GEMM/g_proj": "column",
+	},
 	// Nemotron-H (models/nemotron_h.py@c4af57ff): the Mamba2 mixer's in_proj is column-parallel
 	// (MergedColumnParallelLinear or ColumnParallelLinear, layers/attention/mamba/mamba.py:283-315) and
 	// the shared expert's up_proj is a ColumnParallelLinear (NemotronHMLP, nemotron_h.py:126-133).

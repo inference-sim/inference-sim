@@ -48,7 +48,7 @@ func TestOffloadLoadedPromptIsCountedBySource(t *testing.T) {
 		}
 		for i, sr := range batch.Reqs {
 			if sr.ID == "b" && sr.PrefixLookup {
-				lookup, offloaded = &batch.Reqs[i], e.OffloadCachedTokens("b")
+				lookup, offloaded = &batch.Reqs[i], int(e.CachedTokensBySource("b").Host)
 			}
 		}
 		now += 2

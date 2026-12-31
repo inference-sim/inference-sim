@@ -112,6 +112,7 @@ func TestResultFlags_SimulationAffectingFlagsChangeTheDocument(t *testing.T) {
 		{"--timeout", "2"},
 		{"--prefix-tokens", "512"},
 		{"--gateway-latency", "5000"},
+		{"--gateway-latency-per-1k-tokens", "1850"},
 		{"--output-tokens", "64", "--output-tokens-max", "128", "--output-tokens-stdev", "16"},
 		{"--num-instances", "2"},
 	} {

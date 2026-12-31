@@ -150,7 +150,7 @@ func TestBothCommands_SimConfigFlagsHaveIdenticalDefaults(t *testing.T) {
 		"num-instances",
 		// llm-d router environment flags (cmd/router.go): replay must accept the same router
 		// configuration run does (INV-13).
-		"gateway-latency", "epp-scrape-jitter", "kv-event-delay",
+		"gateway-latency", "gateway-latency-per-1k-tokens", "epp-scrape-jitter", "kv-event-delay",
 	}
 	for _, name := range sharedFlags {
 		runFlag := runCmd.Flags().Lookup(name)

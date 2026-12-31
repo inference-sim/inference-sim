@@ -9,6 +9,7 @@ value_list_has_none, value_not_prefixed, and tp_group_nodes / compute_capability
 object (eq, gt, gte, lt, lte). An unknown key, or a fact the caller did not give, makes the clause false.
 """
 import argparse
+import gzip
 import json
 import os
 
@@ -17,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def load():
     """Each env field's estimation block, from the committed field list."""
-    with open(os.path.join(os.path.dirname(HERE), "fields.json"), encoding="utf-8") as f:
+    with gzip.open(os.path.join(os.path.dirname(HERE), "fields.json.gz"), "rt", encoding="utf-8") as f:
         return {x["name"]: x["estimation"] for x in json.load(f)["fields"] if "valid_when" in x["estimation"]}
 
 

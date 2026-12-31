@@ -39,7 +39,14 @@ What this does not run is the model's construction (a check vLLM makes only when
 layers is beyond this oracle's depth; the Go test counts a case BLIS refuses for such a cause as
 its own class) and the memory profile (no device).
 
-Usage: python -I oracle/agreement/record.py [--shard I/N] <vllm checkout> <cases.json> <catalog dir> <fetched dir> > verdicts.json
+A recording made with --reuse <verdicts> <cases> (a committed recording and the cases it was made over)
+copies each verdict whose inputs are unchanged: the vLLM commit, the oracle code this process loads
+(provenance harness_sha256), the locked environment (requirements_lock_sha256) and the manifest
+(mock_version, oracle/mocks.json), and the case with its chip's facts and its models' configuration hashes.
+It records the other cases, so its output is the one a full recording writes, byte for byte; the
+nightly engine-agreement job re-records every case and compares.
+
+Usage: python -I oracle/agreement/record.py [--shard I/N | --reuse <verdicts.json[.gz]> <cases.json[.gz]>] <vllm checkout> <cases.json> <catalog dir> <fetched dir> > verdicts.json
 """
 import gzip
 import hashlib
@@ -241,6 +248,64 @@ def materialize(catalog, fetched, models, out):
     return missing
 
 
+def read_maybe_gz(path):
+    with open(path, "rb") as f:
+        b = f.read()
+    return gzip.decompress(b) if path.endswith(".gz") else b
+
+
+def harness_sha256():
+    """The oracle code this process has loaded: every module under the engine's oracle directory, by
+    path and content. A reused verdict needs the same code."""
+    root = os.path.dirname(HERE)
+    files = sorted({os.path.realpath(m.__file__) for m in list(sys.modules.values())
+                    if getattr(m, "__file__", None) and os.path.realpath(m.__file__).startswith(root + os.sep)})
+    h = hashlib.sha256()
+    for f in files:
+        with open(f, "rb") as g:
+            h.update(os.path.relpath(f, root).encode() + b"\0" + g.read() + b"\0")
+    return h.hexdigest()
+
+
+def environment():
+    """The provenance design FID-2 asks of a recording beside its commit: the sha256 of the committed
+    oracle/requirements.lock (the environment CI installs and check_lock.py proves) and the version of
+    oracle/mocks.json, the manifest of every replacement."""
+    root = os.path.dirname(HERE)
+    with open(os.path.join(root, "requirements.lock"), "rb") as f:
+        lock = hashlib.sha256(f.read()).hexdigest()
+    with open(os.path.join(root, "mocks.json")) as f:
+        return {"requirements_lock_sha256": lock, "mock_version": json.load(f)["version"]}
+
+
+def reusable(paths, spec, commit, harness):
+    """The verdicts of a committed recording (paths: its verdicts and its cases) that hold for spec's
+    cases, by name: those recorded at this commit by this oracle code over a case whose content, chip
+    facts and models' configuration hashes are unchanged."""
+    vb, cb = read_maybe_gz(paths[0]), read_maybe_gz(paths[1])
+    prov, old = json.loads(vb), json.loads(cb)
+    p = prov["provenance"]
+    why = None
+    if p.get("commit") != commit:
+        why = "recorded at %s, not %s" % (p.get("commit"), commit)
+    elif p.get("harness_sha256") != harness:
+        why = "recorded by other oracle code"
+    elif any(p.get(k) != v for k, v in environment().items()):
+        why = "recorded in another locked environment or under another manifest"
+    elif p.get("cases_sha256") != hashlib.sha256(cb).hexdigest():
+        why = "not recorded over the cases given with them"
+    if why:
+        print("record.py --reuse: no verdict reused, the committed ones were %s" % why, file=sys.stderr)
+        return {}
+
+    def key(doc, c):
+        return json.dumps([c, doc["chips"].get(c["chip"]), doc["models"].get(c["model"]), doc["models"].get(c.get("drafter"))], sort_keys=True)
+
+    was = {c["name"]: key(old, c) for c in old["cases"]}
+    by = {v["name"]: v for v in prov["verdicts"]}
+    return {c["name"]: by[c["name"]] for c in spec["cases"] if c["name"] in by and was.get(c["name"]) == key(spec, c)}
+
+
 _V = None
 _SPEC = None
 _MODELS = None
@@ -252,10 +317,12 @@ def _child(case):
 
 def main(argv):
     global _V, _SPEC, _MODELS
-    shard = None
+    shard = reuse = None
     if len(argv) == 6 and argv[0] == "--shard":
         i, n = (int(x) for x in argv[1].split("/"))
         shard, argv = (i, n), argv[2:]
+    elif len(argv) == 7 and argv[0] == "--reuse":
+        reuse, argv = argv[1:3], argv[3:]
     if len(argv) != 4:
         print(__doc__.split("Usage:", 1)[1].strip(), file=sys.stderr)
         return 2
@@ -275,21 +342,27 @@ def main(argv):
     _MODELS = tempfile.mkdtemp(prefix="agreement-models-")
     missing = materialize(catalog, fetched, sorted(_SPEC["models"]), _MODELS)
     _V = setup(src)
+    harness = harness_sha256()
     cases = [c for k, c in enumerate(_SPEC["cases"]) if (shard is None or k % shard[1] == shard[0])
              and c["model"] not in missing and c.get("drafter") not in missing]
+    kept = reusable(reuse, _SPEC, commit, harness) if reuse else {}
+    run = [c for c in cases if c["name"] not in kept]
+    if reuse:
+        print("record.py --reuse: %d of %d verdicts reused, %d cases to record" % (len(cases) - len(run), len(cases), len(run)), file=sys.stderr)
     jobs = int(os.environ.get("ORACLE_JOBS", "4"))
     ctx = multiprocessing.get_context("fork")
     with ctx.Pool(jobs, maxtasksperchild=1) as pool:
-        results = pool.map(_child, cases, chunksize=1)
+        results = {r["name"]: r for r in pool.map(_child, run, chunksize=1)}
     verdicts = []
-    for res in results:
+    for c in cases:
+        res = kept.get(c["name"]) or results[c["name"]]
         if "harness_error" in res:
             print("%s: %s" % (res["name"], res["harness_error"]), file=sys.stderr)
             return 1
         verdicts.append(res)
     shutil.rmtree(_MODELS, ignore_errors=True)
     doc = {"provenance": {"engine": "vllm", "commit": commit, "cases_sha256": hashlib.sha256(blob).hexdigest(),
-                          "no_configuration": missing, "replacements": REPLACEMENTS},
+                          "harness_sha256": harness, **environment(), "no_configuration": missing, "replacements": REPLACEMENTS},
            "verdicts": verdicts}
     if shard is not None:
         doc["shard"] = {"index": shard[0], "of": shard[1]}

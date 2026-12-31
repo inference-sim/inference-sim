@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/sim/workload"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 )
 
@@ -93,6 +94,34 @@ func TestRunCmd_ScenarioOffloadBlock(t *testing.T) {
 				t.Errorf("a 0-byte tier must be refused by the schema: err=%v\n%s", err, lastLines(stderr, 3))
 			}
 		})
+	}
+}
+
+// The CPU example uses 16-token GPU blocks. Four of them form a 64-token offload
+// chunk, while each hash still covers one GPU block.
+func TestRunCmd_ScenarioOffloadBlocksPerChunk(t *testing.T) {
+	const scenario = "cpu-tier.yaml"
+	dir := writeOffloadScenario(t, capExamplesDir, scenario, "  tiers:", "  connector_options: {blocks_per_chunk: 4}\n")
+	common := []string{"--scenario", scenario, "--num-instances", "1", "--seed", "42", "--horizon", "25000000"}
+	args := append([]string{"--num-requests", "8", "--rate", "4"}, common...)
+	prefix := filepath.Join(t.TempDir(), "trace")
+	run := capExampleRun(t, dir, append([]string{"run", "--trace-output", prefix}, args...)...)
+	if got := run.completed(); got != 8 {
+		t.Fatalf("run completed %d requests, want 8", got)
+	}
+	trace, err := workload.LoadTraceV2(prefix+".yaml", prefix+".csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := trace.Header.KVOffload; h == nil || h.BlocksPerChunk != 4 || h.BlockSize != 64 || h.TokensPerHash != 16 {
+		t.Fatalf("trace offload = %+v, want four 16-token blocks per chunk and one block per hash", h)
+	}
+	replay := append([]string{"replay", "--trace-header", prefix + ".yaml", "--trace-data", prefix + ".csv"}, common...)
+	if got := capExampleRun(t, dir, replay...); inv13View(t, got.stdout) != inv13View(t, run.stdout) {
+		t.Error("replaying the four-block chunks changed the run's results")
+	}
+	if stderr := capExampleFails(t, capExamplesDir, replay...); !strings.Contains(stderr, "conflicts with the kv_offload config recorded in the trace header") {
+		t.Errorf("replay with the default chunk width: %s", lastLines(stderr, 3))
 	}
 }
 

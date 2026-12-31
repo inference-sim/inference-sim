@@ -10,8 +10,9 @@ or pack() once a runner has written a directory:
     python3 -I oracle/goldengz.py pack <golden dir>...
 
 and python3 -I oracle/goldengz.py unpack <golden dir> <plain copy> gives a script that reads a
-golden directory itself (a runner's --check) a decompressed copy, and `cat <file>` prints one
-golden.
+golden directory itself (a runner's --check) a decompressed copy, `cat <file>` prints one
+golden, and `store <file>` stores standard input as <file> (a generator's output, such as
+fields.json).
 
 The runners are not edited to do it themselves: a golden records the sha256 of every oracle file
 its run executed (`oracle_inputs`), and check_goldens.py holds it to them, so a change to a runner
@@ -22,7 +23,7 @@ import io
 import json
 import os
 
-GZIP_MIN = 16000
+GZIP_MIN = 2000
 
 
 def exists(path: str) -> bool:
@@ -100,7 +101,13 @@ if __name__ == "__main__":
         unpack(sys.argv[2], sys.argv[3])
     elif len(sys.argv) == 3 and sys.argv[1] == "cat":
         sys.stdout.buffer.write(read_bytes(sys.argv[2]))
+    elif len(sys.argv) == 3 and sys.argv[1] == "store":
+        data = sys.stdin.buffer.read()
+        if not data:
+            sys.exit("goldengz: store %s: no input; the file is left as it was" % sys.argv[2])
+        store_bytes(sys.argv[2], data)
     else:
         sys.exit("usage: python3 -I oracle/goldengz.py pack <golden dir>...\n"
                  "       python3 -I oracle/goldengz.py unpack <golden dir> <plain copy>\n"
-                 "       python3 -I oracle/goldengz.py cat <golden file>")
+                 "       python3 -I oracle/goldengz.py cat <golden file>\n"
+                 "       python3 -I oracle/goldengz.py store <file> < data")

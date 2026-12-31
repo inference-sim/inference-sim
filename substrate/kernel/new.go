@@ -1110,6 +1110,11 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 
 	k.hostBytesPerSecond = k.optional(c, "host_link_bandwidth", true,
 		"no host-link rate, so an offload transfer is not capped at it") * 1e6
+	// Optional: a buffered-I/O offload transfer (a tier whose filesystem rejected O_DIRECT)
+	// needs the host page-cache copy rate. Absent, TierTimeBuffered returns the sentinel and
+	// the run refuses a direct_io: false tier at startup rather than pricing it as O_DIRECT.
+	k.pageCacheBytesPerSecond = k.optional(c, coefficient.HostPageCacheCopyRate, false,
+		"no host page-cache copy rate, so a buffered-I/O offload tier cannot be priced") * 1e6
 	k.moeImbalance = 1
 	if v := k.optional(c, "moe_routing_imbalance_median", moe,
 		"no measured routing imbalance, so experts are priced as evenly loaded"); v > 0 {
@@ -1130,6 +1135,9 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 		const rust = "host_admission_per_token_rust_frontend"
 		if c.Has(rust) {
 			k.admissionPerToken = time.Duration(c.ValueOr(rust, 0) * float64(time.Microsecond))
+		} else if why := refusalOf(c, rust); why != "" {
+			k.assume(rust, "refused", why+": the Rust frontend's admission is charged at "+
+				"the Python frontend's per-token rate")
 		} else {
 			k.assume(rust, "absent", "not in the scenario's coefficient sets: the Rust "+
 				"frontend's admission is charged at the Python frontend's per-token rate")
@@ -2840,8 +2848,10 @@ func (k *Kernel) buildProvenance(c *resolve.Coefficients) {
 			continue
 		}
 		// A tier the deployment does not offload to is admitted but unread; listing its eighteen
-		// entries on every scenario would dilute what the evidence summary counts (liftTiers).
-		if isOffloadTierEntry(name) && !k.tierEntries[name] {
+		// entries on every scenario would dilute what the evidence summary counts (liftTiers). The
+		// host page-cache copy rate is the same: a host property in the offload-tiers set, read only
+		// when the deployment offloads to a tier, so it is omitted when nothing offloads (#3142).
+		if (isOffloadTierEntry(name) || name == coefficient.HostPageCacheCopyRate) && !k.tierEntries[name] {
 			continue
 		}
 		k.origins = append(k.origins, kernel.CoefficientOrigin{
@@ -2893,16 +2903,61 @@ const KernelAssumptionSet = "blis-latency-kernel"
 // optional reads a coefficient the kernel can price without, returning zero when the
 // scenario's sets do not carry it. Where the deployment needs it, its absence is recorded as
 // an assumption, naming what is priced without it, so a registry that drops an entry moves
-// Evidence rather than silently cheapening the step.
+// Evidence rather than silently cheapening the step. An entry the sets carry for the
+// deployment and the lookup refused for what runs is recorded as refused, naming the entry,
+// what it is valid for and what runs, not as absent.
 func (k *Kernel) optional(c *resolve.Coefficients, name string, needed bool,
 	without string) float64 {
 	if c.Has(name) {
 		return c.ValueOr(name, 0)
 	}
-	if needed {
-		k.assume(name, "absent", "not in the scenario's coefficient sets: "+without)
+	if !needed {
+		return 0
 	}
+	if why := refusalOf(c, name); why != "" {
+		k.assume(name, "refused", why+": "+without)
+		return 0
+	}
+	k.assume(name, "absent", "not in the scenario's coefficient sets: "+without)
 	return 0
+}
+
+// refusalOf describes the entries of a name that the scenario's sets carry for the deployment
+// and the lookup refused, for the kernel implementations (VAL-8) or the engine-path code that
+// run, or "" when it refused none.
+func refusalOf(c *resolve.Coefficients, name string) string {
+	var out []string
+	for _, r := range c.Refused() {
+		if r.Entry.Name != name {
+			continue
+		}
+		prim := coefficient.PrimitiveOf(name)
+		running := "the engine reports no implementation of " + prim
+		switch {
+		case prim == "":
+			running = "its name prices no lowered primitive"
+		case len(r.Running) > 0:
+			running = prim + " runs " + coefficient.DescribeImpls(r.Running)
+		}
+		out = append(out, fmt.Sprintf("%s's entry is valid for %s, and %s (VAL-8)", r.Set,
+			coefficient.DescribeImpls(r.Entry.KernelImpls), running))
+	}
+	for _, r := range c.CodeRefused() {
+		if r.Entry.Name != name {
+			continue
+		}
+		path := coefficient.CodePathOf(name)
+		running := "the engine states no CodeID for the " + path + " path"
+		if r.Running != "" {
+			running = "the " + path + " path runs CodeID " + r.Running
+		}
+		out = append(out, fmt.Sprintf("%s's entry is valid for CodeID %s, and %s", r.Set,
+			coefficient.DescribeCodeIDs(r.Entry.CodeIDs), running))
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return "the scenario's coefficient sets carry it, refused for what runs: " + strings.Join(out, "; ")
 }
 
 // adoptRouting takes the run's cross-rank routing imbalance. moe_routing_imbalance_median

@@ -1,0 +1,178 @@
+kind: ModelGraph
+name: laguna-s-2.1-dflash
+derived_from:
+  format: hf_config_json
+  path: config.json
+  sha256: 6195643943c01daa06379a5ee7fce70d9535463bcc02e60733bcd9a9cd2ccda6
+  deriver_version: 1
+global:
+  hidden_size: 3072
+  vocab_size: 100352
+  tie_word_embeddings: false
+  weight_dtype: bf16
+  architecture: DFlashLagunaForCausalLM
+  positions:
+    length_keys:
+      max_position_embeddings: 1048576
+    model_type: laguna
+layer_kinds:
+- id: dflash_layer
+  nodes:
+  - op: Elementwise
+    role: input_norm
+  - op: GEMM
+    role: qkv_proj
+    n: 11264
+    k: 3072
+  - op: GEMM
+    role: g_proj
+    n: 72
+    k: 3072
+  - op: Elementwise
+    role: qk_norm_rope
+    bytes_per_token: 40960
+  - op: Attention
+    holds_engine_kv: true
+    kind: swa
+    n_q: 72
+    n_kv: 8
+    d_h: 128
+    window: 512
+  - op: GEMM
+    role: o_proj
+    n: 3072
+    k: 9216
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: mlp_gate_up
+    n: 24576
+    k: 3072
+  - op: GEMM
+    role: mlp_down
+    n: 3072
+    k: 12288
+  - op: AllReduce
+    role: mlp_out
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+- id: dflash_context
+  nodes:
+  - op: Elementwise
+    role: dflash_aux_hidden_norms
+    bytes_per_token: 73728
+  - op: GEMM
+    role: dflash_fc
+    n: 3072
+    k: 18432
+  - op: Elementwise
+    role: dflash_hidden_norm
+    bytes_per_token: 12288
+  - op: Elementwise
+    role: dflash_context_input_norms
+    bytes_per_token: 73728
+  - op: GEMM
+    role: dflash_context_kv
+    n: 12288
+    k: 3072
+  - op: Elementwise
+    role: dflash_context_kv_insert_0
+    bytes_per_token: 8192
+  - op: Elementwise
+    role: dflash_context_kv_insert_1
+    bytes_per_token: 8192
+  - op: Elementwise
+    role: dflash_context_kv_insert_2
+    bytes_per_token: 8192
+  - op: Elementwise
+    role: dflash_context_kv_insert_3
+    bytes_per_token: 8192
+  - op: Elementwise
+    role: dflash_context_kv_insert_4
+    bytes_per_token: 8192
+  - op: Elementwise
+    role: dflash_context_kv_insert_5
+    bytes_per_token: 8192
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+stack:
+  pattern:
+  - dflash_layer
+  repeat: 6
+head:
+- op: Elementwise
+  role: final_norm
+  bytes_per_token: 12288
+- op: GEMM
+  role: lm_head
+  n: 100352
+  k: 3072
+speculator:
+  method: dflash
+  num_spec_tokens: 1
+  drafting: parallel_block
+  shares_target_head: true
+  stack:
+    pattern:
+    - dflash_layer
+    repeat: 6
+  context_stack:
+    pattern:
+    - dflash_context
+    repeat: 1
+  head:
+  - op: Elementwise
+    role: dflash_final_norm
+    bytes_per_token: 12288
+  - op: GEMM
+    role: dflash_lm_head
+    n: 100352
+    k: 3072
+    aliases: head.lm_head
+  aux_hidden_state_layers:
+  - 2
+  - 11
+  - 20
+  - 30
+  - 39
+  - 48

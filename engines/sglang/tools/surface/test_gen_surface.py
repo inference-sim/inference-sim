@@ -5,6 +5,7 @@ Run: python3 -I tools/surface/test_gen_surface.py
 """
 
 import copy
+import gzip
 import io
 import json
 import os
@@ -976,7 +977,11 @@ class TestCommittedLists(unittest.TestCase):
     ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
     def load(self, rel):
-        with open(os.path.join(self.ROOT, rel), encoding="utf-8") as f:
+        p = os.path.join(self.ROOT, rel)
+        if not os.path.exists(p):  # committed gzipped, as <name>.gz (fields.json, SUB-13)
+            with gzip.open(p + ".gz", "rt", encoding="utf-8") as f:
+                return json.load(f)
+        with open(p, encoding="utf-8") as f:
             return json.load(f)
 
     def test_a_setting_is_modelled_in_the_surface_list_only_if_the_field_list_models_it(self):

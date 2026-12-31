@@ -16,8 +16,10 @@ import (
 // the Scheduler resolved (oracle/run_scheduler.py block_config): the groups, each group's block size and page, the
 // scheduler's block size (the LCM of the groups') and the hash block size (their GCD with prefix caching). The Go grouping, the
 // pool's bytes per block and the manager must resolve the same values. TestDifferentialAgainstVLLM holds the trace itself.
+// padded-pages-layers is the same pattern with a full layer's page the sliding page does not divide, which vLLM pads
+// (page_size_padded) rather than scaling its block size.
 func TestUnequalPagesGroupAsVLLMDoes(t *testing.T) {
-	for _, name := range []string{"gemma4-unequal-pages-layers"} {
+	for _, name := range []string{"gemma4-unequal-pages-layers", "padded-pages-layers"} {
 		t.Run(name, func(t *testing.T) {
 			var sc scenario
 			readJSON(t, filepath.Join("../../oracle/scenarios", name+".json"), &sc)

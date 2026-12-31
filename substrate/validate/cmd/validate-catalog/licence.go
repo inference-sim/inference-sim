@@ -30,12 +30,14 @@ import (
 // to accompany the file; each text is committed under licences/ with the URL it was read
 // from at a pinned revision and its SHA-256. An entry may also quote the attribution
 // sentence the licence requires in a notice file, which NOTICE must then carry verbatim.
+// The index records only these facts: which models need an entry, and under which licence,
+// is model.yaml's (licence.id), so an entry does not repeat the licence (X7).
 //
 // The check fails on:
 //   - a committed config.json whose licence is not on the allow-list;
 //   - a committed config.json under a licence other than Apache-2.0 with no index entry;
-//   - an index entry whose licence differs from model.yaml's, whose text file is missing
-//     or hashes differently, whose notice sentence is missing from its text or from
+//   - an index entry that restates the licence (model.yaml's licence.id owns it), whose
+//     text file is missing or hashes differently, whose notice sentence is missing from its text or from
 //     NOTICE, or that names no model with a committed config.json;
 //   - a file under licences/ that no entry names.
 
@@ -54,11 +56,10 @@ type licenceIndex struct {
 }
 
 type licenceEntry struct {
-	Model   string        `yaml:"model"`
-	Licence string        `yaml:"licence"`
-	Texts   []licenceText `yaml:"texts"`
-	Notice  string        `yaml:"notice"`
-	Note    string        `yaml:"note"`
+	Model  string        `yaml:"model"`
+	Texts  []licenceText `yaml:"texts"`
+	Notice string        `yaml:"notice"`
+	Note   string        `yaml:"note"`
 }
 
 type licenceText struct {
@@ -81,12 +82,15 @@ func loadIndex(root string) (map[string]licenceEntry, error) {
 	dec.KnownFields(true)
 	var ix licenceIndex
 	if err := dec.Decode(&ix); err != nil {
+		if strings.Contains(err.Error(), "field licence not found") {
+			return nil, fmt.Errorf("%w: an entry does not restate the licence; model.yaml's licence.id is its home (X7)", err)
+		}
 		return nil, err
 	}
 	out := map[string]licenceEntry{}
 	for i, e := range ix.Models {
-		if e.Model == "" || e.Licence == "" || len(e.Texts) == 0 {
-			return nil, fmt.Errorf("models[%d] needs model, licence and at least one text", i)
+		if e.Model == "" || len(e.Texts) == 0 {
+			return nil, fmt.Errorf("models[%d] needs model and at least one text", i)
 		}
 		if _, dup := out[e.Model]; dup {
 			return nil, fmt.Errorf("%s is listed twice", e.Model)
@@ -206,9 +210,6 @@ func validateLicences(r *reporter, root string, dirs []string, ids map[string]*m
 			bad = append(bad, fmt.Sprintf("%s lists the model, but it commits no config.json; remove the entry", indexFile))
 		}
 		if listed {
-			if entry.Licence != lic {
-				bad = append(bad, fmt.Sprintf("model.yaml records %s but %s lists %s", lic, indexFile, entry.Licence))
-			}
 			bad = append(bad, textProblems(root, entry, id, notice, texts, used)...)
 		}
 		for _, b := range bad {

@@ -22,7 +22,7 @@ import (
 //	     what onboards it.
 //	O2 - added as a catalog overlay, it runs on an engine exactly when its family's catalog member
 //	     runs on that engine, on an H200 with the support matrix's engine settings (the member at
-//	     tp 1, which it fits; the family at the smallest width the matrix found it fits): a family
+//	     tp 1, which it fits; the family at the smallest width the matrix search finds it fits): a family
 //	     that runs needs no code for a new member, and a member is not taken where its family is
 //	     refused.
 //	O3 - a fixture that runs completes every request and prices every step with a coefficient that
@@ -64,16 +64,20 @@ func onboardingRun(t *testing.T, r *matrixRunner, c matrixCell, overlay string) 
 	return matrixOutcome{ok: true, err: strings.Join(problems, "; ")}
 }
 
-// familyShape is the tensor width and block size the support matrix runs a catalog model at on an
-// H200 under an engine (the smallest that fits), or tp 1 where the matrix records none.
-func familyShape(t *testing.T, model, engine string) (tp, block int) {
+// familyShape is the tensor width and block size the support matrix's search settles a catalog
+// model at on an H200 under an engine (climb: the smallest that fits), computed here rather than
+// read from docs/support-matrix.tsv. A model the catalog does not hold, or whose climb ends at a
+// refusal no class names, has no shape and fails the test.
+func familyShape(t *testing.T, r *matrixRunner, model, engine string) (tp, block int) {
 	t.Helper()
-	for _, c := range readMatrixTSV(t) {
-		if c.Model == model && c.Engine == engine && c.Chip == "h200" && c.Mode == "agg" && !c.isRoCE() {
-			return c.TP, c.BlockSize
-		}
+	if !contains(matrixCatalogModels(t), model) {
+		t.Fatalf("family %s is not a catalog model, so it has no shape", model)
 	}
-	return 1, 16
+	c, o, known := r.climb(t, model, engine, matrixChipOf("h200"))
+	if !known {
+		t.Fatalf("family %s on %s has no shape: the climb ends at a refusal no class names: %s", model, engine, o.reason)
+	}
+	return c.TP, c.BlockSize
 }
 
 func TestCatalogOnboarding_ASyntheticMemberOfAFamilyRunsFromCatalogDataAlone(t *testing.T) {
@@ -108,7 +112,7 @@ func TestCatalogOnboarding_ASyntheticMemberOfAFamilyRunsFromCatalogDataAlone(t *
 		}
 		for _, engine := range matrixEngines {
 			t.Run(tiny+"/"+engine, func(t *testing.T) {
-				tp, block := familyShape(t, f.Family, engine)
+				tp, block := familyShape(t, r, f.Family, engine)
 				cell := matrixCell{Model: tiny, Engine: engine, Chip: "h200", Fabric: "ib-400g", Mode: "agg", TP: 1, BlockSize: block}
 				// O1
 				if o := onboardingRun(t, r, cell, ""); o.ok || !strings.Contains(o.reason, tiny) {

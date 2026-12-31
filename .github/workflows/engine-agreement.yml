@@ -74,13 +74,16 @@ jobs:
           diff = sorted(n for n in set(a) | set(b) if a.get(n) != b.get(n))
           for n in diff[:40]:
               print("%s: committed %s, fresh %s" % (n, a.get(n), b.get(n)))
-          sys.exit("%d verdicts differ: re-record them" % len(diff) if diff or committed["provenance"] != fresh["provenance"] else 0)
+          # harness_sha256 names the oracle code that recorded the verdicts (record.py --reuse reads it); the
+          # verdicts, not the code that wrote them, are what must still hold.
+          prov = lambda d: {k: v for k, v in d["provenance"].items() if k != "harness_sha256"}
+          sys.exit("%d verdicts differ: re-record them" % len(diff) if diff or prov(committed) != prov(fresh) else 0)
           PY
 
   # vLLM's verdicts at the pin (the engine's commit, vllm-engine-source), as for SGLang.
   verdicts-vllm:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150  # about 100 minutes for the 14,325 cases at the pin
     defaults:
       run:
         working-directory: engines/vllm
@@ -118,5 +121,8 @@ jobs:
           diff = sorted(n for n in set(a) | set(b) if a.get(n) != b.get(n))
           for n in diff[:40]:
               print("%s: committed %s, fresh %s" % (n, a.get(n), b.get(n)))
-          sys.exit("%d verdicts differ: re-record them" % len(diff) if diff or committed["provenance"] != fresh["provenance"] else 0)
+          # harness_sha256 names the oracle code that recorded the verdicts (record.py --reuse reads it); the
+          # verdicts, not the code that wrote them, are what must still hold.
+          prov = lambda d: {k: v for k, v in d["provenance"].items() if k != "harness_sha256"}
+          sys.exit("%d verdicts differ: re-record them" % len(diff) if diff or prov(committed) != prov(fresh) else 0)
           PY

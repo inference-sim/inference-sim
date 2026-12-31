@@ -385,3 +385,43 @@
     milestone: 5
   note: >-
     Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-V1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v11.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-V2
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v11.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-V3
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v11.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-V4
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v11.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).

@@ -6,11 +6,44 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
+	"slices"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/engines/vllm/core/metrics"
 	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/enginetest"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
+
+// Admission can be in a different bin from the first token. A transfer counts in
+// the latter bin, and a request forgotten before its first token contributes none.
+func TestServerSeriesSplitsTransfersAtFirstOutput(t *testing.T) {
+	e := &Engine{metrics: metrics.New(nil)}
+	e.EnableServerSeries(10)
+	advance := func(at int64, st metrics.Step) {
+		before := e.series.counts(e.metrics)
+		parts := e.metrics.Step(st)
+		e.series.record(at, before, e.metrics, parts)
+	}
+	advance(1, metrics.Step{Admitted: []metrics.Admission{
+		{ID: "a", PromptTokens: 24, Connector: true, External: 12, ExternalBySource: map[string]int{"host": 8, "disk": 4}},
+		{ID: "b", PromptTokens: 10, Connector: true, External: 3, ExternalBySource: map[string]int{"p2p": 3}},
+		{ID: "c", PromptTokens: 10, Connector: true, External: 2, ExternalBySource: map[string]int{"external_unspecified": 2}},
+		{ID: "lost", PromptTokens: 10, Connector: true, External: 9, ExternalBySource: map[string]int{"disk": 9}},
+	}})
+	advance(10, metrics.Step{FirstTokens: []string{"a", "b"}, Forgotten: []string{"lost"}})
+	advance(29, metrics.Step{FirstTokens: []string{"c"}})
+	b := e.series.output("instance", 30, 4)
+	if !slices.Equal(b.PromptTokensExternalKVTransfer, []int64{0, 15, 2, 0}) {
+		t.Fatalf("external transfers %v", b.PromptTokensExternalKVTransfer)
+	}
+	for src, want := range map[string][]int64{
+		"host": {0, 8, 0, 0}, "disk": {0, 4, 0, 0}, "p2p": {0, 3, 0, 0}, "external_unspecified": {0, 0, 2, 0},
+	} {
+		if got := b.PromptTokensExternalKVTransferBySource[src]; !slices.Equal(got, want) {
+			t.Errorf("%s bins = %v, want %v", src, got, want)
+		}
+	}
+}
 
 // snapshotting records the engine's Snapshot after every Complete, at the step's end.
 type snapshotting struct {

@@ -6,31 +6,36 @@ import (
 )
 
 // TestSimpleCPUOffload_ConfigValidation drives the engine build path for a SimpleCPUOffloadConnector
-// block through buildOffload -> buildSimpleCPUOffload. A malformed config is refused by name; a
-// valid one validates and then reports the gated engine-wiring boundary (#2604 / #3114) rather than
-// a flat "not modelled" refusal.
+// block through buildConnectors -> buildSimpleOffload (#2604 / #3114). The connector is now wired
+// through the engine (simpleoffloadworker.go): a valid config BUILDS (no error, the live run is no
+// longer refused); a malformed one is refused by name.
 func TestSimpleCPUOffload_ConfigValidation(t *testing.T) {
 	const ok = "kv_offload: {connector: SimpleCPUOffloadConnector, cpu_bytes: 819200, bytes_per_block: 4096}\n"
 	cases := []struct {
 		name  string
 		block string
-		want  string
+		want  string // "" means the config must build without error
 	}{
-		{"valid cpu backend reaches the gated boundary", ok, "not yet wired"},
-		// cpu_bytes_to_use is OPTIONAL (vLLM defaults it to 8 GiB), so an unstated cpu_bytes is NOT
-		// refused — it defaults and reaches the gated boundary (jgchn review, #3117).
-		{"unstated cpu_bytes defaults (not refused)", "kv_offload: {connector: SimpleCPUOffloadConnector, bytes_per_block: 4096}\n", "not yet wired"},
+		{"valid cpu backend builds", ok, ""},
+		// cpu_bytes_to_use is OPTIONAL (vLLM defaults it to 8 GiB), so an unstated cpu_bytes builds.
+		{"unstated cpu_bytes defaults", "kv_offload: {connector: SimpleCPUOffloadConnector, bytes_per_block: 4096}\n", ""},
 		{"missing bytes_per_block refused", "kv_offload: {connector: SimpleCPUOffloadConnector, cpu_bytes: 819200}\n", "bytes_per_block must be stated"},
 		{"unknown backend refused", "kv_offload: {connector: SimpleCPUOffloadConnector, cpu_bytes: 819200, bytes_per_block: 4096, kv_offload_backend: bogus}\n", "want cpu or disk"},
-		// disk_capacity_bytes is OPTIONAL too (vLLM defaults it to 100 GiB), so an unstated one
-		// defaults and reaches the gated boundary rather than being refused.
-		{"disk without capacity defaults (not refused)", "kv_offload: {connector: SimpleCPUOffloadConnector, cpu_bytes: 819200, bytes_per_block: 4096, kv_offload_backend: disk}\n", "not yet wired"},
-		{"disk with capacity reaches the gated boundary", "kv_offload: {connector: SimpleCPUOffloadConnector, cpu_bytes: 819200, bytes_per_block: 4096, kv_offload_backend: disk, disk_capacity_bytes: 107374182400}\n", "not yet wired"},
-		{"all simple extras parse", "kv_offload: {connector: SimpleCPUOffloadConnector, cpu_bytes: 819200, bytes_per_block: 4096, lazy_offload: true, canonical_kv: true, cpu_bytes_to_use_per_rank: 819200, num_cpu_blocks: 50}\n", "not yet wired"},
+		// The disk backend needs a device class to price its transfers; an engine block stating the
+		// backend without disk_device_class is refused by name (a scenario supplies it via offloadOf).
+		{"disk without device class refused", "kv_offload: {connector: SimpleCPUOffloadConnector, cpu_bytes: 819200, bytes_per_block: 4096, kv_offload_backend: disk, disk_capacity_bytes: 107374182400}\n", "disk_device_class must be stated"},
+		{"disk with device class builds", "kv_offload: {connector: SimpleCPUOffloadConnector, cpu_bytes: 819200, bytes_per_block: 4096, kv_offload_backend: disk, disk_capacity_bytes: 107374182400, disk_device_class: nvme_gen4_local}\n", ""},
+		{"all simple extras build", "kv_offload: {connector: SimpleCPUOffloadConnector, cpu_bytes: 819200, bytes_per_block: 4096, lazy_offload: true, cpu_bytes_to_use_per_rank: 819200, num_cpu_blocks: 50}\n", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := buildErr(t, tc.block)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("err = %v, want build to succeed", err)
+				}
+				return
+			}
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want one containing %q", err, tc.want)
 			}

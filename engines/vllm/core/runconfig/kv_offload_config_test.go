@@ -307,6 +307,21 @@ func TestKVOffloadConfig_CPUTierHoldsWholeChunks(t *testing.T) {
 	}
 }
 
+// A chunk can fit in int64 tokens while its bytes overflow. It still cannot
+// fit in the CPU budget, even if the product would wrap to zero or one block.
+func TestKVOffloadConfig_OversizedChunksDoNotFit(t *testing.T) {
+	c := KVOffloadConfig{Enabled: true, CPUBytesToUse: 1 << 30, PerBlockBytes: 1 << 20, BlocksPerChunk: 1024}
+	if got := c.CPUChunkCapacity(); got != 1 {
+		t.Fatalf("exact fit: got %d chunks, want 1", got)
+	}
+	for _, blocks := range []int64{1025, 1<<44 + 1, 1 << 44} {
+		c.BlocksPerChunk = blocks
+		if err := c.CheckFitsOneChunk(); err == nil || !strings.Contains(err.Error(), "blocks_per_chunk") {
+			t.Errorf("%d blocks: got %v, want a refusal naming blocks_per_chunk", blocks, err)
+		}
+	}
+}
+
 // Each worker's slot of a CPU chunk is rounded up to the page, BLOCK_SIZE_ALIGNMENT, before the
 // budget is divided (vllm/v1/kv_offload/cpu/spec.py:199-211@3b3ffc97): a 5000-byte block at one
 // block a chunk takes 8192 bytes per worker, so 4 workers' copies take 32768 a chunk and 100000

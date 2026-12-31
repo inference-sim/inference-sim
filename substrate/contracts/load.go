@@ -30,6 +30,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/routertable"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/routing"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/stewardship"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
 )
 
@@ -208,6 +209,35 @@ func ParseRouterEntry(path string, data []byte) (*routertable.Entry, error) {
 	}
 	e.Name = stem(path)
 	return &e, nil
+}
+
+// LoadStewardshipRecord reads a stewardship record (LIF-8). It does not validate; call Validate.
+func LoadStewardshipRecord(path string) (*stewardship.Record, error) {
+	return loadFile(path, ParseStewardshipRecord)
+}
+
+// ParseStewardshipRecord decodes a stewardship record from data.
+func ParseStewardshipRecord(path string, data []byte) (*stewardship.Record, error) {
+	var r stewardship.Record
+	if err := decodeStrictBytes(path, data, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// LoadMeasurementSpace reads one version of a measurement space (D12). It does not validate;
+// call Validate.
+func LoadMeasurementSpace(path string) (*stewardship.Space, error) {
+	return loadFile(path, ParseMeasurementSpace)
+}
+
+// ParseMeasurementSpace decodes a measurement space from data.
+func ParseMeasurementSpace(path string, data []byte) (*stewardship.Space, error) {
+	var s stewardship.Space
+	if err := decodeStrictBytes(path, data, &s); err != nil {
+		return nil, err
+	}
+	return &s, nil
 }
 
 // LoadCoefficientSet reads a coefficient set from blis-registry.

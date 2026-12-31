@@ -51,7 +51,7 @@ two margins of the simulator's predicted relation exceeds the bound, strictly; `
 withholds it from any pair with an estimated point. Versions 1 and 2 load, and certify nothing. The writer
 computes the bounds in the same fit as the models (`frontfit.py --add-certification DIR --base POINTER` adds them to a version 2 artifact
 and changes no model). Its test, `certify_test.go`, holds the decisions to those of the analysis that defined
-them (`substrate/decision/testdata/certify/parity.json`, written by that analysis's own code).
+them (`substrate/decision/testdata/certify/parity.json.gz`, written by that analysis's own code).
 
 ### The case context
 

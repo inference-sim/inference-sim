@@ -144,3 +144,55 @@ func TestDockerfileGoVersionArgParser(t *testing.T) {
 		}
 	}
 }
+
+// The binary refuses to start unless it carries module build information (cmd/blismain checkPins),
+// and `go build` records none for a file list: `go build main.go` builds outside the module. The
+// release image therefore builds the main package, `.`. The release images of v0.26.1 to v0.26.3
+// were built from `main.go` and exited at start-up with "the binary carries no module build
+// information" (#3074 added the check; nothing in CI ran the image's binary).
+
+// goBuildRe captures the arguments of each `go build` command in a Dockerfile line.
+var goBuildRe = regexp.MustCompile(`go build\b([^\n]*)`)
+
+// dockerfileBuildsAPackage reports whether every `go build` in dockerfile ends with a package
+// pattern (`.` or `./...`) rather than a .go file list.
+func dockerfileBuildsAPackage(dockerfile string) bool {
+	builds := goBuildRe.FindAllStringSubmatch(dockerfile, -1)
+	if len(builds) == 0 {
+		return false
+	}
+	for _, b := range builds {
+		fields := strings.Fields(b[1])
+		if len(fields) == 0 {
+			return false
+		}
+		last := fields[len(fields)-1]
+		if strings.HasSuffix(last, ".go") || !strings.HasPrefix(last, ".") {
+			return false
+		}
+	}
+	return true
+}
+
+func TestDockerfileBuildsThePackageNotAFileList(t *testing.T) {
+	t.Parallel()
+	if !dockerfileBuildsAPackage(readRepoFile(t, "Dockerfile")) {
+		t.Error("Dockerfile must `go build ... -o /blis .` (the main package): a file such as main.go builds outside the module, and the binary then refuses to start for want of module build information")
+	}
+}
+
+func TestDockerfileBuildsAPackageParser(t *testing.T) {
+	t.Parallel()
+	cases := map[string]bool{
+		"RUN CGO_ENABLED=0 go build -trimpath -ldflags=\"-s -w\" -o /blis .\n": true,
+		"RUN go build -o /blis ./...\n":                                        true,
+		"RUN go build -o /blis main.go\n":                                      false, // a file list: no module build information
+		"RUN go build -o /blis\n":                                              false, // output flag only, no pattern
+		"FROM alpine\n":                                                        false, // no go build at all
+	}
+	for in, want := range cases {
+		if got := dockerfileBuildsAPackage(in); got != want {
+			t.Errorf("dockerfileBuildsAPackage(%q) = %v, want %v", in, got, want)
+		}
+	}
+}

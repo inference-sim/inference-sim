@@ -12,6 +12,12 @@ func TestRouterInputs(t *testing.T) {
 		wantErr string // substring of the problem; "" = valid
 	}{
 		{"no router block", func(*Deployment) {}, ""},
+		{"zero gateway rate", func(d *Deployment) {
+			d.Router = &Router{Environment: &RouterEnvironment{GatewayLatencyPer1KTokensUs: new(int64(0))}}
+		}, ""},
+		{"negative gateway rate", func(d *Deployment) {
+			d.Router = &Router{Environment: &RouterEnvironment{GatewayLatencyPer1KTokensUs: new(int64(-1))}}
+		}, "router.environment.gateway_latency_per_1k_tokens_us"},
 		{"full router block", func(d *Deployment) {
 			d.Router = &Router{
 				EPPFlags:             []string{"--pool-name=llama", "--refresh-metrics-interval=50ms"},

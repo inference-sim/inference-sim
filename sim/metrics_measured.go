@@ -117,9 +117,12 @@ type MeasuredMetrics struct {
 	ContextOverflowRequests   int `json:"context_overflow_requests"`
 	FailedRequests            int `json:"failed_requests"`
 
-	// Prompt tokens the offload tier supplied over prompt tokens queried, measured
-	// requests' admissions only (cache_hit_rate in the file is the same population).
-	CPUTierHitRate float64 `json:"cpu_tier_hit_rate"`
+	// Shares of measured prompt tokens queried, with the same denominator as cache_hit_rate.
+	// The CPU rate counts only hits served by the host.
+	CPUTierHitRate                 float64 `json:"cpu_tier_hit_rate"`
+	DiskTierHitRate                float64 `json:"disk_tier_hit_rate"`
+	P2PTierHitRate                 float64 `json:"p2p_tier_hit_rate"`
+	ExternalUnspecifiedTierHitRate float64 `json:"external_unspecified_tier_hit_rate"`
 
 	GatewayQueueDelayMeanMs float64 `json:"gateway_queue_delay_mean_ms"`
 	GatewayQueueDelayP90Ms  float64 `json:"gateway_queue_delay_p90_ms"`
@@ -449,8 +452,12 @@ func (m *Metrics) buildMeasured() (MeasuredMetrics, measuredLatencies) {
 	}
 
 	if q := m.MeasuredPrefixCacheQueryTokens; q > 0 {
-		lat.cacheHitRate = float64(m.MeasuredPrefixCacheHitTokens) / float64(q)
-		out.CPUTierHitRate = float64(m.MeasuredCPUTierHitTokens) / float64(q)
+		hits := m.MeasuredCacheHits
+		lat.cacheHitRate = float64(hits.Device) / float64(q)
+		out.CPUTierHitRate = float64(hits.Host) / float64(q)
+		out.DiskTierHitRate = float64(hits.Disk) / float64(q)
+		out.P2PTierHitRate = float64(hits.P2P) / float64(q)
+		out.ExternalUnspecifiedTierHitRate = float64(hits.ExternalUnspecified) / float64(q)
 	}
 	out.KVCapacityTokensPerReplica = m.KVCapacityTokensPerReplica
 	return out, lat

@@ -4,6 +4,7 @@ package sglang
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 
@@ -262,8 +263,14 @@ type PoolInput struct {
 	// one group's, on one GPU: the request limit is divided over the groups (resolve_max_num_reqs,
 	// mem_cache/kv_cache_configurator.py:3439-3450@c4af57ff) and the memory is the GPU's own. Zero reads as one.
 	AttnDPSize int
+	// EagleFullCellBytes is the full pool's bytes per token when EAGLE charges
+	// the draft layers at the target's width. Zero uses the kernel's cell.
+	EagleFullCellBytes int64
 	// Mamba is a hybrid model whose states live in the radix cache; nil is any other model.
 	Mamba *MambaPoolInput
+	// SWA is a hybrid sliding-window model, whose pools HybridSWAPoolConfigurator splits between its full
+	// and its sliding-window layers; nil is any other model.
+	SWA *cache.HybridSWA
 }
 
 // MambaPoolInput is what sizes the state pool of a hybrid model (_handle_max_mamba_cache,
@@ -302,14 +309,29 @@ func PoolPlan(k kernel.Kernel, in PoolInput) (Runtime, error) {
 	if err != nil {
 		return Runtime{}, err
 	}
-	// The per-token cell: the kernel's variable bytes over a page-aligned span, so a model whose
-	// bytes come in pages is not rounded to zero.
-	cell := KVCellBytes(k)
+	// The default and hybrid SWA configurators both size EAGLE's full layers
+	// at the target width (model_executor/pool_configurator.py:314-378,912-919@c4af57ff).
+	cell := in.EagleFullCellBytes
+	if cell == 0 {
+		cell = KVCellBytes(k)
+	}
 	if m := in.Mamba; m != nil {
+		if in.SWA != nil {
+			return Runtime{}, fmt.Errorf("sglang: a hybrid model with both recurrent and sliding-window layers is not modelled (inference-sim/inference-sim#2359)")
+		}
 		return hybridPoolPlan(k, in, *m, budget, cell)
 	}
-	tokens, err := cache.TokenCapacity(budget, cell, in.PageSize, in.MaxTotalTokens, in.ContextLen)
-	if err != nil {
+	var tokens int
+	if s := in.SWA; s != nil {
+		// The configurator adds the SWA pool's share to the full layers' cell. The SWA pool's own token count
+		// bounds no allocation here: the SWA allocator is not modelled (inference-sim/inference-sim#2343).
+		if tokens, _, err = cache.HybridSWATokenCapacity(budget, cell, *s, in.PageSize, in.MaxTotalTokens); err != nil {
+			return Runtime{}, err
+		}
+		if s.RequestCap == 0 {
+			cell = int64(math.Ceil(float64(cell) + s.Ratio*float64(s.SWACellBytes)))
+		}
+	} else if tokens, err = cache.TokenCapacity(budget, cell, in.PageSize, in.MaxTotalTokens, in.ContextLen); err != nil {
 		return Runtime{}, err
 	}
 	reqs := cache.MaxNumReqs(tokens, in.ContextLen, in.MaxRunningRequests, in.AttnDPSize)
@@ -390,8 +412,8 @@ func hybridPoolPlan(k kernel.Kernel, in PoolInput, m MambaPoolInput, budget int6
 }
 
 // KVCellBytes is the KV bytes of one token on a rank: the kernel's variable bytes over a page-aligned
-// span, so a model whose bytes come in pages is not rounded to zero. The pool is sized from it, and a
-// P/D node's WRITE is priced from it.
+// span, so a model whose bytes come in pages is not rounded to zero. A P/D WRITE carries the
+// drafter's actual rows even when the pool configurator sizes them at the target's width.
 func KVCellBytes(k kernel.Kernel) int64 {
 	const span = 4096
 	return (k.SequenceVariableBytes(span) + span - 1) / span

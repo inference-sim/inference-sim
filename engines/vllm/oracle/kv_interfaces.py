@@ -52,26 +52,45 @@ class Monitor:
 
     def __init__(self):
         from vllm.v1.kv_offload.base import OffloadingManager
-        from vllm.v1.kv_offload.cpu.manager import CPUOffloadingManager
         from vllm.v1.kv_offload.cpu.policies.base import CachePolicy
+        from vllm.v1.kv_offload.cpu.policies.arc import ARCCachePolicy
         from vllm.v1.kv_offload.cpu.policies.lru import LRUCachePolicy
-        from vllm.v1.kv_offload.cpu.spec import CPUOffloadingSpec
-        from vllm.v1.kv_offload.tiering.manager import CPUPrimaryTierOffloadingManager, TieringOffloadingManager
-        from vllm.v1.kv_offload.tiering.spec import TieringOffloadingSpec
+
+        # The manager, spec and tiering classes pull in vllm.distributed and vllm.config, which need
+        # the pinned CUDA torch; the policy classes and the base manager interface do not. CI has the
+        # pinned wheel, so every class imports and every interface is monitored. A policy-alone run on
+        # another toolchain (driving ARCCachePolicy or LRUCachePolicy directly, drive_kv_interfaces.py)
+        # records the policy interface with only these; the manager/spec classes are left unregistered,
+        # which an empty manager/spec trace then makes visible rather than hiding.
+        manager_classes = [OffloadingManager]
+        spec_classes: list = []
+        try:
+            from vllm.v1.kv_offload.cpu.manager import CPUOffloadingManager
+            from vllm.v1.kv_offload.cpu.spec import CPUOffloadingSpec
+            from vllm.v1.kv_offload.tiering.manager import (
+                CPUPrimaryTierOffloadingManager,
+                TieringOffloadingManager,
+            )
+            from vllm.v1.kv_offload.tiering.spec import TieringOffloadingSpec
+
+            manager_classes += [CPUOffloadingManager, CPUPrimaryTierOffloadingManager, TieringOffloadingManager]
+            spec_classes += [CPUOffloadingSpec, TieringOffloadingSpec]
+        except ImportError:
+            pass
 
         self.trace = {"spec": [], "manager": [], "policy": []}
         self.codes = {}  # code object -> (interface, method)
-        for cls in (OffloadingManager, CPUOffloadingManager, CPUPrimaryTierOffloadingManager, TieringOffloadingManager):
+        for cls in manager_classes:
             for name in MANAGER_METHODS:
                 f = cls.__dict__.get(name)
                 if callable(f) and hasattr(f, "__code__"):
                     self.codes[f.__code__] = ("manager", name)
-        for cls in (CachePolicy, LRUCachePolicy):
+        for cls in (CachePolicy, LRUCachePolicy, ARCCachePolicy):
             for name in POLICY_METHODS:
                 f = cls.__dict__.get(name)
                 if callable(f) and hasattr(f, "__code__"):
                     self.codes[f.__code__] = ("policy", name)
-        for cls in (CPUOffloadingSpec, TieringOffloadingSpec):
+        for cls in spec_classes:
             f = cls.__dict__.get("get_manager")
             if f is not None:
                 self.codes[f.__code__] = ("spec", "get_manager")
@@ -153,6 +172,12 @@ class Monitor:
                 groups = [list(g) for g in a["key_groups"]]
                 out["groups"] = [self.keys(g) for g in groups]
                 out["positions"] = self.positions(a["req_context"], [k for g in groups for k in g])
+                # ARC tells a store (insertion-only) from a frequency hit (reused), so it needs both
+                # sets to replay; the LRU policy ignores them. Recorded only for ARC, so existing LRU
+                # traces stay byte-identical.
+                if type(a["self"]).__name__ == "ARCCachePolicy":
+                    out["insertion_only"] = sorted(self.keys(a["insertion_only_keys"]))
+                    out["reused"] = sorted(self.keys(a["reused_keys"]))
             elif m == "evict":
                 out["n"], out["protected"] = int(a["n"]), sorted(self.keys(a["protected"]))
         else:

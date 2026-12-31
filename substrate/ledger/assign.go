@@ -18,6 +18,8 @@ type Assigner struct {
 	legacy   *LegacyMap
 	// sides gives each role key that holds legacy units the side its new units take.
 	sides map[string]Side
+	// stewarded gives the chip of each stewarded source (D12).
+	stewarded map[string]string
 }
 
 // RoleKeyFunc returns the role key of a unit's identity, for one source.
@@ -34,7 +36,7 @@ func NewAssigner(cfg *Config, legacy *LegacyMap, roleKeys map[string]RoleKeyFunc
 	if err != nil {
 		return nil, err
 	}
-	a := &Assigner{seed: seed, rules: cfg.Rules, roleKeys: roleKeys, legacy: legacy, sides: map[string]Side{}}
+	a := &Assigner{seed: seed, rules: cfg.Rules, roleKeys: roleKeys, legacy: legacy, sides: map[string]Side{}, stewarded: cfg.stewarded}
 	if legacy != nil {
 		for rk, side := range legacy.RoleKeySides {
 			a.sides[rk] = side
@@ -58,40 +60,57 @@ func (a *Assigner) LegacySide(source string, u *Unit) (Side, bool) {
 }
 
 // Role returns a unit's role, or RoleNone for a unit its rule leaves out. A unit on a legacy side keeps that side, and the draw chooses
-// within it with the side's cut-point. Any other unit is drawn with the source's cut-points.
+// within it with the side's cut-point. Any other unit is drawn with the source's cut-points. A
+// stewarded source's unit whose key draws held or anchor takes no role (ReasonNotProspective).
 func (a *Assigner) Role(source string, u *Unit) (Role, error) {
+	r, _, err := a.assign(source, u)
+	return r, err
+}
+
+// assign is Role, with the reason a stewarded unit takes no role.
+func (a *Assigner) assign(source string, u *Unit) (Role, string, error) {
 	rule, ok := a.rules[source]
 	if !ok {
-		return "", fmt.Errorf("source %q has no cut-points in ledger.yaml", source)
+		return "", "", fmt.Errorf("source %q has no cut-points in ledger.yaml", source)
 	}
 	if rule.leftOut(u.UnitID) {
-		return RoleNone, nil
+		return RoleNone, "", nil
 	}
 	rkf, ok := a.roleKeys[source]
+	if chip, stewarded := a.stewarded[source]; stewarded {
+		rkf, ok = StewardedRoleKey(chip), true
+	}
 	if !ok {
-		return "", fmt.Errorf("source %q has no role-key rule in this build", source)
+		return "", "", fmt.Errorf("source %q has no role-key rule in this build", source)
 	}
 	rk, err := rkf(u.Identity)
 	if err != nil {
-		return "", fmt.Errorf("unit %s: %w", u.UnitID, err)
+		return "", "", fmt.Errorf("unit %s: %w", u.UnitID, err)
 	}
 	msg, err := Canonical(rk)
 	if err != nil {
-		return "", fmt.Errorf("unit %s: role key: %w", u.UnitID, err)
+		return "", "", fmt.Errorf("unit %s: role key: %w", u.UnitID, err)
 	}
 	if id := hashHex(msg); id != u.RoleKey {
-		return "", fmt.Errorf("unit %s: role_key %s is not the hash of its role key (%s)", u.UnitID, u.RoleKey, id)
+		return "", "", fmt.Errorf("unit %s: role_key %s is not the hash of its role key (%s)", u.UnitID, u.RoleKey, id)
 	}
 	d := a.seed.Draw(msg)
 	side, legacy := a.LegacySide(source, u)
-	if !legacy {
-		return rule.CutPoints.Role(d)
+	cp := rule.CutPoints
+	if legacy {
+		if cp, ok = rule.Legacy[side]; !ok {
+			return "", "", fmt.Errorf("source %q has no cut-points for legacy side %s", source, side)
+		}
 	}
-	cp, ok := rule.Legacy[side]
-	if !ok {
-		return "", fmt.Errorf("source %q has no cut-points for legacy side %s", source, side)
+	r, err := cp.Role(d)
+	if err != nil {
+		return "", "", err
 	}
-	return cp.Role(d)
+	// No grid is drawn yet (D12), so no stewarded unit is prospective.
+	if _, stewarded := a.stewarded[source]; stewarded && (r == RoleHeld || r == RoleAnchor) {
+		return RoleNone, ReasonNotProspective, nil
+	}
+	return r, "", nil
 }
 
 // Published is one of the two lists the release job writes: fit.yaml or anchor.yaml under

@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "eb0f3ae6c26b71f9670b8d30abe774855c10e801bb0fb005310c2a7b0441d091",
-      "combined_hash": "eb0f3ae6c26b71f9670b8d30abe774855c10e801bb0fb005310c2a7b0441d091"
+      "hash": "left out by the byte gate (X6)",
+      "combined_hash": "left out by the byte gate (X6)"
     },
     "registry": {
       "source": "path",
-      "hash": "4bf91c65e3b4e9341c67933a531ee49560336943df4c4be7e98b15e6feca56b1",
-      "combined_hash": "4bf91c65e3b4e9341c67933a531ee49560336943df4c4be7e98b15e6feca56b1"
+      "hash": "left out by the byte gate (X6)",
+      "combined_hash": "left out by the byte gate (X6)"
     },
     "released_data": false,
     "build": "unreleased"
@@ -917,15 +917,7 @@
         }
       ]
     },
-    "unread_files": [
-      "acceptance/inferencex-golden-al.yaml",
-      "acceptance/internal-deployment-measurements.yaml",
-      "acceptance/reflection-beam-dflash2.yaml",
-      "coefficients/cost-model-collectives-inferencex.yaml",
-      "coefficients/cost-model-fabric.yaml",
-      "coefficients/cost-model-offload-tiers.yaml",
-      "routing/servingstudio-dsv41-flash.yaml"
-    ]
+    "unread_files": ["left out by the byte gate (X6)"]
   },
   "input": {
     "scenario": {
@@ -2226,9 +2218,13 @@
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.24815244343651097,
         "decode_step_mean_ms": 19.772406866325785,
+        "device_tier_hit_rate": 0,
+        "disk_tier_hit_rate": 0,
         "engine_admissions": 30,
+        "external_unspecified_tier_hit_rate": 0,
         "gateway_queue_delay_mean_ms": 0,
         "gateway_queue_delay_p90_ms": 0,
+        "host_tier_hit_rate": 0,
         "in_flight_requests_max": 26,
         "in_flight_requests_mean": 11.345502361749668,
         "kv_allocation_failures": 0,
@@ -2238,9 +2234,17 @@
         "measured_context_overflow_requests": 0,
         "measured_failed_requests": 0,
         "mfu": 0.001484059232889727,
+        "p2p_tier_hit_rate": 0,
         "preemption_rate": 0,
         "preemptions": 0,
         "prefill_busy_share": 0.018492578673020153,
+        "prompt_tokens_cached_by_source": {
+          "device": 0,
+          "disk": 0,
+          "external_unspecified": 0,
+          "host": 0,
+          "p2p": 0
+        },
         "scheduling_delay_p99_ms": 16.31304,
         "simulated_duration_s": 28.060773,
         "step_interval_mean_ms": 23.587237652922518,

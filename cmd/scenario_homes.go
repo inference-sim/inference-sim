@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
+	"github.com/inference-sim/inference-sim/sim/check"
 	"github.com/inference-sim/inference-sim/substrate/contracts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginconfig"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -26,9 +27,11 @@ import (
 // input.deployment, which is the whole document, and not as options.
 var scenarioHomeFlags = map[string]string{
 	"num-instances": "pools.instances", "prefill-instances": "pools.instances", "decode-instances": "pools.instances",
-	"gateway-latency": "router.environment.gateway_latency_us", "epp-scrape-jitter": "router.environment.scrape_jitter_us",
-	"kv-event-delay": "router.environment.kv_event_delay_us",
-	"policy-config":  "control_loops", "lora-config": "adapters",
+	"gateway-latency":               "router.environment.gateway_latency_us",
+	"gateway-latency-per-1k-tokens": "router.environment.gateway_latency_per_1k_tokens_us",
+	"epp-scrape-jitter":             "router.environment.scrape_jitter_us",
+	"kv-event-delay":                "router.environment.kv_event_delay_us",
+	"policy-config":                 "control_loops", "lora-config": "adapters",
 }
 
 // scenarioStatement is one option the deployment sets.
@@ -65,11 +68,20 @@ func scenarioStatements(d *deployment.Deployment, writeFile func(name string, v 
 	if r := d.Router; r != nil && r.Environment != nil {
 		e := r.Environment
 		for _, f := range []struct {
-			flag, field string
-			v           *int64
-		}{{"gateway-latency", "gateway_latency_us", e.GatewayLatencyUs}, {"epp-scrape-jitter", "scrape_jitter_us", e.ScrapeJitterUs}, {"kv-event-delay", "kv_event_delay_us", e.KVEventDelayUs}} {
+			flag string
+			v    *int64
+		}{
+			{"gateway-latency", e.GatewayLatencyUs},
+			{"gateway-latency-per-1k-tokens", e.GatewayLatencyPer1KTokensUs},
+			{"epp-scrape-jitter", e.ScrapeJitterUs},
+			{"kv-event-delay", e.KVEventDelayUs},
+		} {
 			if f.v != nil {
-				add(f.flag, "router.environment."+f.field, strconv.FormatInt(*f.v, 10))
+				field := scenarioHomeFlags[f.flag]
+				if err := check.DurationUs(field, *f.v); err != nil {
+					return nil, err
+				}
+				add(f.flag, field, strconv.FormatInt(*f.v, 10))
 			}
 		}
 	}

@@ -137,8 +137,11 @@ func TestP2PUnequalTPOfANonMLAModelSaysNoKVMoved(t *testing.T) {
 		if len(pdLinks(d)) == 0 {
 			t.Errorf("%q: local CPU tier copies should still report peak link use", variant)
 		}
+		if hit := d.num("engine.cluster.p2p_tier_hit_rate"); hit != 0 {
+			t.Errorf("%q: the decode engine reported a peer hit rate of %.3f although no KV moved", variant, hit)
+		}
 		if hit := d.num("breakdowns.pd.cpu_tier_hit_rate_decode"); hit != 0 {
-			t.Errorf("%q: the decode engine loaded %.3f of its prompts from the tier although no KV moved", variant, hit)
+			t.Errorf("%q: the decode engine reported a host hit rate of %.3f although no KV moved", variant, hit)
 		}
 		for _, want := range []string{"6 of 6 p2p handoffs moved no KV", "tp 4", "tp 8", "inference-sim#2214"} {
 			if !strings.Contains(stderr, want) {
@@ -163,8 +166,20 @@ func TestP2PUnequalTPOfAnMLAModelPricesTheNICWrite(t *testing.T) {
 	if d.num("breakdowns.pd.p2p_handoffs_without_write") != 0 || d.num("breakdowns.pd.kv_transfer_mean_ms") <= 0 {
 		t.Errorf("handoffs without a WRITE: %v, kv_transfer_mean_ms %v", d.num("breakdowns.pd.p2p_handoffs_without_write"), d.num("breakdowns.pd.kv_transfer_mean_ms"))
 	}
-	if hit := d.num("breakdowns.pd.cpu_tier_hit_rate_decode"); hit < 0.9 {
-		t.Errorf("the decode engine loaded %.3f of its prompts from the tier, want nearly all", hit)
+	// The peer supplies these blocks even though the decoder stages them in host memory.
+	// The cluster counts lookups in both pools. Compare with the decode prompts alone.
+	var prompt float64
+	for _, row := range d.rows() {
+		prompt += rowNum(row, "prompt_tokens")
+		if rowNum(row, "cached_external_tokens") != 0 {
+			t.Fatalf("a decode transfer leaked into the parent prefill row: %v", row)
+		}
+	}
+	if peer := d.num("engine.cluster.prompt_tokens_cached_by_source.p2p"); prompt == 0 || peer < 0.9*prompt || peer > prompt {
+		t.Errorf("the peer supplied %v of %v decode prompt tokens, want nearly all", peer, prompt)
+	}
+	if hit := d.num("breakdowns.pd.cpu_tier_hit_rate_decode"); hit != 0 {
+		t.Errorf("the decode pool counted peer transfers as host hits: %v", hit)
 	}
 	if strings.Contains(stderr, "moved no KV") {
 		t.Errorf("a run whose handoffs all moved KV warned: %s", lastLines(stderr, 3))

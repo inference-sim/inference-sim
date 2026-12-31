@@ -1,0 +1,193 @@
+{
+ "calls": [],
+ "cells": [],
+ "kind": "direct",
+ "provenance": {
+  "blis_sglang_commit": "f1d2c4df94a7530a41000a694018bc2ea5baec6c",
+  "lockfile_sha256": "ba0da9abbcc9995d4e1bf52f830bd8a7796b0b7be1f4f88edfb65d8830ecc0da",
+  "mock_version": "gpu-mock/14+f57e296a2c55",
+  "model": "none: the driver sizes SGLang's hybrid SWA pools from the sequence's swa_pools block",
+  "model_revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+  "oracle_inputs": {
+   "oracle/cache_interfaces.py": "0097f2293d6c695b096deb387483c52a3b21c2e80077e7650bad726c543437a7",
+   "oracle/harness.json": "aaaefb50f9f2c41b066176dd361f92c6d460c73d7ec05ecf9b9ee21b917fdeb9",
+   "oracle/mocks.json": "34c91316ccb5eb0b530e7a63061fff7f6e52111a7b31696cae624c6899d17239",
+   "oracle/requirements.lock": "800ae40c627115119e8e011de073df8005a70924979f4a1597411c7768d9f807",
+   "oracle/run_pools.py": "d8a733a730f064fd87239de0d4c8c027bb04feea6022c59031246d6a98016411",
+   "oracle/scenarios-pools/hybrid-swa-sizing.json": "f153ffc8667a1eaa2b4efd64fcef2456f66f02675a3d988ea61e5e19be4cbd80",
+   "oracle/traces.py": "66d1818a2eb1b3d8bbfa3c5988bc088a8741798e46e536152ab368961bbd28a6"
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12.16",
+  "requirements_lock_sha256": "800ae40c627115119e8e011de073df8005a70924979f4a1597411c7768d9f807",
+  "scenario_sha256": "f153ffc8667a1eaa2b4efd64fcef2456f66f02675a3d988ea61e5e19be4cbd80",
+  "seed": 0,
+  "sglang_commit": "c4af57ff93f301846fa1da4c31f8523c08c7510d",
+  "tier": 2
+ },
+ "sizing": [],
+ "swa_pools": [
+  {
+   "configurator": "HybridSWAPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "full_tokens": 4922514,
+   "name": "laguna-s21-h200-tp8",
+   "swa_cap": 0,
+   "swa_cell_bytes": 18432,
+   "swa_tokens": 3938011
+  },
+  {
+   "configurator": "HybridSWAPoolConfigurator",
+   "full_cell_bytes": 12288,
+   "full_tokens": 1772191,
+   "name": "laguna-s21-h200-tp4",
+   "swa_cap": 0,
+   "swa_cell_bytes": 36864,
+   "swa_tokens": 1417752
+  },
+  {
+   "configurator": "HybridSWAPoolConfigurator",
+   "full_cell_bytes": 4608,
+   "full_tokens": 14065282,
+   "name": "gpt-oss-120b-h200-tp8",
+   "swa_cap": 0,
+   "swa_cell_bytes": 4608,
+   "swa_tokens": 11252225
+  },
+  {
+   "configurator": "HybridSWAPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "full_tokens": 4922496,
+   "name": "laguna-page64",
+   "swa_cap": 0,
+   "swa_cell_bytes": 18432,
+   "swa_tokens": 3937984
+  },
+  {
+   "configurator": "HybridSWAPoolConfigurator",
+   "full_cell_bytes": 3072,
+   "full_tokens": 9845029,
+   "name": "laguna-fp8",
+   "swa_cap": 0,
+   "swa_cell_bytes": 9216,
+   "swa_tokens": 7876023
+  },
+  {
+   "configurator": "HybridSWAPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "full_tokens": 6694619,
+   "name": "laguna-ratio-half",
+   "swa_cap": 0,
+   "swa_cell_bytes": 18432,
+   "swa_tokens": 3347309
+  },
+  {
+   "configurator": "HybridSWAPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "full_tokens": 1000000,
+   "name": "laguna-max-total-tokens",
+   "swa_cap": 0,
+   "swa_cell_bytes": 18432,
+   "swa_tokens": 800000
+  },
+  {
+   "configurator": "HybridSWAPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "full_tokens": 4922514,
+   "name": "laguna-radix-on-ratio",
+   "swa_cap": 0,
+   "swa_cell_bytes": 18432,
+   "swa_tokens": 3938011
+  },
+  {
+   "configurator": "HybridSWAPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "full_tokens": 4922514,
+   "name": "laguna-unchunked-ratio",
+   "swa_cap": 0,
+   "swa_cell_bytes": 18432,
+   "swa_tokens": 3938011
+  },
+  {
+   "configurator": "SWARequestCapPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "full_tokens": 16539712,
+   "name": "laguna-request-cap",
+   "swa_cap": 65600,
+   "swa_cell_bytes": 18432,
+   "swa_tokens": 65600
+  },
+  {
+   "configurator": "SWARequestCapPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "full_tokens": 16564288,
+   "name": "laguna-request-cap-no-overlap",
+   "swa_cap": 57408,
+   "swa_cell_bytes": 18432,
+   "swa_tokens": 57408
+  },
+  {
+   "configurator": "SWARequestCapPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "full_tokens": 16650304,
+   "name": "laguna-request-cap-attn-dp",
+   "swa_cap": 28736,
+   "swa_cell_bytes": 18432,
+   "swa_tokens": 28736
+  },
+  {
+   "configurator": "SWARequestCapPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "full_tokens": 1000000,
+   "name": "laguna-request-cap-max-total-tokens",
+   "swa_cap": 65600,
+   "swa_cell_bytes": 18432,
+   "swa_tokens": 65600
+  },
+  {
+   "configurator": "SWARequestCapPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "full_tokens": 16464640,
+   "name": "laguna-request-cap-eagle",
+   "swa_cap": 90624,
+   "swa_cell_bytes": 18432,
+   "swa_tokens": 90624
+  },
+  {
+   "configurator": "SWARequestCapPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "full_tokens": 16575232,
+   "name": "laguna-request-cap-decode",
+   "swa_cap": 53760,
+   "swa_cell_bytes": 18432,
+   "swa_tokens": 53760
+  },
+  {
+   "configurator": "SWARequestCapPoolConfigurator",
+   "full_cell_bytes": 4608,
+   "full_tokens": 25218946,
+   "name": "gpt-oss-request-cap",
+   "swa_cap": 98561,
+   "swa_cell_bytes": 4608,
+   "swa_tokens": 98561
+  },
+  {
+   "configurator": "HybridSWAPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "message": "SWA pool (320 tokens) cannot hold even one request: the prefill admission floor is sliding_window_size (512) + page_size (64). Increase --swa-full-tokens-ratio or the total KV budget.",
+   "name": "laguna-swa-pool-too-small",
+   "raises": "ValueError",
+   "swa_cap": 0,
+   "swa_cell_bytes": 18432
+  },
+  {
+   "configurator": "SWARequestCapPoolConfigurator",
+   "full_cell_bytes": 6144,
+   "message": "SWA pool cap (65600 tokens, 1.13 GiB) leaves no room for the full KV pool within the available 0.93 GiB. Reduce --max-running-requests, lower SGLANG_SWA_EVICTION_INTERVAL, or increase --mem-fraction-static.",
+   "name": "laguna-request-cap-leaves-no-full-pool",
+   "raises": "RuntimeError",
+   "swa_cap": 65600,
+   "swa_cell_bytes": 18432
+  }
+ ]
+}

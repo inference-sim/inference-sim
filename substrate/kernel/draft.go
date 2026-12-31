@@ -584,9 +584,8 @@ func (k *Kernel) resolveEngram() {
 
 // HostResidentTables is one whole copy of the model's host-resident Engram tables, in bytes, and
 // the shards the engine cuts a copy into (every layer's tables, an aliased one counted by the table
-// it reads). Zero bytes is a model with no table in host memory. A node holds the shards its ranks
-// read, so a caller sizing a node's host memory takes bytes x min(shards, ranks on the node) /
-// shards: a shared copy and an unshared one, each cut over the shards, both reduce to that.
+// it reads). Zero bytes is a model with no table in host memory. The engine accounts for
+// how many copies the node's ranks hold, including any private copies per replica.
 func (k *Kernel) HostResidentTables() (copyBytes float64, shards int) {
 	for _, l := range k.plan.Layers {
 		for _, gt := range l.Gathers {

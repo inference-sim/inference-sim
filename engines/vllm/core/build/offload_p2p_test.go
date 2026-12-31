@@ -15,10 +15,8 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/runconfig"
 )
 
-// An offload block whose connector options state only vLLM's p2p tier resolves to its CPU tier:
-// the vLLM engine builds the p2p tier itself (inference-sim/inference-sim#2439), so the offload the simulator
-// prices is the CPU tier the block states. Before, any connector option was refused, so a p2p
-// deployment could not run. A block stating any other option alongside is still refused, naming it.
+// The engine builds the p2p tier itself (inference-sim/inference-sim#2439).
+// The simulator prices the CPU tier, including its chunk width when stated.
 func TestAP2PTierOnlyConnectorOptionsResolveToTheCPUTier(t *testing.T) {
 	cpu := []deployment.Tier{{Device: OffloadCPUTier, Bytes: 1 << 34}}
 	p2p := []map[string]any{{"type": "p2p", "port": 5710}}
@@ -32,8 +30,13 @@ func TestAP2PTierOnlyConnectorOptionsResolveToTheCPUTier(t *testing.T) {
 		t.Errorf("the p2p deployment's offload differs from its CPU tier's: %s", OffloadConfigDiff(cfg, want))
 	}
 	o.ConnectorOptions = connectorOptions(engineconfig.ConnectorOptions{SecondaryTiers: p2p, BlocksPerChunk: 16})
-	if _, err := KVOffloadBlockFromDeployment(o); err == nil || !strings.Contains(err.Error(), "offload.connector_options (blocks_per_chunk)") {
-		t.Errorf("p2p with blocks_per_chunk: err = %v, want the blocks_per_chunk refusal", err)
+	cfg, err = ResolveKVOffloadConfig("s.yaml", o, "", 16, nil)
+	if err != nil || cfg.BlocksPerChunk != 16 || cfg.BlockSize != 256 {
+		t.Errorf("p2p with blocks_per_chunk: %+v, %v, want 16 blocks of 16 tokens", cfg, err)
+	}
+	o.ConnectorOptions = connectorOptions(engineconfig.ConnectorOptions{SecondaryTiers: p2p, LoadAsync: ptrBool(true)})
+	if _, err := KVOffloadBlockFromDeployment(o); err == nil || !strings.Contains(err.Error(), "offload.connector_options (load_async)") {
+		t.Errorf("p2p with load_async: err = %v, want the load_async refusal", err)
 	}
 }
 

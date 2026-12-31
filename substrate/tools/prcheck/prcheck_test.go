@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"errors"
 	"fmt"
 	"os"
@@ -258,6 +260,21 @@ func TestCitedIssues(t *testing.T) {
 	fields := []byte(fmt.Sprintf(`{"name":"kv_role","status":"not_modelled","evidence":{"issue":"%s#48"}}`, repo))
 	if c := Citations(repo, "fields.json", fields); len(c) != 1 || c[0].Issue.N != 48 {
 		t.Fatalf("fields.json citations %+v", c)
+	}
+	if c := Citations(repo, "fields.json.gz", fields); len(c) != 1 || c[0].Issue.N != 48 {
+		t.Fatalf("fields.json.gz citations %+v", c)
+	}
+	// A list committed gzipped is read decompressed, and one that does not decompress is an error.
+	var gz bytes.Buffer
+	w := gzip.NewWriter(&gz)
+	if _, err := w.Write(fields); err != nil || w.Close() != nil {
+		t.Fatal(err)
+	}
+	if c, err := fileCitations(repo, "core/fields.json.gz", gz.Bytes()); err != nil || len(c) != 1 || c[0].Issue.N != 48 {
+		t.Fatalf("gzipped fields.json.gz citations %+v, err %v", c, err)
+	}
+	if _, err := fileCitations(repo, "core/fields.json.gz", gz.Bytes()[:gz.Len()/2]); err == nil || !strings.Contains(err.Error(), "core/fields.json.gz") {
+		t.Fatalf("a truncated fields.json.gz gave err %v; want an error naming the file", err)
 	}
 	if c := Citations("x/y", "a.go", []byte("// refused: llm-d/llm-d#5\n")); len(c) != 0 {
 		t.Errorf("an issue outside BLIS is not covered: %+v", c)

@@ -70,3 +70,69 @@ func TestScaleToZero_DoesNotDrainABusyOrDisabledModel(t *testing.T) {
 		t.Errorf("%d replica(s) serving after the last request and the idle period, want none", n)
 	}
 }
+
+// Scale to zero cancels an idle model's Pending pods before it drains the replicas: otherwise the
+// first drained replica's release would place one (#3100), only for a later check to drain it. Three
+// startup pods on a node of 2 GPUs leave instance_2 Pending; it is never placed.
+func TestScaleToZero_CancelsTheModelsPendingPods(t *testing.T) {
+	d := newTestDeploymentConfig(3)
+	d.Model = "test-model"
+	d.ModelAutoscalerIntervalUs = 1_000_000
+	d.ScaleToZeroIdleUs = 3_000_000
+	d.NodePools = []NodePoolConfig{{Name: "p", GPUType: "A100", GPUsPerNode: 2, InitialNodes: 1, MaxNodes: 1, GPUMemoryGiB: 80}}
+	reqs := newTestRequests(3)
+	cs := newTestCluster(d, NewSliceRequestSource(reqs), nil)
+	cs.autoscaler = newTestPipeline(&countingCollector{}, &nopAnalyzer{}, &nopEngine{}, &nopActuator{})
+	if n := len(cs.placement.pendingInsts); n != 1 {
+		t.Fatalf("%d startup pod(s) Pending, want instance_2 alone", n)
+	}
+	mustRun(t, cs)
+	if n := len(cs.placement.pendingInsts); n != 0 {
+		t.Errorf("%d pod(s) still Pending after the model scaled to zero", n)
+	}
+	if inst := cs.instanceByID("instance_2"); inst != nil {
+		t.Errorf("instance_2 was placed (%s) as the replicas drained; it should have been cancelled", inst.State)
+	}
+	if n := servingReplicas(cs); n != 0 {
+		t.Errorf("%d replica(s) serving after the idle period, want none", n)
+	}
+	if got := cs.AggregatedMetrics().CompletedRequests; got != len(reqs) {
+		t.Errorf("%d of %d requests completed", got, len(reqs))
+	}
+	if err := cs.placement.VerifyConservation(); err != nil {
+		t.Errorf("GPU conservation: %v", err)
+	}
+}
+
+// Scale to zero cancels the Pending pods of every idle model before it drains any of them. Two idle
+// models share a full node: draining a-model's replica first must not place b-model's Pending pod
+// in the room it frees, only for b-model's own pass to skip it as Loading and a later check to drain
+// it (#3100).
+func TestScaleToZero_CancelsEveryIdleModelsPendingPodsBeforeDraining(t *testing.T) {
+	d := newTestDeploymentConfig(2)
+	d.Model = "a-model"
+	d.ScaleToZeroIdleUs = 1_000
+	d.NodePools = []NodePoolConfig{{Name: "p", GPUType: "A100", GPUsPerNode: 2, InitialNodes: 1, MaxNodes: 1, GPUMemoryGiB: 80}}
+	cs := newTestCluster(d, NewSliceRequestSource(nil), nil)
+	if len(cs.instances) != 2 || len(cs.placement.pendingInsts) != 0 {
+		t.Fatalf("setup: %d pods, %d Pending; want 2 placed pods filling the node", len(cs.instances), len(cs.placement.pendingInsts))
+	}
+	for _, inst := range cs.instances {
+		inst.State = sim.InstanceStateActive
+	}
+	cs.instances[1].Model = "b-model"
+	cs.placement.AddPendingAt("b-pending", "b-model", "A100", 1, 1, cs.config.resolveConfigForRole(0), cs.clock)
+	cs.clock = 10_000
+
+	cs.checkScaleToZero()
+
+	if n := len(cs.placement.pendingInsts); n != 0 {
+		t.Errorf("%d pod(s) still Pending after both models scaled to zero, want b-pending cancelled", n)
+	}
+	if inst := cs.instanceByID("b-pending"); inst != nil {
+		t.Errorf("b-pending was placed (%s) in the room a-model's drain freed; it should have been cancelled", inst.State)
+	}
+	if err := cs.placement.VerifyConservation(); err != nil {
+		t.Errorf("GPU conservation: %v", err)
+	}
+}

@@ -23,8 +23,12 @@ func (m *Metrics) RecordTimedOut(req *Request) {
 func (m *Metrics) RecordPreemption()       { m.PreemptionCount++ }
 func (m *Metrics) PreemptionsSoFar() int64 { return m.PreemptionCount }
 
+// RecordScheduled measures the wait until first scheduling. A request scheduled
+// on arrival keeps its zero delay even if the engine later preempts it.
 func (m *Metrics) RecordScheduled(req *Request, now int64, lookup PrefixLookup) {
-	m.RequestSchedulingDelays[req.ID] = now - req.ArrivalTime
+	if _, scheduled := m.RequestSchedulingDelays[req.ID]; !scheduled {
+		m.RequestSchedulingDelays[req.ID] = now - req.ArrivalTime
+	}
 	m.recordPrefixLookup(req, lookup)
 }
 

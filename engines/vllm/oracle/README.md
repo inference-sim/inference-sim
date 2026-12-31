@@ -68,6 +68,7 @@ so, when it is unset.
 | T2 whether the server answers render calls (`enable_scale_out`) | `run_render.py` | `scenarios/render/` | | `./core/vllm` (`TestRenderGoldensAreVLLMsDecision`) |
 | T4 MultiConnector over NIXL and the OffloadingConnector, both orders | `run_multiconnector.py` | `scenarios/multiconnector/` | `gen_multiconnector_fuzz.py` (seeds 20000+ add sliding-window groups; 40000+ async scheduling) | `./core/connector/multi` (`BLIS_VLLM_MULTI_FUZZ_DIR`) |
 | T5 metrics | `run_metrics.py` | `scenarios/` (tier-2 scenarios) | `gen_fuzz.py` | `./core/metrics` (`BLIS_VLLM_METRICS_FUZZ_DIR`) |
+| T5 tiering metrics (the `TieringOffloadingManager`'s own accumulated `get_stats`, #2621) | `run_tiering_metrics.py` (reuses `run_offloading.py` `run_tiered`) | `scenarios/offloading-tiering/` | | `./core/vllm` (`TestTieringMetricsAgainstVLLM`, `core/vllm/testdata/golden-tiering-metrics`) |
 
 The guards: `check_mocks.py` (every write a runner makes into vLLM is listed in `mocks.json`),
 `check_goldens.py <base> <head>` (a golden's decisions change only in a commit whose
@@ -132,7 +133,7 @@ and `_preferred_block_size_for_backends` on a CPU, with the GPU-only wheels repl
 
 A CPU cannot discover four facts: whether vLLM's wheel ships FlashAttention 3 and 4, whether
 FlashInfer's TRTLLM kernels are usable, and whether the wheel carries FlashMLA. The oracle runs
-every combination of model, compute capability and KV dtype under every setting of those facts. A
+every combination of attention shape, compute capability and KV dtype under every setting of those facts. A
 combination resolves only if the size is the same under all of them; otherwise it is refused,
 naming the fact.
 
@@ -156,11 +157,14 @@ FLASH_ATTN takes an fp8 cache on SM100 only through FA4, and vLLM refuses the st
 
 A speculative drafter adds its attention layers to the selection, since vLLM sizes the blocks after it
 loads the target and the drafter (`uniproc_executor.py:71-72`, `multiproc_executor.py:889-890`).
-`DRAFTERS` in `oracle/blocksize/oracle.py` names the drafters run with their targets: Beam's DFlash2
-drafter with the three Beam checkpoints, with `speculative_config.attention_backend` unstated and
-`FLASH_ATTN`, and adaptive verification off and on. Such a row carries `speculative` in the JSON, and
-`ResolveBlockSize` resolves a pool only from a row with its drafter; every other drafter is refused.
-`oracle/blocksize/TABLE.tsv` is the table to read: each combination, its backend,
+`DRAFTERS` in `oracle/blocksize/oracle.py` names the drafter architectures run, each with its method; a
+drafter of one is run with each target whose catalog `model.yaml` lists it under `drafters:` (Beam's
+DFlash2 drafter with the Beam checkpoints, Laguna's DFlash drafter with Laguna's), with
+`speculative_config.attention_backend` unstated and `FLASH_ATTN`, and adaptive verification off and on.
+Such a row carries `speculative` in the JSON, keyed by the drafter's shape (its layers and
+`use_non_causal`), and `ResolveBlockSize` resolves a pool only from a row with its drafter's shape;
+every other drafter is refused.
+`oracle/blocksize/TABLE.tsv.gz` is the table to read (`gunzip -c` it; gzip -n -9, as the JSON is): each combination, its backend,
 its size and the size under each setting of the facts. The committed table is
 `core/vllm/blocksize_table.json.gz` (gzip -n -9, so the module stays under 100 MB), which
 `core/vllm/blocksize.go` embeds, and CI fails if it differs from what the oracle prints at the pin
@@ -170,9 +174,15 @@ its size and the size under each setting of the facts. The committed table is
 # A config.json over 1 MB is committed as config.json.gz; unpack a copy of the catalog first:
 #   cp -R substrate/catalog/models /tmp/models && find /tmp/models -name config.json.gz -exec gunzip {} +
 BLIS_ORACLE_CATALOG=/tmp/models \
-  python -I oracle/blocksize/oracle.py <vllm checkout> table > oracle/blocksize/TABLE.tsv   # for reading
+  python -I oracle/blocksize/oracle.py <vllm checkout> table | gzip -n -9 > oracle/blocksize/TABLE.tsv.gz   # for reading
   python -I oracle/blocksize/oracle.py <vllm checkout> json | gzip -n -9 > core/vllm/blocksize_table.json.gz
 ```
+
+Without a Linux host, the `oracle-regen` workflow (`.github/workflows/oracle-regen.yml`) records the
+pin's block-size table with `TABLE.tsv`, the as-recorded block-size table (over vLLM v0.33.0,
+`recordedRunsCommit`, described below; an onboarding that adds rows moves it too), the attention-backend
+table and both engines' agreement cases and verdicts on a pushed branch, and uploads them as an
+artifact; `scripts/onboard-regen.sh --linux` dispatches it and unpacks the result.
 
 The default block size is part of the answer: `CacheConfig.DEFAULT_BLOCK_SIZE` is 64 at the pin
 (`vllm/config/cache.py:185`) and 16 at v0.33.0 (`cache.py:71`), and the preferred size starts from it.
@@ -200,9 +210,27 @@ Each combination is also run at every tensor-parallel width from 1 to 16 (`TP_WI
 resolves only if the size is the same at all of them. The table is valid for a width up to 16, and
 `ResolveBlockSize` refuses a wider pool, citing inference-sim/inference-sim#2425.
 
+The table is run for every catalog model whose `graph.yaml` records an architecture with a rule
+(`ARCHITECTURES`, each citing the vLLM lines that build its attention layers), the drafter architectures
+aside. Its layers are derived from its config.json by that rule, and its rows are keyed by its attention
+shape, not its name: the distinct layers, `is_mm_prefix_lm`, and for a latent model the four text-config
+fields the latent backends read, which are all the run hands vLLM of the model. Each distinct shape is run
+once, and `core/vllm/blocksize.go` answers every model of that shape (and of an architecture with a rule)
+from its row, so a new checkpoint of a known shape needs no new row; DeepSeek-V4's rows are keyed by its
+architecture (the layer-backends path), and `NOT_RESOLVED` is keyed by architecture. The engine derives
+the shape from the model's graph (`BlockSizeShapeOf`); `check-shapes` fails unless the two derivations
+agree for every model the table is run for, and CI runs it after `core/kernelmodel`
+`TestBlockSizeShapesOfTheCatalog` writes the engine's shapes:
+
+```sh
+(cd ../.. && BLIS_BLOCKSIZE_SHAPES=/tmp/shapes.json go test ./engines/vllm/core/kernelmodel -run '^TestBlockSizeShapesOfTheCatalog$')
+BLIS_ORACLE_CATALOG=/tmp/models python -I oracle/blocksize/oracle.py <vllm checkout> check-shapes /tmp/shapes.json
+```
+
+`check` runs vLLM over the derived layers, so a rule that moves a model's answer fails there.
+
 It needs vLLM's `requirements/common.txt` and `torch`; it does not need a GPU. At a new vLLM
-release, re-read each model's attention layer (the `LAYERS` table cites the line that builds it)
-and rerun it.
+release, re-read each architecture's attention layer at the lines its rule cites and rerun it.
 
 ## Attention-backend oracle
 

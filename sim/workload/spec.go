@@ -70,8 +70,8 @@ type WorkloadSpec struct {
 // PhaseSpec is one stage of a phased workload. The trace header's phase fields (name, start,
 // offset_us, concurrency) mean here what they mean there (the substrate trace.Phase), and the
 // run writes them to the exported trace's header. A phase sends NumRequests requests drawn from
-// its own clients; the first starts the run, and each later one starts when the one before it
-// drains (every request has its fate), or at a stated clock.
+// its own clients. Each later phase starts at a stated clock or after all the previous
+// phase's requests have ended for the client, plus the configured offset.
 type PhaseSpec struct {
 	Name string `yaml:"name"`
 	// NumRequests is the number of requests the phase sends. Required: a phase is a count of
