@@ -48,6 +48,28 @@ func TestMetricsText_PromptCounters(t *testing.T) {
 
 // Distinct counts catch a label attached to the wrong source even when the
 // offload run above has no hits for either source.
+func TestPromptHistogramSeries_RendersBuckets(t *testing.T) {
+	f := &engine.Family{Name: "vllm:request_prompt_tokens", Kind: engine.Histogram, Samples: []engine.Sample{
+		{Name: "vllm:request_prompt_tokens_bucket", Labels: map[string]string{"le": "1000.0"}, Value: 2},
+		{Name: "vllm:request_prompt_tokens_bucket", Labels: map[string]string{"le": "+Inf"}, Value: 3},
+		{Name: "vllm:request_prompt_tokens_sum", Value: 6000},
+		{Name: "vllm:request_prompt_tokens_count", Value: 3},
+	}}
+	var b bytes.Buffer
+	promptHistogramSeries(&b, []sim.EngineMetrics{{PromptTokensHistogram: f}}, "test-model")
+	text := b.String()
+	for _, want := range []string{
+		"# TYPE vllm:request_prompt_tokens histogram\n",
+		`vllm:request_prompt_tokens_bucket{model_name="test-model",le="1000.0"} 2` + "\n",
+		`vllm:request_prompt_tokens_sum{model_name="test-model"} 6000` + "\n",
+		`vllm:request_prompt_tokens_count{model_name="test-model"} 3` + "\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+}
+
 func TestPromptSeries_KeepsEachSourceLabel(t *testing.T) {
 	p := sim.PromptCounters{Available: true, PrefixCacheQueries: 36, PrefixCacheHits: 1,
 		LocalCompute: 21, LocalCacheHit: 1, ExternalKVTransfer: 14, Cached: 15,

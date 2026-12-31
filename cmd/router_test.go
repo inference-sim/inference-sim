@@ -226,6 +226,20 @@ func TestPodLabelFunc_RoleLabels(t *testing.T) {
 	if _, leaked := labels("instance_3", cluster.PoolRolePrefill)["mutated"]; leaked {
 		t.Error("each call must return a fresh map")
 	}
+
+	instance := podLabelFunc(map[string]string{
+		"app":                           "vllm",
+		"decode:llm-d.ai/isl-range":     "16385-1048576",
+		"instance_2:llm-d.ai/isl-range": "0-16384",
+	})
+	if got, want := instance("instance_2", cluster.PoolRoleDecode), map[string]string{
+		"app": "vllm", "llm-d.ai/role": "decode", "llm-d.ai/isl-range": "0-16384"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("instance_2: got %v, want %v", got, want)
+	}
+	if got, want := instance("instance_3", cluster.PoolRoleDecode), map[string]string{
+		"app": "vllm", "llm-d.ai/role": "decode", "llm-d.ai/isl-range": "16385-1048576"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("instance_3: got %v, want %v", got, want)
+	}
 }
 
 // The BLIS-native routing, admission, flow-control and P/D-decider flags are gone: the

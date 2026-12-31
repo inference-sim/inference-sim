@@ -172,6 +172,14 @@ func scenarioRouterInputs(sh scenarioShapeT) (routerInputs, error) {
 	}
 	in.Manifests = strings.Join(docs, "\n---\n")
 	in.PodLabels = poolPodLabels(sh)
+	for _, il := range r.InstanceLabels {
+		if in.PodLabels == nil {
+			in.PodLabels = map[string]string{}
+		}
+		for k, v := range il.Labels {
+			in.PodLabels[il.Instance+":"+k] = v
+		}
+	}
 	return in, nil
 }
 
@@ -325,7 +333,7 @@ const roleLabel = "llm-d.ai/role"
 // the extra labels: an unscoped key=value on every pod, a role:key=value on the pods of that role,
 // where it overrides an unscoped label with the same key.
 func podLabelFunc(extra map[string]string) func(cluster.InstanceID, cluster.PoolRole) map[string]string {
-	return func(_ cluster.InstanceID, role cluster.PoolRole) map[string]string {
+	return func(id cluster.InstanceID, role cluster.PoolRole) map[string]string {
 		labels := map[string]string{}
 		for k, v := range extra {
 			if !strings.Contains(k, ":") {
@@ -349,6 +357,12 @@ func podLabelFunc(extra map[string]string) func(cluster.InstanceID, cluster.Pool
 				if r, key, ok := strings.Cut(k, ":"); ok && r == name {
 					labels[key] = v
 				}
+			}
+		}
+		// Instance-scoped labels come last: they select one pod by its exact instance ID.
+		for k, v := range extra {
+			if owner, key, ok := strings.Cut(k, ":"); ok && owner == string(id) {
+				labels[key] = v
 			}
 		}
 		return labels

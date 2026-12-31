@@ -112,6 +112,18 @@ func TestScenarioRouterInputs_MapsTheRouterBlock(t *testing.T) {
 				{"app": "vllm", "tier": "slow"}}},
 			routerInputs{EPPFlags: llmd.DefaultEPPFlags(),
 				PodLabels: map[string]string{"app": "vllm", "prefill:tier": "fast", "decode:tier": "slow"}}},
+		{"instance labels add a per-pod override after the pool labels",
+			kernelmodel.Shape{Roles: pd, Dir: dir, Labels: []map[string]string{
+				{"app": "vllm"}, {"app": "vllm"}},
+				Router: &deployment.Router{InstanceLabels: []deployment.RouterInstanceLabels{
+					{Instance: "instance_1", Labels: map[string]string{"llm-d.ai/isl-range": "0-16384"}},
+					{Instance: "instance_2", Labels: map[string]string{"llm-d.ai/isl-range": "16385-1048576"}},
+				}}},
+			routerInputs{EPPFlags: llmd.DefaultEPPFlags(),
+				PodLabels: map[string]string{
+					"app":                           "vllm",
+					"instance_1:llm-d.ai/isl-range": "0-16384",
+					"instance_2:llm-d.ai/isl-range": "16385-1048576"}}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := scenarioRouterInputs(tt.sh)

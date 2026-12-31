@@ -256,6 +256,7 @@ func (m *modelServers) metricsText(inst *cluster.InstanceSimulator) []byte {
 	fmt.Fprintf(&b, "# TYPE vllm:cache_config_info gauge\nvllm:cache_config_info{block_size=\"%d\",num_gpu_blocks=\"%d\"} 1\n",
 		m.g.host.BlockSizeTokens(), inst.TotalKVBlocks())
 	promptSeries(&b, ems, model)
+	promptHistogramSeries(&b, ems, model)
 	if tokens := offloadSeries(&b, ems, model); tokens > 0 {
 		m.g.observeOffloadCapacity(inst.ID(), tokens)
 	}
@@ -319,6 +320,26 @@ func promptSeries(b *bytes.Buffer, ems []sim.EngineMetrics, model string) {
 		sample{"disk", func(p *sim.PromptCounters) int64 { return p.CachedBySource.Disk }},
 		sample{"p2p", func(p *sim.PromptCounters) int64 { return p.CachedBySource.P2P }},
 		sample{"external_unspecified", func(p *sim.PromptCounters) int64 { return p.CachedBySource.ExternalUnspecified }})
+}
+
+// promptHistogramSeries renders the vllm:request_prompt_tokens histogram the length-class
+// scorer reads. The engine publishes the family with vLLM's buckets; the server adds its
+// model_name (and engine index for a multi-engine endpoint) labels.
+func promptHistogramSeries(b *bytes.Buffer, ems []sim.EngineMetrics, model string) {
+	declared := false
+	for k, e := range ems {
+		f := e.PromptTokensHistogram
+		if f == nil || len(f.Samples) == 0 {
+			continue
+		}
+		if !declared {
+			fmt.Fprintf(b, "# TYPE %s histogram\n", f.Name)
+			declared = true
+		}
+		for _, s := range f.Samples {
+			fmt.Fprintf(b, "%s{%s} %v\n", s.Name, metricLabels(k, len(ems), model, s.Labels), s.Value)
+		}
+	}
 }
 
 // offloadSeries renders the KV offload connector's two series the llm-d router reads, for the
@@ -444,6 +465,7 @@ var publishedSeries = []string{
 	"vllm:num_preemptions_total", "vllm:cache_config_info", "vllm:lora_requests_info",
 	"vllm:prefix_cache_queries_total", "vllm:prefix_cache_hits_total", "vllm:prompt_tokens_cached_total",
 	"vllm:prompt_tokens_by_source_total", "vllm:prompt_tokens_cached_by_source_total",
+	"vllm:request_prompt_tokens",
 	"vllm:kv_offload_config_info", "vllm:kv_offload_total_bytes_total",
 	// The TieringOffloadingManager's own series an engine with a tiering secondary tier exposes
 	// (tieringSeries): counters carry _total, gauges their bare name, the clock histograms their

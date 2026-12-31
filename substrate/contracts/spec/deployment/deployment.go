@@ -85,6 +85,11 @@ type Router struct {
 	// Manifests are Kubernetes manifest files. The router reads the InferencePool,
 	// InferenceObjective and InferenceModelRewrite objects in them; other kinds are ignored.
 	Manifests []string `yaml:"manifests,omitempty"`
+	// InstanceLabels add labels to the named model-server pods, after the pool labels. They let a
+	// scenario model a per-instance routing label (for example llm-d.ai/isl-range on one decode
+	// replica) without giving each replica its own pool. Instance is the cluster instance ID
+	// ("instance_0", ...).
+	InstanceLabels []RouterInstanceLabels `yaml:"instance_labels,omitempty"`
 	// Environment is what surrounds the router: the hops before it, the age of the metrics it
 	// reads and the delay of the KV-cache events it ingests (SIM-19: the router's environment
 	// is the scenario's).
@@ -92,6 +97,13 @@ type Router struct {
 }
 
 // RouterEnvironment is the router's surroundings, in microseconds.
+// RouterInstanceLabels are labels carried by one instance's pod rather than by every pod of a
+// pool.
+type RouterInstanceLabels struct {
+	Instance string            `yaml:"instance"`
+	Labels   map[string]string `yaml:"labels"`
+}
+
 type RouterEnvironment struct {
 	// GatewayLatencyUs is the fixed delay before the router sees each request.
 	GatewayLatencyUs *int64 `yaml:"gateway_latency_us,omitempty"`

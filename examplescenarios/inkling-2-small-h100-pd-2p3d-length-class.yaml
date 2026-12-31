@@ -1,0 +1,65 @@
+# Staging Inkling-2-Small topology on five 8-GPU H100 nodes over RoCE 200G:
+# 2 prefill groups (TP8) + 3 decode groups (TP8), 40 GPUs total. The third
+# decode group (instance_4) carries llm-d.ai/length-class: short; the other two
+# decode groups are unlabelled long. The length-class scorer is a soft scorer,
+# not a short-only filter, so short requests may overflow to long groups.
+#
+# Staging engine settings (deployment/isl-length/40-disaggregatedset-tail.yaml):
+# TP8, max_num_seqs 128, max_model_len 1048576, gpu_memory_utilization 0.95,
+# DSpark K=7 probabilistic, prefix caching, bridge/extensible KV cache, MoE
+# deep_gemm_mega_moe. BLIS's H100 catalog model cannot fit max_model_len 1048576
+# (needs ~32.4 GiB KV vs ~25.6 GiB available); this scenario states 262144, the
+# context cap the staging AgentX campaign used, and leaves enable_extensible_kv_cache
+# unset because the extensible sizing still refuses 262144 on H100.
+kind: Scenario
+name: inkling-2-small-h100-pd-2p3d-length-class
+engine: {kind: vllm}
+model: inkling-2-small
+acceptance:
+  value:
+    num_spec_tokens: 7
+    acceptance_length: 4.5
+    source: "vLLM recipe Inkling-2-Small at f7a437053 (guide, line 160): measured there on H200 TP4; borrowed for H100 staging"
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric]
+cluster:
+  hardware: h100
+  fabric: roce-200g
+  nodes: 5
+  gpus_per_node: 8
+---
+kind: Deployment
+name: inkling-2-small-h100-pd-2p3d-length-class
+pools:
+  - role: prefill
+    nodes: 2
+    instances: 2
+    parallel: {tp: 8, pp: 1, dp: 1, enable_expert_parallel: false}
+    engine: &inkling-engine
+      block_size: 16
+      max_num_seqs: 128
+      max_num_batched_tokens: 8192
+      max_model_len: 262144
+      enable_prefix_caching: true
+      enable_scale_out: true
+      gpu_memory_utilization: 0.95
+      moe_backend: deep_gemm_mega_moe
+      speculative_config: {method: dspark, num_speculative_tokens: 7, draft_sample_method: probabilistic}
+  - role: decode
+    nodes: 3
+    instances: 3
+    parallel: {tp: 8, pp: 1, dp: 1, enable_expert_parallel: false}
+    engine: *inkling-engine
+pd_transfer:
+  connector: NixlConnector
+router:
+  epp_flags:
+  - --endpoint-selector=llm-d.ai/inference-serving=true
+  - --endpoint-target-ports=8000
+  - --allow-experimental-plugins
+  endpoint_picker_config: router/length-class.yaml
+  # instance_0 and instance_1 are prefill; instance_2..instance_4 are decode.
+  # The third decode group is instance_4, the short class; the others are long.
+  instance_labels:
+  - instance: instance_4
+    labels:
+      llm-d.ai/length-class: short

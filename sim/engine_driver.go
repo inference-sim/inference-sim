@@ -1671,6 +1671,9 @@ func (d *EngineDriver) EngineMetricsAt(t int64) EngineMetrics {
 
 func (d *EngineDriver) engineMetricsAt(t int64) EngineMetrics {
 	em := d.engineGaugesAt(t)
+	if f, ok := d.eng.Metrics(t).Family("vllm:request_prompt_tokens"); ok {
+		em.PromptTokensHistogram = &f
+	}
 	// The KV offload series, for an engine that reports them (an OffloadMetrics query). The info
 	// series is static once published, so its count stands for it in sameState.
 	if q, ok := d.eng.(interface {

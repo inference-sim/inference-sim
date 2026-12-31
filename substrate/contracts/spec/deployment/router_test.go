@@ -48,6 +48,30 @@ func TestRouterInputs(t *testing.T) {
 		}, "pools[0].labels.llm-d.ai/role"},
 		{"bad label key", func(d *Deployment) { d.Pools[1].Labels = map[string]string{"-bad": "x"} }, "pools[1].labels"},
 		{"bad label value", func(d *Deployment) { d.Pools[1].Labels = map[string]string{"app": "has space"} }, "pools[1].labels.app"},
+		{"instance labels", func(d *Deployment) {
+			d.Router = &Router{InstanceLabels: []RouterInstanceLabels{
+				{Instance: "instance_1", Labels: map[string]string{"llm-d.ai/isl-range": "0-16384"}},
+			}}
+		}, ""},
+		{"instance labels need an instance", func(d *Deployment) {
+			d.Router = &Router{InstanceLabels: []RouterInstanceLabels{{Labels: map[string]string{"app": "x"}}}}
+		}, "router.instance_labels[0].instance"},
+		{"instance labels name one instance twice", func(d *Deployment) {
+			d.Router = &Router{InstanceLabels: []RouterInstanceLabels{
+				{Instance: "instance_1", Labels: map[string]string{"app": "x"}},
+				{Instance: "instance_1", Labels: map[string]string{"tier": "y"}},
+			}}
+		}, "router.instance_labels[1].instance"},
+		{"instance labels cannot override the role", func(d *Deployment) {
+			d.Router = &Router{InstanceLabels: []RouterInstanceLabels{
+				{Instance: "instance_1", Labels: map[string]string{"llm-d.ai/role": "decode"}},
+			}}
+		}, "router.instance_labels[0].labels.llm-d.ai/role"},
+		{"instance labels use label syntax", func(d *Deployment) {
+			d.Router = &Router{InstanceLabels: []RouterInstanceLabels{
+				{Instance: "instance_1", Labels: map[string]string{"bad key": "x"}},
+			}}
+		}, "router.instance_labels[0].labels"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
