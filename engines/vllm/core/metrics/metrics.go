@@ -10,9 +10,7 @@
 // requests by reason, and tokens per step. It reads what one engine step decided and keeps
 // each series as vLLM's PrometheusStatLogger.record does (loggers.py:1152-1344@3b3ffc97).
 //
-// Families that need time (latencies) or supplied inputs (spec-decode acceptance, transfer
-// durations) are not here: they are "derived" in the manifest and reported on the
-// simulator's values elsewhere.
+// The derived LoRA activity gauge uses the virtual time supplied with each step.
 package metrics
 
 import (
@@ -69,6 +67,8 @@ type Finish struct {
 
 // Step is what one engine step decided, as the scheduler's stats and outputs report it.
 type Step struct {
+	At          int64 // virtual time in microseconds
+	LoRAOutputs []LoRAOutput
 	// Running and Waiting are get_request_counts after the step; Deferred is the waiting
 	// requests deferred by transient constraints (vllm:num_requests_waiting_by_reason).
 	Running, Waiting, Deferred int
@@ -93,8 +93,8 @@ type Step struct {
 	// engine itself ends (a pause in abort mode, a shutdown with no timeout) arrives instead as
 	// a Finished entry with Reason "abort", and is counted.
 	Forgotten []string
-	// EngineAborts is the number of requests the engine itself aborted this step (each is also a
-	// Finished entry with reason "abort"). The frontend processes their abort outputs as an
+	// EngineAborts counts the leading entries in Finished that the engine aborted.
+	// The frontend processes their abort outputs as an
 	// iteration of their own, before the step's batch (EngineCoreProc._send_abort_outputs,
 	// core.py:2678-2688@3b3ffc97).
 	EngineAborts int
@@ -119,6 +119,7 @@ type Bucketed struct {
 
 // Model keeps the series of one engine.
 type Model struct {
+	lora *loraActivity
 	// specTokens is num_speculative_tokens: the positions vllm:spec_decode_num_accepted_tokens_per_pos
 	// registers, which exists only when speculation is on (SpecDecodingProm, metrics.py:249-258).
 	specTokens int
@@ -207,6 +208,9 @@ func (m *Model) WithSpeculation(numSpecTokens int) *Model {
 // of this step's external_kv_transfer increment for the server series. The cache
 // counters advance at admission, which can be several steps earlier.
 func (m *Model) Step(s Step) map[string]int {
+	if m.lora != nil {
+		m.recordLoRA(s)
+	}
 	// SchedulerStats (loggers.py:1160-1189@3b3ffc97).
 	m.gauges["vllm:num_requests_running"] = float64(s.Running)
 	m.gauges["vllm:num_requests_waiting"] = float64(s.Waiting)

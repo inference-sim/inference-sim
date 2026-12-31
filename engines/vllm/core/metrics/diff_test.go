@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -168,6 +169,9 @@ func drive(t *testing.T, sc scenario, after func(step int, m *Model)) *Model {
 		t.Fatal(err)
 	}
 	m := New(histogramBounds(t, maxLen))
+	if c.MaxLoRAs > 0 {
+		m.WithLoRA(c.MaxLoRAs)
+	}
 	if c.Speculative != nil {
 		m.WithSpeculation(c.Speculative.K)
 	}
@@ -247,7 +251,9 @@ func drive(t *testing.T, sc scenario, after func(step int, m *Model)) *Model {
 			break
 		}
 		out := s.Schedule()
-		step := Step{Scheduled: out.Scheduled, Preempted: out.Preempted, Emitted: map[string]int{},
+		// Use a positive virtual timestamp even on step zero: run_metrics.py
+		// normalizes a wall-clock gauge to 1 only for a positive timestamp.
+		step := Step{At: int64(i+1) * 1_000_000, Scheduled: out.Scheduled, Preempted: out.Preempted, Emitted: map[string]int{},
 			Forgotten: forgotten, Finished: abortFins, EngineAborts: len(abortFins)}
 		for _, id := range out.NewIDs {
 			r := s.Request(id)
@@ -330,6 +336,15 @@ func drive(t *testing.T, sc scenario, after func(step int, m *Model)) *Model {
 			generated[id] += kept
 			step.Emitted[id] = kept
 		}
+		// vLLM exposes the adapter only when the frontend sees an output, in
+		// scheduler order (vllm/v1/core/sched/scheduler.py:2618,2766-2768@3b3ffc97).
+		if c.MaxLoRAs > 0 {
+			for _, r := range out.Reqs {
+				if r.LoRAName != "" && step.Emitted[r.ID] > 0 {
+					step.LoRAOutputs = append(step.LoRAOutputs, LoRAOutput{ID: r.ID, Name: r.LoRAName, Finished: !r.Live()})
+				}
+			}
+		}
 		if c.Speculative != nil && len(out.Scheduled) > 0 {
 			drafts := map[string][]int64{}
 			for id := range out.Scheduled {
@@ -353,10 +368,34 @@ func drive(t *testing.T, sc scenario, after func(step int, m *Model)) *Model {
 	return m
 }
 
-// TestMetricsAgainstVLLM compares, for every tier-2 scenario, each sample of the exact
-// families with what vLLM 3b3ffc97's own PrometheusStatLogger recorded for the same steps
-// (testdata/golden/<name>.metrics.json, written by oracle/run_metrics.py). The target is
-// zero mismatches.
+// LoRA is a derived family. Compare every label combination in both directions,
+// including old ones retained by Prometheus. The oracle normalizes the logger's
+// wall-clock timestamp to 1 when set (oracle/run_metrics.py:29-41).
+func loRADiff(want, got map[string]float64) string {
+	const prefix = "vllm:lora_requests_info{"
+	w, g := map[string]float64{}, map[string]float64{}
+	for key, value := range want {
+		if strings.HasPrefix(key, prefix) {
+			w[key] = value
+		}
+	}
+	for key, value := range got {
+		if strings.HasPrefix(key, prefix) {
+			if value > 0 {
+				value = 1
+			}
+			g[key] = value
+		}
+	}
+	if !maps.Equal(w, g) {
+		return fmt.Sprintf("LoRA samples: vLLM %v, blis-vllm %v", w, g)
+	}
+	return ""
+}
+
+// TestMetricsAgainstVLLM compares, for every tier-2 scenario, the exact families
+// and LoRA activity with the same steps from vLLM 3b3ffc97's PrometheusStatLogger
+// (testdata/golden/<name>.metrics.json, written by oracle/run_metrics.py).
 func TestMetricsAgainstVLLM(t *testing.T) {
 	families := manifestFamilies(t)
 	goldens, err := testgz.Glob("testdata/golden/*.metrics.json")
@@ -385,6 +424,10 @@ func TestMetricsAgainstVLLM(t *testing.T) {
 					return
 				}
 				now := m.Series()
+				if diff := loRADiff(want.PerStep[i], now); diff != "" {
+					first = fmt.Sprintf("step %d, %s", i, diff)
+					return
+				}
 				for _, sample := range sortedSamples(want.PerStep[i]) {
 					fam, known := familyOf(sample, families)
 					if !known || !families[fam] {
@@ -399,6 +442,9 @@ func TestMetricsAgainstVLLM(t *testing.T) {
 			}).Series()
 			if first != "" {
 				t.Errorf("earliest divergence from vLLM 3b3ffc97: %s", first)
+			}
+			if diff := loRADiff(want.Series, got); diff != "" {
+				t.Errorf("final %s", diff)
 			}
 			if steps != want.Steps {
 				t.Errorf("blis-vllm ran %d steps, vLLM %d", steps, want.Steps)
@@ -449,12 +495,18 @@ func TestMetricsFuzzCorpusAgainstVLLM(t *testing.T) {
 		var want metricsTrace
 		readJSON(t, g, &want)
 		checkProvenance(t, filepath.Join(dir, name+".json"), want)
+		steps := 0
 		first := ""
 		got := drive(t, sc, func(i int, m *Model) {
+			steps++
 			if first != "" || i >= len(want.PerStep) {
 				return
 			}
 			now := m.Series()
+			if diff := loRADiff(want.PerStep[i], now); diff != "" {
+				first = fmt.Sprintf("step %d, %s", i, diff)
+				return
+			}
 			for _, sample := range sortedSamples(want.PerStep[i]) {
 				if fam, known := familyOf(sample, families); !known || !families[fam] {
 					continue
@@ -466,6 +518,12 @@ func TestMetricsFuzzCorpusAgainstVLLM(t *testing.T) {
 				}
 			}
 		}).Series()
+		if first == "" && sc.Config.MaxLoRAs > 0 && steps != len(want.PerStep) {
+			first = fmt.Sprintf("LoRA step count: vLLM %d, blis-vllm %d", len(want.PerStep), steps)
+		}
+		if first == "" {
+			first = loRADiff(want.Series, got)
+		}
 		for _, sample := range sortedSamples(want.Series) {
 			if first != "" {
 				break
