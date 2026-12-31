@@ -1496,6 +1496,36 @@ jobs:
           go run ./ledger/cmd/ledger check catalog/ledger
           go run ./ledger/cmd/ledger scan-roles .
 
+      # Against the base this run merges into: every unit there keeps its unit_id and role key or
+      # is aliased, the seed and the past seeds are kept (D4, D7), and no merged space version is
+      # changed or removed (D12). It reads the base's whole catalog, so the base's whole substrate
+      # tree is extracted (a ledger-only base is refused). A pull request's checkout is the merge
+      # commit, whose first parent is the base; a merge-queue run's base is the queue's base.
+      # A substrate/ path (catalog/ledger, catalog/stewardship, ledger/) turns this job on.
+      - name: The ledger and stewardship files keep what the base merged (D4, D7, D12)
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        working-directory: substrate
+        env:
+          EVENT: ${{ github.event_name }}
+          MQ_BASE: ${{ github.event.merge_group.base_sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = merge_group ]; then
+            base="$MQ_BASE"
+          elif git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+            base=$(git rev-parse 'HEAD^1')
+          else
+            base=$(git merge-base "$PR_BASE" HEAD)
+          fi
+          if ! git cat-file -e "$base:substrate/catalog/ledger/ledger.yaml" 2>/dev/null; then
+            echo "the base $base has no ledger; nothing to compare"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/base"
+          git -C .. archive "$base" substrate | tar -x -C "$RUNNER_TEMP/base"
+          go run ./ledger/cmd/ledger check-base "$RUNNER_TEMP/base/substrate/catalog/ledger" catalog/ledger
+
       # The scoring suite needs measurement corpora the repository does not distribute, so it is
       # compiled and vetted here but not run (the corpus-backed tests are behind -tags scoring).
       - name: Vet the cost model with the scoring tag

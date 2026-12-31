@@ -162,7 +162,7 @@ func TestTwoPathsDifferingInCaseAreRefused(t *testing.T) {
 }
 
 // Files outside the data directories, each model's config.json (or config.json.gz), and everything under ledger/
-// are not data: changing them changes neither the load nor the hash.
+// and stewardship/ are not data: changing them changes neither the load nor the hash.
 func TestFilesThatAreNotDataAreIgnored(t *testing.T) {
 	cat, reg := copyTree(t)
 	before, err := Open(Options{Catalog: cat, Registry: reg})
@@ -174,6 +174,9 @@ func TestFilesThatAreNotDataAreIgnored(t *testing.T) {
 	write(t, filepath.Join(cat, "models", "qwen3-14b", "config.json"), "{\"changed\": 1}\r\n")
 	write(t, filepath.Join(cat, "models", "qwen3-14b", "config.json.gz"), "not even gzip\r\n")
 	write(t, filepath.Join(cat, "ledger", "units", "u.yaml"), "anything\r\n")
+	// A stewardship record and a measurement space are read by no run (LIF-8, D12).
+	write(t, filepath.Join(cat, "stewardship", "records", "r.yaml"), "kind: StewardshipRecord\n")
+	write(t, filepath.Join(cat, "stewardship", "spaces", "c-vllm-v1.yaml"), "kind: MeasurementSpace\n")
 	write(t, filepath.Join(reg, "scripts", "y.yml"), "y\n")
 	after, err := Open(Options{Catalog: cat, Registry: reg})
 	if err != nil {

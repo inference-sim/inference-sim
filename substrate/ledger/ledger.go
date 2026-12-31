@@ -31,6 +31,9 @@ type Config struct {
 	PartitionVersion int                   `yaml:"partition_version"`
 	Seed             SeedRecord            `yaml:"seed"`
 	Rules            map[string]SourceRule `yaml:"rules"`
+	// stewarded gives, by source id, the chip each stewarded source of sources.yaml is
+	// declared for (D12). LoadConfig reads it; without it no source is stewarded.
+	stewarded map[string]string
 }
 
 // SeedRecord is what the ledger commits about the seed: its hash, and who generated it, when,
@@ -107,6 +110,7 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.checkTrainingOnly()...)
 	errs = append(errs, c.checkRoleHolders()...)
+	errs = append(errs, c.checkStewardedRules()...)
 	return errors.Join(errs...)
 }
 
@@ -135,8 +139,10 @@ type Source struct {
 	Supplements []Supplement `yaml:"supplements,omitempty"`
 	// Client records how the source's benchmark client sizes a run, for the G5 code
 	// measurement_contaminated.
-	Client  *Client `yaml:"client,omitempty"`
-	Licence Licence `yaml:"licence"`
+	Client *Client `yaml:"client,omitempty"`
+	// Stewarded, when set, declares the source a stewarded source for a chip (D12).
+	Stewarded *Stewarded `yaml:"stewarded,omitempty"`
+	Licence   Licence    `yaml:"licence"`
 }
 
 // Client is a benchmark client's request counts per unit of concurrency: a run logs
@@ -392,6 +398,9 @@ func (s *Sources) Validate() error {
 		if err := src.Licence.check(at + ".licence"); err != nil {
 			errs = append(errs, err)
 		}
+		if src.Stewarded != nil {
+			errs = append(errs, src.checkStewarded(at)...)
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -570,12 +579,20 @@ func decodeStrict(name string, raw []byte, dst any) error {
 	return validate.DecodeStrict(name, raw, dst)
 }
 
-// LoadConfig reads and validates ledger.yaml in dir.
+// LoadConfig reads and validates ledger.yaml in dir, with the stewarded sources sources.yaml
+// beside it declares.
 func LoadConfig(dir string) (*Config, error) {
 	var c Config
 	path := filepath.Join(dir, FileLedger)
 	if err := decodeStrictFile(path, &c); err != nil {
 		return nil, err
+	}
+	if exists(filepath.Join(dir, FileSources)) {
+		srcs, err := LoadSources(dir)
+		if err != nil {
+			return nil, err
+		}
+		c.stewarded = srcs.stewardedChips()
 	}
 	if err := c.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

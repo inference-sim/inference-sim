@@ -264,12 +264,57 @@
   note: >-
     Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
 - id: D12
-  scope: []
-  checks: []
+  scope:
+  - accuracy-dashboard
+  - blis-substrate
+  checks:
+  - repo: blis-substrate
+    check: >-
+      A ledger check that every unit of a stewarded source takes the role its key draws, that a unit
+      whose key draws held or anchor and which was not measured validly on a drawn grid takes none, and
+      that two sources one steward files for a chip are one source for roles
+    runs: pull_request
+    status: ci
+    test: 'ledger: TestStewardedSourcesAreOneSourceForRoles'
+    known_bad: 'ledger: TestStewardedHeldOutDrawsTakeNoRoleAndAreCounted'
+  - repo: blis-substrate
+    check: >-
+      A check that each prospective unit's grid was drawn after the values it judges were fixed, from
+      the space version then in force, that its configuration is one the draw produced, and that no draw
+      picks a key that already has a prospective unit
+    runs: pull_request
+    status: new
+  - repo: blis-substrate
+    check: >-
+      A test that a draw is reproducible from the partition secret and the release commit or candidate
+      hash, and unknown without the secret
+    runs: pull_request
+    status: new
+  - repo: blis-substrate
+    check: >-
+      An ingest check that every attempt carries its number, its image digest and a fingerprint equal to
+      the space's, that the numbers have no gap and stay within the bound, and that an invalid attempt
+      takes no role
+    runs: pull_request
+    status: new
+  - repo: blis-substrate
+    check: >-
+      A test that a candidate grid with one missing point fails the gate and counts against the budget,
+      and that the gate job refuses a third candidate grid for a chip and engine between two release cuts
+    runs: pull_request
+    status: new
+  - repo: blis-substrate
+    check: >-
+      A test that a release grid with a missing point shows a regression and supports no level above
+      calibrated, and that coverage publishes a candidate grid's missing points only as a count
+    runs: pull_request
+    status: new
+  - repo: accuracy-dashboard
+    check: A publish check that no stewarded-source point counts toward the headline and that the band shows its interval
+    runs: pull_request
+    status: new
   review: null
-  status: new
+  status: partial
   target:
     status: ci
     milestone: 5
-  note: >-
-    Added with design v11.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).

@@ -1,0 +1,31 @@
+# Version 1 of a measurement space (design D12):
+# catalog/stewardship/spaces/<chip>-<engine>-v<version>.yaml. The chip, its environment and
+# the approver are fictional.
+kind: MeasurementSpace
+chip: example-npu
+engine: vllm
+version: 1
+sets:
+  - models: [qwen3-14b]
+    layouts:
+      - {tp: 1, pp: 1, dp: 1}
+      - {tp: 2, pp: 1, dp: 1}
+    workloads: [chatbot]
+    concurrencies: [1, 8, 32]
+  - models: [qwen3-14b]
+    layouts:
+      - {tp: 2, pp: 1, dp: 2, expert_parallel: true}
+    workloads: [chatbot]
+    concurrencies: [64]
+repeats: 3
+fingerprint:
+  firmware: "1.2.3"
+  driver: "4.5.6"
+  clocks: default application clocks
+  power: 700 W cap
+  host_cpu: 2x 64-core server CPU
+  host_memory: 2 TiB DDR5
+  harness_commit: 0123456789abcdef0123456789abcdef01234567
+approval:
+  by: example-maintainer
+  date: "2026-12-01"

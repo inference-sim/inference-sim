@@ -152,6 +152,14 @@ func TestDocExamplesValidate(t *testing.T) {
 			t.Errorf("frame.yaml: %s", p)
 		}
 	})
+	t.Run("stewardship record and measurement space", func(t *testing.T) {
+		for _, p := range fixture(LoadStewardshipRecord(ex("stewardship-record.yaml"))).Validate().All() {
+			t.Errorf("stewardship-record.yaml: %s", p)
+		}
+		for _, p := range fixture(LoadMeasurementSpace(ex("measurement-space.yaml"))).Validate().All() {
+			t.Errorf("measurement-space.yaml: %s", p)
+		}
+	})
 	t.Run("point record", func(t *testing.T) {
 		r := fixture(LoadPointRecord(ex("point-record.json")))
 		for _, p := range r.Validate().All() {
@@ -206,9 +214,10 @@ func TestDocExamplesValidate(t *testing.T) {
 		"field-list.json":         true,
 		"kernel-impl-table.json":  true,
 		"trace-header.yaml":       true, "trace-data.csv": true, "workload-spec.yaml": true, "point-record.json": true,
-		"version.json": true,
-		"frame.yaml":   true,
-		"catalog.json": true,
+		"version.json":            true,
+		"frame.yaml":              true,
+		"catalog.json":            true,
+		"stewardship-record.yaml": true, "measurement-space.yaml": true,
 	}
 	all, err := filepath.Glob(ex("*"))
 	if err != nil {
