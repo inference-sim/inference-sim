@@ -173,7 +173,11 @@ func (d *drainImmediate) Drain(inst *InstanceSimulator, cs *ClusterSimulator) {
 		// they do after any instance event (in-flight decrement, then the drain-completion check
 		// that terminates an empty draining instance and releases its GPUs).
 		before := countersOf(inst)
+		// The counter delta below owns the release of a dropped push leg.
+		wasInInstanceEvent := cs.inInstanceEvent
+		cs.inInstanceEvent = true
 		inst.Abandon(cs.clock)
+		cs.inInstanceEvent = wasInInstanceEvent
 		cs.afterInstanceEvent(inst, before)
 	}
 

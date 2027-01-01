@@ -145,12 +145,12 @@ func (m *Metrics) recordCompletionOrder(id string, clock int64, outputTokens int
 }
 
 // WithCompletionOf returns rm carrying src's completion stamp (its instance sequence number,
-// clock, emitted output tokens, completion overhead, timeout mark and length cap), for an entry that stands for src's completion under
+// clock, emitted output tokens, completion overhead, failure mark and length cap), for an entry that stands for src's completion under
 // another id -- a disaggregated parent completes when its decode sub-request does.
 func (rm RequestMetrics) WithCompletionOf(src RequestMetrics) RequestMetrics {
 	rm.completionSeq, rm.completionClock = src.completionSeq, src.completionClock
 	rm.OutputTokens, rm.NumDecodeTokens, rm.emittedTokens = src.OutputTokens, src.NumDecodeTokens, src.emittedTokens
-	rm.completionOverheadTicks, rm.timedOut = src.completionOverheadTicks, src.timedOut
+	rm.completionOverheadTicks, rm.failed = src.completionOverheadTicks, src.failed
 	rm.LengthCapped = src.LengthCapped
 	return rm
 }
@@ -186,12 +186,17 @@ func (m *Metrics) PromptCacheHitRate() float64 {
 // request as an error, so a measured one counts toward failed_requests (#1938), and its row
 // is marked so it is not also counted as cancelled.
 func (m *Metrics) RecordTimeout(req *Request) {
-	if rm, ok := m.Requests[req.ID]; ok {
-		rm.timedOut = true
-		m.Requests[req.ID] = rm
-	}
+	m.markFailed(req.ID)
 	if req.Phase.Measured() {
 		m.MeasuredFailures++
+	}
+}
+
+// markFailed keeps a partial response out of the window's cancellation count.
+func (m *Metrics) markFailed(id string) {
+	if rm, ok := m.Requests[id]; ok {
+		rm.failed = true
+		m.Requests[id] = rm
 	}
 }
 

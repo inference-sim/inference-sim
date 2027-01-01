@@ -571,10 +571,156 @@ func TestPDDrain_P2PPrefillStaysUntilItsDecodesHaveTheirPrompt(t *testing.T) {
 	h.checkGracefulDrain(t)
 }
 
-// An IMMEDIATE drain of a prefill pod drops, before any transfer starts, the handoffs whose KV it
-// held: one whose prefill the pod ran after it terminated (its arrival was still in the engine's
-// admission pipeline at the drain instant), dropped at transfer start, and those waiting on the
-// decode pod for KV room, dropped when the decode engine starts their pulls.
+// Each parent must end once, even when one of its legs left a row.
+func (h *pdDrainHarness) checkDrops(t *testing.T, reqs []*sim.Request, at int64, reason string) {
+	t.Helper()
+	for _, req := range reqs {
+		fate, ok := h.cs.Fates().Fate(req.ID)
+		if !ok || fate.Fate != sim.FateDropped || fate.Reason != reason || fate.At != at {
+			t.Errorf("%s: fate %+v, want %s at %d", req.ID, fate, reason, at)
+		}
+	}
+	if m := h.cs.AggregatedMetrics().Measured(); m.FailedRequests != len(reqs) || m.CancelledRequests != 0 {
+		t.Errorf("failed %d, cancelled %d, want %d failures only", m.FailedRequests, m.CancelledRequests, len(reqs))
+	}
+	h.checkImmediateDrain(t)
+}
+
+// A prefill pod running its next batch has yet to report the previous
+// handoff. Its peer can already have streamed the first token.
+type busyPushPrefill struct{ *sgEngine }
+
+func (busyPushPrefill) StepTime(engine.Batch) engine.Duration { return 300 }
+
+func TestPDDrain_ImmediatePrefillAfterDecodeStarts(t *testing.T) {
+	f := newPushFixture(1, 1, 1000, 1000)
+	f.cfg.InstanceLifecycle = InstanceLifecycleConfig{DrainPolicy: string(DrainPolicyImmediate)}
+	build := f.cfg.NewEngine
+	f.cfg.NewEngine = func(index int, conf sim.InstanceConfig) (*sim.EngineDriver, error) {
+		driver, err := build(index, conf)
+		if err != nil || index != 0 {
+			return driver, err
+		}
+		return sim.NewEngineDriver(busyPushPrefill{f.engines[0]}, sim.EngineDriverConfig{
+			Horizon: conf.Horizon, Environment: driver.HostFacts().Environment,
+		}), nil
+	}
+	reqs := pushRequests(2, 64, 3)
+	reqs[1].ArrivalTime = 350
+	h := pdDrainHarnessOf(f.cfg, reqs)
+	const drainAt = 690
+	h.scaleDownAt(drainAt, PoolRolePrefill)
+	mustRun(t, h.cs)
+	m := h.cs.AggregatedMetrics()
+	id := reqs[0].ID
+	if ttft, tokens := m.RequestTTFTs[id], m.Requests[id].EmittedOutputTokens(); ttft != 680 || tokens != 1 {
+		t.Errorf("TTFT %v, emitted %d, want 680 and 1", ttft, tokens)
+	}
+	h.checkDrops(t, reqs, drainAt, sim.DropUnservable)
+}
+
+// The second pair arrives at the drain tick. The first can be in admission,
+// writing KV, or already streaming. Neither can end a second time.
+func TestPDDrain_ImmediatePushMixedAdmission(t *testing.T) {
+	const firstToken = 500 // the step ends at 480 and output processing takes another 20 ticks
+	for _, tc := range []struct {
+		name string
+		role PoolRole
+		at   int64
+	}{
+		{"prefill admission", PoolRolePrefill, 0},
+		{"decode admission", PoolRoleDecode, 0},
+		{"prefill write", PoolRolePrefill, 200},
+		{"before first token", PoolRoleDecode, firstToken - 1},
+		{"at first token", PoolRoleDecode, firstToken},
+		{"after first token", PoolRoleDecode, firstToken + 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPushFixture(1, 1, 1000, 1000)
+			f.cfg.InstanceLifecycle = InstanceLifecycleConfig{DrainPolicy: string(DrainPolicyImmediate)}
+			build := f.cfg.NewEngine
+			f.cfg.NewEngine = func(index int, conf sim.InstanceConfig) (*sim.EngineDriver, error) {
+				driver, err := build(index, conf)
+				if err != nil {
+					return nil, err
+				}
+				return sim.NewEngineDriver(driver.Engine(), sim.EngineDriverConfig{
+					Horizon: conf.Horizon, Environment: driver.HostFacts().Environment, OutputTokenProcessingTime: 20,
+				}), nil
+			}
+			reqs := pushRequests(2, 64, 3)
+			reqs[1].ArrivalTime = tc.at
+			reqs[0].SessionID = "session"
+			h := pdDrainHarnessOf(f.cfg, reqs)
+			drops := 0
+			h.cs.sessionCallback = func(r *sim.Request, at int64) []*sim.Request {
+				if r.SessionID == reqs[0].SessionID && r.ID == reqs[0].ID && r.State == sim.StateQueued && at == tc.at {
+					drops++
+				}
+				return nil
+			}
+			h.scaleDownAt(tc.at, tc.role)
+			logs := captureLogOutput(func() { mustRun(t, h.cs) })
+			if drops != 1 {
+				t.Errorf("session got %d drops, want one at %d", drops, tc.at)
+			}
+			if strings.Contains(logs, "bookkeeping bug") {
+				t.Errorf("incorrect in-flight accounting: %s", logs)
+			}
+			wantTransfers := 0
+			if tc.at != 0 {
+				wantTransfers = 1
+			}
+			for _, e := range f.engines {
+				if e.live() != 0 || len(e.reqSeen) != wantTransfers {
+					t.Errorf("%s has %d live requests and saw %d, want none live and %d seen", e.PeerAddr(), e.live(), len(e.reqSeen), wantTransfers)
+				}
+			}
+			if h.cs.transfersInitiated != wantTransfers || h.cs.transfersCompleted != wantTransfers {
+				t.Errorf("transfers started %d, completed %d, want %d", h.cs.transfersInitiated, h.cs.transfersCompleted, wantTransfers)
+			}
+			m := h.cs.AggregatedMetrics()
+			id := reqs[0].ID
+			ttft, hasFirst := m.RequestTTFTs[id]
+			emitted := m.Requests[id].EmittedOutputTokens()
+			if tc.at < firstToken {
+				if hasFirst || emitted != 0 {
+					t.Errorf("before first token: TTFT %v, emitted %d", ttft, emitted)
+				}
+			} else if ttft != firstToken || emitted != 1 {
+				t.Errorf("partial response: TTFT %v, emitted %d, want %d and 1", ttft, emitted, firstToken)
+			}
+			if _, ok := m.RequestE2Es[id]; ok {
+				t.Error("unexpected completion latency for a dropped request")
+			}
+			h.checkDrops(t, reqs, tc.at, sim.DropUnservable)
+		})
+	}
+}
+
+// Check a request dispatched at the drain tick, while admission was still
+// pending. Its parent ends at the drain, before a transfer can start.
+func (h *pdDrainHarness) checkAdmissionDrop(t *testing.T, pre InstanceID, at int64) *ParentRequest {
+	t.Helper()
+	for _, p := range h.touching(pre) {
+		if p.PrefillInstanceID != pre || p.PrefillEnqueueTime != at {
+			continue
+		}
+		fate, ok := h.cs.Fates().Fate(p.ID)
+		if !ok || fate.Fate != sim.FateDropped || fate.Reason != sim.DropUnservable || fate.At != at {
+			t.Errorf("%s: fate %+v, want an unservable drop at %d", p.ID, fate, at)
+		}
+		if p.PrefillCompleteTime != 0 || p.TransferStartTime != 0 {
+			t.Errorf("%s: prefilled at %d, transfer at %d after the drain at %d", p.ID, p.PrefillCompleteTime, p.TransferStartTime, at)
+		}
+		return p
+	}
+	t.Fatalf("no request reached %s at the drain tick %d", pre, at)
+	return nil
+}
+
+// An admission ends at the drain. An earlier prefill whose KV the decode
+// pod has yet to pull still drops when the pull starts.
 func TestPDDrain_ImmediatePrefillDropsTheHandoffsWaitingOnIt(t *testing.T) {
 	const (
 		n       = 200
@@ -591,30 +737,21 @@ func TestPDDrain_ImmediatePrefillDropsTheHandoffsWaitingOnIt(t *testing.T) {
 	h.scaleDownAt(drainAt, PoolRolePrefill)
 	mustRun(t, h.cs)
 	pre := drainedPods(h.drainedAt)[0]
-	atStart, atPull := 0, 0
+	h.checkAdmissionDrop(t, pre, drainAt)
+	atPull := 0
 	for _, p := range h.touching(pre) {
-		if p.PrefillInstanceID != pre || h.fate(t, p.ID) != sim.FateDropped || p.TransferStartTime <= drainAt {
-			continue
-		}
-		switch {
-		case p.PrefillCompleteTime > drainAt:
-			atStart++
-		case p.PrefillCompleteTime > 0:
+		if p.PrefillInstanceID == pre && p.PrefillCompleteTime > 0 && p.PrefillCompleteTime <= drainAt &&
+			p.TransferStartTime > drainAt && h.fate(t, p.ID) == sim.FateDropped {
 			atPull++
 		}
 	}
-	if atStart == 0 || atPull == 0 {
-		t.Fatalf("dropped after the drain: %d prefilled on the terminated pod, %d waiting for decode KV; want both", atStart, atPull)
+	if atPull == 0 {
+		t.Fatal("no handoff waited for decode KV across the drain")
 	}
 	h.checkImmediateDrain(t)
 }
 
-// A p2p handoff whose prefill pod an IMMEDIATE drain terminated before the handoff began (its
-// prefill ran on the pod after the drain instant, its arrival having been in the engine's
-// admission pipeline) is dropped at transfer start: its decode engine is never told to fetch the
-// prompt from a pod that is gone. (Once a p2p decode has its request, a peer that vanishes is the
-// decode engine's own concern, as vLLM's is after a refused peer connect.)
-func TestPDDrain_ImmediateP2PPrefillDropsAtTransferStart(t *testing.T) {
+func TestPDDrain_ImmediateP2PPrefillDropsAtAdmission(t *testing.T) {
 	const gap, drainAt = 500, 6 * 500 // arrivals every 500 µs, steps of 333: the drain is at an arrival
 	cfg, engines := p2pDrainConfig(DrainPolicyImmediate, 1, 333)
 	reqs := newTestRequests(12)
@@ -625,24 +762,57 @@ func TestPDDrain_ImmediateP2PPrefillDropsAtTransferStart(t *testing.T) {
 	h.scaleDownAt(drainAt, PoolRolePrefill)
 	mustRun(t, h.cs)
 	pre := drainedPods(h.drainedAt)[0]
-	decode := (*engines)[2]
-	late := 0
-	for _, p := range h.touching(pre) {
-		if p.PrefillCompleteTime <= drainAt {
-			continue
+	p := h.checkAdmissionDrop(t, pre, drainAt)
+	for _, e := range *engines {
+		if e.seen[p.PrefillSubReqID] || e.seen[p.DecodeSubReqID] {
+			t.Errorf("%s: an engine received a leg after the drain", p.ID)
 		}
-		late++
-		if f := h.fate(t, p.ID); f != sim.FateDropped {
-			t.Errorf("%s: prefilled on %s after it terminated, fate %s, want dropped", p.ID, pre, f)
-		}
-		if decode.seen[p.DecodeSubReqID] {
-			t.Errorf("%s: the decode engine was told to fetch from %s, which had terminated", p.ID, pre)
-		}
-	}
-	if late == 0 {
-		t.Fatalf("no prefill ran on %s after the drain at %d: the scenario does not exercise the case", pre, drainAt)
 	}
 	h.checkImmediateDrain(t)
+}
+
+// For a prefill drain, report the prefill at step start and schedule its
+// handoff for step end. For a decode drain, use the usual step end and
+// interrupt the 20 ticks of host work before the decode engine gets it.
+func TestPDDrain_ImmediateP2PHandoff(t *testing.T) {
+	const step = 333
+	for _, tc := range []struct {
+		role   PoolRole
+		at     int64
+		reason string
+	}{
+		{PoolRolePrefill, 100, sim.DropDecodeKV},
+		{PoolRoleDecode, step + 10, sim.DropUnservable},
+	} {
+		t.Run(tc.role.String(), func(t *testing.T) {
+			cfg, engines := p2pDrainConfig(DrainPolicyImmediate, 1, step)
+			build := cfg.NewEngine
+			cfg.NewEngine = func(index int, conf sim.InstanceConfig) (*sim.EngineDriver, error) {
+				driver, err := build(index, conf)
+				if err != nil {
+					return nil, err
+				}
+				host := sim.EngineDriverConfig{Horizon: 1 << 40, ApplyAtStepStart: tc.role == PoolRolePrefill}
+				if tc.role == PoolRoleDecode && index == 2 {
+					host.QueueingTime = func(*sim.Request) int64 { return 20 }
+				}
+				return sim.NewEngineDriver(driver.Engine(), host), nil
+			}
+			reqs := newTestRequests(1)
+			reqs[0].ArrivalTime = 0
+			h := pdDrainHarnessOf(cfg, reqs)
+			h.scaleDownAt(tc.at, tc.role)
+			mustRun(t, h.cs)
+			p := h.cs.parentRequests[reqs[0].ID]
+			if !(*engines)[0].seen[p.PrefillSubReqID] || (*engines)[2].seen[p.DecodeSubReqID] {
+				t.Error("expected the prefill engine alone to see the request")
+			}
+			if tc.role == PoolRoleDecode && p.DecodeEnqueueTime != step {
+				t.Errorf("decode enqueued at %d, want %d", p.DecodeEnqueueTime, step)
+			}
+			h.checkDrops(t, reqs, max(step, tc.at), tc.reason)
+		})
+	}
 }
 
 // A request preempted before its first token and re-routed by REDIRECT leaves no per-request
@@ -885,6 +1055,9 @@ func TestPDDrain_ImmediateP2PPrefillDropsTheDecodesLoadingFromIt(t *testing.T) {
 	}
 	if loading == 0 {
 		t.Fatalf("no decode was loading its prompt from %s at the drain: the scenario does not exercise the case", pre)
+	}
+	if m := h.cs.AggregatedMetrics().Measured(); m.CancelledRequests != 0 {
+		t.Errorf("cancelled %d requests, want none after the drain", m.CancelledRequests)
 	}
 	h.checkImmediateDrain(t)
 }

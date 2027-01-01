@@ -637,7 +637,8 @@ func (cs *ClusterSimulator) wireInstance(inst *InstanceSimulator) {
 		if cs.gate != nil || cs.sessionCallback != nil {
 			clientAt = clientDoneTime(inst, req, tick)
 		}
-		if parent := cs.parentOf(req); parent != nil && parent.Push {
+		parent := cs.parentOf(req)
+		if parent != nil && parent.Push {
 			// A push pair's legs report here, as they end (pd_push.go).
 			cs.pushLegDone(inst, parent, req, tick)
 		} else if parent != nil {
@@ -665,6 +666,13 @@ func (cs *ClusterSimulator) wireInstance(inst *InstanceSimulator) {
 		}
 		if cs.sessionCallback == nil {
 			return nil
+		}
+		if parent != nil && doneOutcome(req) == DoneDropped {
+			// Only the parent carries the session ID. Report a failed round
+			// without changing the original request shared with the gateway.
+			drop := *parent.OriginalRequest
+			drop.State = sim.StateQueued
+			req = &drop
 		}
 		for _, next := range cs.sessionCallback(req, clientAt) {
 			cs.pushArrival(next, next.ArrivalTime, &cs.workloadSender)
@@ -2180,7 +2188,14 @@ func (c *ClusterSimulator) projectPDMetrics() {
 			// Host processing can put the first token after a deadline or run cutoff
 			// even when the engine step that produced it happened before that time.
 			first := decode.ArrivalTime + decode.FirstTokenTime
+			var outcome sim.FateRecord
+			if parent.gatewayDone {
+				// A drain can end either leg before the token reaches the client.
+				outcome, _ = c.fates.Fate(pid)
+			}
 			switch {
+			case outcome.Fate == sim.FateDropped:
+				served = first <= outcome.At
 			case decode.State == sim.StateTimedOut:
 				served = first <= parent.CompletionTime
 			case c.config.Horizon > 0:
@@ -2437,9 +2452,11 @@ func (c *ClusterSimulator) projectPDMetrics() {
 }
 
 // pdParentTerminal reports whether a disaggregated parent reached an outcome its sub-requests
-// already accounted for: a timeout on either pool, or a decode-side drop (the parent is
-// stamped complete with no decode sub-request).
+// already accounted for. A terminated pair can leave a row for its other leg.
 func pdParentTerminal(parent *ParentRequest) bool {
+	if parent.gatewayDone {
+		return true
+	}
 	if parent.PrefillSubReq != nil && parent.PrefillSubReq.State == sim.StateTimedOut {
 		return true
 	}

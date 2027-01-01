@@ -927,6 +927,80 @@ func admissionDriver(t *testing.T, service, delay int64, q plan.AdmissionQueue) 
 			Environment: hostEnv(time.Duration(service)*time.Microsecond, time.Duration(delay)*time.Microsecond)})
 }
 
+// FIFO accepts Finish even for an ID it never saw. Observe the calls to
+// distinguish the request the engine held from those still on the host.
+type finishRecorder struct {
+	engine.Engine
+	ids []string
+}
+
+func (e *finishRecorder) Finish(id string, why engine.FinishReason, at engine.Time) error {
+	e.ids = append(e.ids, id)
+	return e.Engine.Finish(id, why, at)
+}
+
+// Admission includes both an arrival the driver has yet to process and a request
+// waiting for its host work to finish. The engine holds only the first request.
+func TestEngineDriver_AbandonIncludesAdmission(t *testing.T) {
+	d := admissionDriver(t, 10, 0, plan.AdmissionQueue{WorkersPerServer: 1})
+	eng := &finishRecorder{Engine: d.eng}
+	d.eng = eng
+	var done []string
+	d.OnRequestDone = func(req *Request, at int64) []*Request {
+		if at != 12 || req.State != StateQueued {
+			t.Errorf("%s ended at %d in state %v, want a drop at 12", req.ID, at, req.State)
+		}
+		done = append(done, req.ID)
+		return nil
+	}
+	for _, r := range []*Request{{ID: "b"}, {ID: "a", ArrivalTime: 11}, {ID: "c", ArrivalTime: 12}} {
+		r.InputTokens, r.OutputTokens = tokens(8), tokens(2)
+		d.InjectArrival(r)
+	}
+	for d.HasPendingEvents() && d.PeekNextEventTime() < 12 {
+		d.ProcessNextEvent()
+	}
+	if d.Metrics.EngineAccepted != 1 {
+		t.Fatalf("engine accepted %d before drain, want 1", d.Metrics.EngineAccepted)
+	}
+
+	if got := d.Abandon(12); got != 3 {
+		t.Fatalf("abandoned %d, want all 3", got)
+	}
+	if got := d.Abandon(12); got != 0 {
+		t.Errorf("second drain dropped %d requests", got)
+	}
+	d.Run()
+	if !reflect.DeepEqual(eng.ids, []string{"b"}) {
+		t.Errorf("Finish calls %v, want only b", eng.ids)
+	}
+	if !reflect.DeepEqual(done, []string{"a", "b", "c"}) {
+		t.Errorf("terminal callbacks %v, want [a b c] once each", done)
+	}
+	m := d.Metrics
+	if m.DroppedUnservable != 3 || m.EngineAccepted != 1 || m.CompletedRequests != 0 || m.StillQueued != 0 || len(m.Requests) != 0 {
+		t.Errorf("after drain: dropped %d, accepted %d, completed %d, queued %d, rows %d",
+			m.DroppedUnservable, m.EngineAccepted, m.CompletedRequests, m.StillQueued, len(m.Requests))
+	}
+}
+
+func TestEngineDriver_AbandonSkipsRetiredAdmissions(t *testing.T) {
+	d := admissionDriver(t, 10, 0, plan.AdmissionQueue{WorkersPerServer: 1})
+	leg := &Request{ID: "peer", InputTokens: tokens(2), OutputTokens: tokens(1)}
+	d.InjectPrefillLeg(leg, 1, 0)
+	d.InjectArrival(&Request{ID: "expired", State: StateTimedOut, InputTokens: tokens(2), OutputTokens: tokens(1)})
+	if !d.AbortLeg(leg, 0) {
+		t.Fatal("failed to cancel the pending leg")
+	}
+	if n := d.Abandon(0); n != 0 {
+		t.Errorf("counted %d retired admissions as drops", n)
+	}
+	d.Run()
+	if d.Metrics.DroppedUnservable != 0 || d.Metrics.EngineAccepted != 0 {
+		t.Errorf("drops %d, accepted %d, want neither", d.Metrics.DroppedUnservable, d.Metrics.EngineAccepted)
+	}
+}
+
 // closedLoopRate runs `clients` closed-loop clients for `seconds` of simulated time and returns
 // the completed requests per second. A client sends its next request when its last completes.
 func closedLoopRate(d *EngineDriver, clients int, seconds int64) float64 {

@@ -60,11 +60,11 @@ type RequestMetrics struct {
 	completionClock int64
 	// completionOverheadTicks is the fixed host time the latency model charged after the
 	// request's last streamed token (PostDecodeFixedOverhead), part of E2E but not of
-	// aiperf's request latency, which ends at the last content chunk (#1938). timedOut marks
-	// a request cancelled by its client timeout. Both survive the merge and the P/D
+	// aiperf's request latency, which ends at the last content chunk (#1938). failed marks a
+	// timeout or a drop after partial output. Both survive the merge and the P/D
 	// projection (WithCompletionOf) like the completion stamp.
 	completionOverheadTicks int64
-	timedOut                bool
+	failed                  bool
 	// emittedTokens is the number of output tokens the engine had emitted for the request when
 	// the run last stepped it. It is set whether or not the request completed, so a request cut
 	// off by its client deadline or by the horizon still states the tokens it produced (the
