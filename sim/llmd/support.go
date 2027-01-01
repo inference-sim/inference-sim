@@ -70,7 +70,8 @@ var supported = map[string]bool{
 	"session-affinity-filter": true,
 	"session-id-producer":     true,
 	// admission
-	"probabilistic-admitter": true,
+	"probabilistic-admitter":      true,
+	"prefix-cache-aware-admitter": true,
 	// saturation detectors
 	"utilization-detector":    true,
 	"concurrency-detector":    true,

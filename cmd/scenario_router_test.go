@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kernelmodel"
 	"github.com/inference-sim/inference-sim/sim/cluster"
@@ -371,5 +373,93 @@ func TestExampleRouterScenariosRun(t *testing.T) {
 	}
 	if n < 5 {
 		t.Fatalf("non-vacuity: found %d example scenarios", n)
+	}
+}
+
+// Check the CLI's accounting against the same arrivals without admission.
+// Rejections can change which prefixes are reusable at scheduling time, so
+// check token conservation per completion, not identical cache hits across runs.
+func TestPrefixCacheAdmissionScenarios(t *testing.T) {
+	// Both variants use the same detector. The burst fits below the pool limit
+	// (2 x 32) but crosses the admitter's half-capacity threshold.
+	const router = `router:
+  epp_flags: [--pool-name=vllm, --allow-experimental-plugins]
+  manifests: [objectives.yaml]
+  endpoint_picker_config: epp.yaml
+`
+	const config = `apiVersion: llm-d.ai/v1
+kind: EndpointPickerConfig
+plugins:
+- type: single-profile-handler
+- type: approx-prefix-cache-producer
+  parameters: {autoTune: false, blockSizeTokens: 64}
+- type: inflight-load-producer
+- type: concurrency-detector
+  parameters: {concurrencyMode: requests, maxConcurrency: 32}
+- type: prefix-cache-scorer
+- type: max-score-picker
+%s
+schedulingProfiles:
+- name: default
+  plugins:
+  - pluginRef: prefix-cache-scorer
+  - pluginRef: max-score-picker
+flowControl:
+  saturationDetector: {pluginRef: concurrency-detector}
+`
+	const admitter = `- type: prefix-cache-aware-admitter
+  parameters: {saturationDetectorRef: concurrency-detector, shedThreshold: 0.5, minHitRatio: 0.6}
+`
+	spec := capSpec(t, 3000, 48,
+		capClient("shared", "sheddable", 0.5, 128, 64, "    prefix_group: system\n    prefix_length: 512\n"),
+		capClient("unique", "sheddable", 0.5, 640, 64, ""))
+	run := func(plugin string) []result.RequestRow {
+		t.Helper()
+		dir := colocatedRouterVariant(t, router, "      app: vllm\n", map[string]string{
+			"objectives.yaml": "testdata/epp/objectives.yaml",
+			"epp.yaml":        writeRouterFile(t, "epp.yaml", fmt.Sprintf(config, plugin)),
+		})
+		common := []string{"--scenarios", dir, "--scenario", "variant.yaml",
+			"--num-instances", "2", "--seed", "7", "--horizon", "900000000"}
+		out := capRunReplay(t, common, []string{"--workload-spec", spec}, nil)
+		out.conserves(t, 48)
+		rows := parseResult(t, out.stdout).RequestRows
+		sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
+		return rows
+	}
+	base, admitted := run(""), run(admitter)
+	if len(base) != 48 || len(admitted) != len(base) {
+		t.Fatalf("request rows: baseline=%d admission=%d", len(base), len(admitted))
+	}
+	checkCompleted := func(r result.RequestRow) {
+		t.Helper()
+		if r.Fate != result.FateCompleted || r.OutputTokens != 64 || r.ComputedTokens+r.CachedLocalTokens != 640 {
+			t.Fatalf("%s: invalid completion accounting: %+v", r.ID, r)
+		}
+		if r.CachedLocalTokens != 0 && (r.TenantID != "t-shared" || r.CachedLocalTokens != 512) {
+			t.Fatalf("%s: unexpected prefix hit: %+v", r.ID, r)
+		}
+	}
+	dropped := 0
+	for i, row := range admitted {
+		b := base[i]
+		checkCompleted(b)
+		if row.ID != b.ID || row.ArrivalUs != b.ArrivalUs || row.TenantID != b.TenantID || row.PromptTokens != b.PromptTokens {
+			t.Fatalf("unmatched baseline for %s", row.ID)
+		}
+		if row.Fate == result.FateDropped && row.DropReason == result.DropAdmissionRejected {
+			dropped++
+			if row.TenantID != "t-unique" {
+				t.Fatalf("%s: rejected a shared prefix after the threshold", row.ID)
+			}
+			if row.Instance != "" || row.SchedulingDelayUs != nil || row.TTFTUs != nil || row.ComputedTokens != 0 || row.CachedLocalTokens != 0 || row.OutputTokens != 0 {
+				t.Errorf("%s: rejected request recorded engine work: %+v", row.ID, row)
+			}
+		} else {
+			checkCompleted(row)
+		}
+	}
+	if dropped == 0 {
+		t.Fatal("burst exercised no admission rejections")
 	}
 }
