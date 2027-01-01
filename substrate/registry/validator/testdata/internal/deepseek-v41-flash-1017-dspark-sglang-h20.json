@@ -1,0 +1,85 @@
+{
+  "description": "One AgentX replay per thinking mode and K. The drafts field counts verification rounds. Each position counter counts rounds that accepted that position. Only completed requests with at least one verification round contribute.",
+  "model": "deepseek-v4.1-flash-1017",
+  "speculative_method": "dspark",
+  "engine": "sglang",
+  "engine_image": "SGLang 1.0.0",
+  "hardware": "h20-3e",
+  "date": "2026-12-31",
+  "tp": 4,
+  "settings": {
+    "draft_sample_method": "probabilistic",
+    "rejection_sample_method": "standard",
+    "attention_dp": "4",
+    "ep": "4",
+    "moe_runner_backend": "flashinfer_mxfp4",
+    "draft_moe_runner_backend": "humming"
+  },
+  "category": "coding",
+  "sampling": {"temperature": 1.0, "top_p": 1.0},
+  "workload": "InferenceX AgentX MVP",
+  "replay": {
+    "aiperf_revision": "754356e9a39acc6cc6afb242d123bb57c3fb6f75",
+    "corpus": "semianalysisai/cc-traces-weka-062126",
+    "corpus_sha256": "29b6a19e751ff5230771519aab755f80a0f43a4ba9cf96b72d3a6a437ec99276",
+    "max_context_length": 262144,
+    "concurrency": 16,
+    "duration_seconds": 1800,
+    "random_seed": 42,
+    "warmup_requests_per_lane": 10,
+    "trajectory_start_ratio": [0.25, 0.75],
+    "idle_gap_cap_seconds": 300,
+    "routing": "cache_aware",
+    "dp_aware": true
+  },
+  "sweeps": [
+    {
+      "id": "off-k3",
+      "thinking": "off",
+      "num_spec_tokens": 3,
+      "completed": 965,
+      "verified_requests": 964,
+      "cancelled": 0,
+      "drafts": 283558,
+      "proposed": 850674,
+      "accepted": 544847,
+      "accepted_at_position": [231017, 179646, 134184]
+    },
+    {
+      "id": "off-k5",
+      "thinking": "off",
+      "num_spec_tokens": 5,
+      "completed": 1011,
+      "verified_requests": 1010,
+      "cancelled": 2,
+      "drafts": 249594,
+      "proposed": 1247970,
+      "accepted": 608532,
+      "accepted_at_position": [199855, 152235, 112999, 83044, 60399]
+    },
+    {
+      "id": "on-k3",
+      "thinking": "on",
+      "num_spec_tokens": 3,
+      "completed": 976,
+      "verified_requests": 975,
+      "cancelled": 0,
+      "drafts": 287642,
+      "proposed": 862926,
+      "accepted": 525051,
+      "accepted_at_position": [232137, 172829, 120085]
+    },
+    {
+      "id": "on-k5",
+      "thinking": "on",
+      "num_spec_tokens": 5,
+      "completed": 949,
+      "verified_requests": 948,
+      "cancelled": 0,
+      "drafts": 245512,
+      "proposed": 1227560,
+      "accepted": 554015,
+      "accepted_at_position": [195413, 143513, 100319, 68411, 46359]
+    }
+  ]
+}

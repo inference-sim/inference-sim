@@ -145,12 +145,13 @@ func (m *Metrics) recordCompletionOrder(id string, clock int64, outputTokens int
 }
 
 // WithCompletionOf returns rm carrying src's completion stamp (its instance sequence number,
-// clock, emitted output tokens, completion overhead and timeout mark), for an entry that stands for src's completion under
+// clock, emitted output tokens, completion overhead, timeout mark and length cap), for an entry that stands for src's completion under
 // another id -- a disaggregated parent completes when its decode sub-request does.
 func (rm RequestMetrics) WithCompletionOf(src RequestMetrics) RequestMetrics {
 	rm.completionSeq, rm.completionClock = src.completionSeq, src.completionClock
 	rm.OutputTokens, rm.NumDecodeTokens, rm.emittedTokens = src.OutputTokens, src.NumDecodeTokens, src.emittedTokens
 	rm.completionOverheadTicks, rm.timedOut = src.completionOverheadTicks, src.timedOut
+	rm.LengthCapped = src.LengthCapped
 	return rm
 }
 

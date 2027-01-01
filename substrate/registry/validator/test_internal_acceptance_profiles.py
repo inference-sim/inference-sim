@@ -86,3 +86,39 @@ def test_a_changed_level_is_drift(tmp_path):
     changed = tmp_path / "levels.json"
     changed.write_text(json.dumps(d))
     assert emit.generate(levels_path=changed) != (REPO / "acceptance" / "internal-deployment-measurements.yaml").read_text()
+
+
+def test_agentx_profiles_match_verified_requests():
+    d = json.loads(emit.INPUT_AGENTX.read_text())
+    profiles = [p for p in SET["profiles"] if p["model"] == "deepseek-v4.1-flash-1017" and p["engine"] == "sglang"]
+    assert [(p["thinking"], p["num_spec_tokens"]) for p in profiles] == [
+        ("off", 3), ("off", 5), ("on", 3), ("on", 5),
+    ]
+    for p, run in zip(profiles, d["sweeps"], strict=True):
+        assert (p["thinking"], p["num_spec_tokens"]) == (run["thinking"], run["num_spec_tokens"])
+        assert (p["engine"], p["draft_sampler"], p["verifier"]) == ("sglang", "probabilistic", "standard")
+        assert p["category"] == "coding"
+        assert p["provenance"]["prompts"] == run["verified_requests"] == run["completed"] - 1
+        assert (p["model"], p["speculative_method"]) == ("deepseek-v4.1-flash-1017", "dspark")
+        assert p["method"] == "measured"
+        assert p["provenance"]["hardware"] == "h20-3e"
+        assert p["provenance"]["source"] == emit.SOURCE
+        assert p["provenance"]["settings"] == d["settings"]
+        expected = [n / run["drafts"] for n in run["accepted_at_position"]]
+        assert p["per_position_rates"] == pytest.approx(expected, abs=5e-7)
+        assert p["acceptance_length"] == pytest.approx(1 + run["accepted"] / run["drafts"], abs=5e-7)
+
+
+@pytest.mark.parametrize("change", [
+    {"num_spec_tokens": 4}, {"drafts": 0}, {"accepted": 0}, {"proposed": 0},
+    {"verified_requests": 0}, {"verified_requests": 966}, {"thinking": "unknown"},
+    {"accepted_at_position": [179646, 231017, 134184]},  # Same total, increasing counts.
+    {"accepted_at_position": [283559, 150000, 111288]},  # More accepts than rounds.
+])
+def test_agentx_inconsistent_counters_are_refused(tmp_path, change):
+    d = json.loads(emit.INPUT_AGENTX.read_text())
+    d["sweeps"][0].update(change)
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps(d))
+    with pytest.raises(SystemExit):
+        emit.generate(agentx_path=bad)

@@ -1,23 +1,13 @@
 #!/usr/bin/env python3
-"""Generate acceptance/internal-deployment-measurements.yaml from derived values of internal
-deployment measurements.
+"""Generate acceptance profiles from internal deployment measurements.
 
     emit_internal_acceptance_profiles.py [--check]
 
-The input is validator/testdata/internal/muse-dspark-vllm-gb200.json: the engine's
-speculative-decoding counters (drafts verified, and drafts accepted at each draft position),
-summed over each of two sweeps of one deployment. Nothing else is read but
-the catalog, which must hold the model and the drafter the file names. Each sweep's per-position
-rate is accepted_at_position[i] / drafts; the profile pools the two sweeps (same engine image,
-same speculative configuration) by summing the counters. The acceptance
-length is 1 plus the sum of the rates, the identity the schema states for per_position_rates
-(AL - 1 = sum of p_i).
+The Muse-Spark and AgentX sweeps record accepted drafts by position. Pool
+only sweeps of the same deployment and K. The earlier DeepSeek deployment
+records acceptance lengths by client count.
 
-Nothing is typed in here but the facts of the measurement that no counter carries (THINKING,
-CATEGORY, TEMPERATURE), each with its evidence. `--check` re-renders and exits non-zero if the
-committed file would change.
-
-$BLIS_CATALOG names the catalog; an empty value means the default.
+$BLIS_CATALOG names the catalog. An empty value selects the default.
 """
 
 from __future__ import annotations
@@ -37,6 +27,7 @@ INPUT = REPO / "validator" / "testdata" / "internal" / "muse-dspark-vllm-gb200.j
 # transcribes gives no draft counts, so it has no per-position rates and its levels are pooled with
 # equal weight.
 INPUT_LEVELS = REPO / "validator" / "testdata" / "internal" / "deepseek-v41-flash-dspark-vllm-h100.json"
+INPUT_AGENTX = INPUT.parent / "deepseek-v41-flash-1017-dspark-sglang-h20.json"
 CATALOG = Path(os.environ.get("BLIS_CATALOG") or REPO.parent / "catalog")
 SOURCE = "internal deployment measurements"
 
@@ -58,7 +49,7 @@ CATEGORY = "coding"
 TEMPERATURE = 1.0
 
 
-def rates(sweeps: list[dict], k: int) -> list[float]:
+def rates(sweeps: list[dict], k: int, *, digits: int = 4) -> list[float]:
     drafts = sum(s["drafts"] for s in sweeps)
     for s in sweeps:
         if len(s["accepted_at_position"]) != k:
@@ -66,7 +57,7 @@ def rates(sweeps: list[dict], k: int) -> list[float]:
     out = [sum(s["accepted_at_position"][i] for s in sweeps) / drafts for i in range(k)]
     if any(a < b for a, b in zip(out, out[1:])):
         raise SystemExit("pooled rates are not non-increasing; the counters are not cumulative")
-    return [round(r, 4) for r in out]
+    return [round(r, digits) for r in out]
 
 
 def sweep_al(s: dict) -> float:
@@ -104,7 +95,7 @@ def levels_profile(input_path: Path, catalog: Path) -> tuple[dict, list[str]]:
         raise SystemExit(f"acceptance length {al} is outside [1, {k + 1}] at K {k}")
     clients = [lv["clients"] for lv in d["levels"]]
     caveats = [
-        f"Internal deployment measurements of one deployment: {d['model']} with its own drafter "
+        f"Internal deployment measurements of {d['model']} with its own drafter "
         f"on vLLM, {d['hardware']}. One value, at K {k}, under the standard verifier (vLLM's "
         "default) and the probabilistic draft sampler; it has no per-position rates.",
         f"Covers K {k}, thinking {THINKING} and category {CATEGORY} only: a run at another K "
@@ -142,7 +133,55 @@ def levels_profile(input_path: Path, catalog: Path) -> tuple[dict, list[str]]:
     return profile, caveats
 
 
-def generate(input_path: Path = INPUT, catalog: Path = CATALOG, levels_path: Path = INPUT_LEVELS) -> str:
+def agentx_profiles(input_path: Path, catalog: Path) -> tuple[list[dict], list[str]]:
+    """Keep separate profiles for each thinking mode and draft length."""
+    d = json.loads(input_path.read_text())
+    arch = check_model(d, catalog)
+    sampler = d["settings"]["draft_sample_method"]
+    verifier = d["settings"]["rejection_sample_method"]
+    profiles = []
+    for sweep in d["sweeps"]:
+        k, drafts = sweep["num_spec_tokens"], sweep["drafts"]
+        counts = sweep["accepted_at_position"]
+        if sweep["thinking"] not in ("on", "off"):
+            raise SystemExit(f"AgentX {sweep['id']}: invalid thinking mode")
+        if k < 1 or drafts <= 0 or k * drafts != sweep["proposed"]:
+            raise SystemExit(f"AgentX K={k}: inconsistent round or proposal count")
+        if any(type(n) is not int or not 0 <= n <= drafts for n in counts) or sum(counts) != sweep["accepted"]:
+            raise SystemExit(f"AgentX K={k}: inconsistent position counts")
+        if not 0 < sweep["verified_requests"] <= sweep["completed"] or sweep["cancelled"] < 0:
+            raise SystemExit(f"AgentX K={k}: inconsistent request counts")
+        profiles.append({
+            "model": d["model"], "architecture": arch, "engine": d["engine"],
+            "draft_sampler": sampler, "verifier": verifier,
+            "speculative_method": d["speculative_method"], "num_spec_tokens": k,
+            "thinking": sweep["thinking"], "category": d["category"],
+            "acceptance_length": round(sweep_al(sweep), 6),
+            "per_position_rates": rates([sweep], k, digits=6),
+            "method": "measured",
+            "provenance": {
+                "source": SOURCE, "hardware": d["hardware"],
+                "benchmark": d["workload"], "date": d["date"], "prompts": sweep["verified_requests"],
+                "engine_image": d["engine_image"], "tp": d["tp"],
+                "settings": dict(d["settings"]),
+                "sampling": dict(d["sampling"]),
+            },
+        })
+    replay = d["replay"]
+    caveats = [
+        f"{d['model']} on SGLang used {d['hardware']} for {d['workload']}. "
+        f"Each combination of K and thinking mode ran once for {replay['duration_seconds']} "
+        f"seconds at concurrency {replay['concurrency']} with prefix-aware routing. "
+        "Only completed requests with at least one verification round contributed.",
+        "The runs used SGLang defaults for temperature, top-p and draft sampling. "
+        "Thinking was off by default. With thinking explicitly enabled, about 65% of "
+        "responses spent the entire replay token budget on reasoning.",
+    ]
+    return profiles, caveats
+
+
+def generate(input_path: Path = INPUT, catalog: Path = CATALOG, levels_path: Path = INPUT_LEVELS,
+             agentx_path: Path = INPUT_AGENTX) -> str:
     d = json.loads(input_path.read_text())
     k = d["num_spec_tokens"]
     arch = check_catalog(d, catalog)
@@ -152,7 +191,7 @@ def generate(input_path: Path = INPUT, catalog: Path = CATALOG, levels_path: Pat
     if (d["thinking"], d["category"]) != (THINKING, CATEGORY):
         raise SystemExit("the counters file and the emitter disagree on thinking mode or category")
     caveats = [
-        f"Internal deployment measurements of one deployment: {d['model']} with the {d['drafter']} "
+        f"Internal deployment measurements of {d['model']} with the {d['drafter']} "
         f"drafter on vLLM, {d['hardware']}. The profile pools two sweeps of it. "
         f"One value, at K {k}.",
         f"Covers K {k}, thinking {THINKING} and category {CATEGORY} only. It has no value at "
@@ -195,18 +234,17 @@ def generate(input_path: Path = INPUT, catalog: Path = CATALOG, levels_path: Pat
         },
     }
     lvl_profile, lvl_caveats = levels_profile(levels_path, catalog)
-    caveats = [c.replace("Internal deployment measurements of one deployment:",
-                         "Internal deployment measurements, first of two deployments:", 1)
-               if i == 0 else c for i, c in enumerate(caveats)]
-    caveats += ["The second deployment: " + lvl_caveats[0].split(": ", 1)[1]] + lvl_caveats[1:]
-    doc = {"kind": "AcceptanceProfileSet", "name": SET_NAME, "caveats": caveats,
-           "profiles": [profile, lvl_profile]}
+    agentx, agentx_caveats = agentx_profiles(agentx_path, catalog)
+    doc = {"kind": "AcceptanceProfileSet", "name": SET_NAME,
+           "caveats": caveats + lvl_caveats + agentx_caveats,
+           "profiles": [profile, lvl_profile, *agentx]}
     header = (
         "# Speculative acceptance, from internal deployment measurements.\n"
         "#\n"
         "# GENERATED by scripts/emit_internal_acceptance_profiles.py from\n"
-        "# validator/testdata/internal/muse-dspark-vllm-gb200.json and\n"
-        "# validator/testdata/internal/deepseek-v41-flash-dspark-vllm-h100.json.\n"
+        "# validator/testdata/internal/muse-dspark-vllm-gb200.json,\n"
+        "# validator/testdata/internal/deepseek-v41-flash-dspark-vllm-h100.json and\n"
+        f"# validator/testdata/internal/{agentx_path.name}.\n"
         "# Re-run it and commit the diff rather than editing values here;\n"
         "# `emit_internal_acceptance_profiles.py --check` is the drift gate.\n")
     return header + yaml.dump(doc, sort_keys=False, width=88, allow_unicode=True,
@@ -214,9 +252,9 @@ def generate(input_path: Path = INPUT, catalog: Path = CATALOG, levels_path: Pat
 
 
 def main(argv: list[str]) -> int:
-    text = generate()
+    text = generate().encode("utf-8")
     if argv[1:] == ["--check"]:
-        if not TARGET.is_file() or TARGET.read_text() != text:
+        if not TARGET.is_file() or TARGET.read_bytes() != text:
             print(f"{TARGET} differs from what emit_internal_acceptance_profiles.py generates",
                   file=sys.stderr)
             return 1
@@ -225,7 +263,7 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     TARGET.parent.mkdir(exist_ok=True)
-    TARGET.write_text(text)
+    TARGET.write_bytes(text)
     return 0
 
 
