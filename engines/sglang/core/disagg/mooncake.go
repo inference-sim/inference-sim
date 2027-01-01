@@ -50,9 +50,9 @@ type mooncakeQueue struct {
 
 // mooncakeChunk is a TransferKVChunk: a write of pages, or none, and whether it is the room's last.
 type mooncakeChunk struct {
-	room  int64
-	write *Write
-	last  bool
+	sender *peerSender
+	write  *Write
+	last   bool
 }
 
 // shardOf is add_transfer_request's queue: the decode session's port modulo the queue count
@@ -79,14 +79,11 @@ func (b *PeerBackend) runQueue(q int) {
 	mq := &b.queues[q]
 	for !mq.busy && len(mq.chunks) > 0 {
 		c := mq.chunks[0]
-		r := b.rooms[c.room]
-		if r == nil || r.sender == nil || r.sender.concluded != nil {
+		s := c.sender
+		if !s.active() {
 			mq.chunks = mq.chunks[1:]
 			if c.write != nil {
-				if r != nil && r.sender != nil {
-					r.sender.pending--
-				}
-				delete(b.writeRoom, c.write.ID)
+				b.retireWrite(c.write.ID)
 			}
 			continue
 		}
@@ -99,8 +96,8 @@ func (b *PeerBackend) runQueue(q int) {
 		}
 		mq.chunks = mq.chunks[1:]
 		if c.last {
-			r.sender.lastSent = true
-			r.sender.finishIfDone()
+			s.lastSent = true
+			s.finishIfDone()
 		}
 	}
 }
@@ -117,11 +114,9 @@ func (b *PeerBackend) writeLandedQueued(id uint64) {
 	c := mq.chunks[0]
 	mq.chunks = mq.chunks[1:]
 	mq.busy = false
-	if c.last {
-		if r := b.rooms[c.room]; r != nil && r.sender != nil {
-			r.sender.lastSent = true
-			r.sender.finishIfDone()
-		}
+	if c.last && c.sender.active() {
+		c.sender.lastSent = true
+		c.sender.finishIfDone()
 	}
 	b.runQueue(q)
 }

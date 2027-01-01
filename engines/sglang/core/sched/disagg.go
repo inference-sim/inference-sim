@@ -141,6 +141,8 @@ type pdSlot struct {
 	seq    int
 	sender disagg.Sender
 	poll   disagg.KVPoll
+	// prefillPasses counts launched chunks whose results can still touch the request's KV.
+	prefillPasses int
 	// dec is the decode node's record of the request, so that an abort finds its receiver.
 	dec *decodeReq
 }

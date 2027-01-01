@@ -211,6 +211,13 @@ func (s *Scheduler) pdMoveBootstrapped() {
 	}
 }
 
+// retireAbortedPrefill releases the sender and KV after the final result
+// (python/sglang/srt/disaggregation/prefill.py:1590-1603@c4af57ff).
+func (s *Scheduler) retireAbortedPrefill(r *Req) {
+	s.releasePrefillSender(r)
+	s.releaseKVCache(r, false)
+}
+
 // handleBootstrapFailure is handle_bootstrap_failure (prefill.py:1605-1625@c4af57ff): the request aborts, its
 // sender and metadata row are released, and whatever KV it holds is freed.
 func (s *Scheduler) handleBootstrapFailure(r *Req) {
@@ -226,9 +233,10 @@ func (s *Scheduler) handleBootstrapFailure(r *Req) {
 	s.noteFinished(r)
 }
 
-// releasePrefillSender is release_prefill_sender (prefill.py:716-735@c4af57ff) for a sender that
-// has already concluded: its metadata row is freed.
+// A concluded sender still owns its room and decode metadata
+// (python/sglang/srt/disaggregation/prefill.py:716-735@c4af57ff).
 func (s *Scheduler) releasePrefillSender(r *Req) {
+	r.pd.sender.Clear()
 	s.maybeReleaseMetadataBuffer(r)
 	r.PendingBootstrap = false
 }
@@ -266,6 +274,7 @@ func (s *Scheduler) getNextDisaggPrefillBatchToRun() *Batch {
 	if nb != nil {
 		p := s.pd.pf
 		for _, r := range nb.Reqs {
+			r.pd.prefillPasses++
 			if r.pd.where == whereWaiting {
 				p.leave(r)
 			}
@@ -378,6 +387,16 @@ func (s *Scheduler) sendKVChunk(r *Req, last bool, endIdx *int) {
 // joins the sending queue and sends its last KV segment; a chunk in the middle of a prompt only ends.
 func (s *Scheduler) processBatchResultDisaggPrefill(b *Batch) {
 	for _, r := range b.Reqs {
+		r.pd.prefillPasses--
+		// Only the last result can release an aborted request's KV
+		// (python/sglang/srt/disaggregation/prefill.py:1240-1248,1345-1358@c4af57ff).
+		if isAborted(r) {
+			if r.pd.prefillPasses == 0 {
+				s.retireAbortedPrefill(r)
+				s.noteFinished(r)
+			}
+			continue
+		}
 		if r == b.ChunkedReq {
 			// being chunked reqs' prefill is not finished; in non-overlap mode KV is sent in process_prefill_chunk.
 			// With overlap it is sent here, up to the end process_prefill_chunk set (:1357-1363). A chunked
@@ -426,7 +445,6 @@ func (s *Scheduler) processDisaggPrefillTransferQueue() {
 			}
 			p.leave(r)
 			s.releaseKVCache(r, true)
-			r.pd.sender.Clear()
 			done = append(done, r)
 			continue
 		case disagg.Failed:
@@ -443,7 +461,7 @@ func (s *Scheduler) processDisaggPrefillTransferQueue() {
 		s.noteFinished(r)
 	}
 	for _, r := range done {
-		s.maybeReleaseMetadataBuffer(r)
+		s.releasePrefillSender(r)
 	}
 }
 

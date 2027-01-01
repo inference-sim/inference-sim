@@ -34,10 +34,10 @@ type PeerBackend struct {
 	rooms map[int64]*peerRoom
 	hosts map[int64]string
 
-	out       []Message
-	writes    []Write
-	nextWrite uint64
-	writeRoom map[uint64]int64
+	out         []Message
+	writes      []Write
+	nextWrite   uint64
+	writeSender map[uint64]*peerSender
 
 	// name is the backend's name; queues are a Mooncake node's transfer queues (NewMooncakeBackend),
 	// none for NIXL, whose writes start at once; writeQueue is the queue of each write started.
@@ -100,7 +100,12 @@ const pageIndexBytes = 8
 
 // NewPeerBackend makes the backend of the node at self (its PeerAddr).
 func NewPeerBackend(self string) *PeerBackend {
-	return &PeerBackend{self: self, rooms: map[int64]*peerRoom{}, hosts: map[int64]string{}, writeRoom: map[uint64]int64{}}
+	return &PeerBackend{
+		self:        self,
+		rooms:       map[int64]*peerRoom{},
+		hosts:       map[int64]string{},
+		writeSender: map[uint64]*peerSender{},
+	}
 }
 
 // SetSelf changes the address the node answers at, before it has sent a message.
@@ -154,9 +159,20 @@ func (b *PeerBackend) TakeMessages() []Message {
 
 // TakeWrites returns, once, the writes queued since the last call, in send order.
 func (b *PeerBackend) TakeWrites() []Write {
-	out := b.writes
+	ready := b.writes[:0]
+	// A cancellation or a failed earlier chunk can overtake a WRITE here.
+	// Retiring it can start the next Mooncake chunk on the same worker.
+	for i := 0; i < len(b.writes); i++ {
+		w := b.writes[i]
+		if s := b.writeSender[w.ID]; s != nil && s.active() {
+			ready = append(ready, w)
+			continue
+		}
+		b.retireWrite(w.ID)
+		b.writeLandedQueued(w.ID)
+	}
 	b.writes = nil
-	return out
+	return ready
 }
 
 // Handle processes a message delivered from the node at from.
@@ -198,16 +214,22 @@ func (b *PeerBackend) Handle(from string, payload []byte) error {
 	return nil
 }
 
+func (b *PeerBackend) retireWrite(id uint64) *peerSender {
+	s := b.writeSender[id]
+	if s != nil {
+		delete(b.writeSender, id)
+		s.pending--
+	}
+	return s
+}
+
 // WriteLanded reports that write id reached the decode node, or failed to.
 func (b *PeerBackend) WriteLanded(id uint64, ok bool) error {
-	room, known := b.writeRoom[id]
-	if !known {
+	s := b.retireWrite(id)
+	if s == nil {
 		return fmt.Errorf("disagg: no write %d is in flight", id)
 	}
-	delete(b.writeRoom, id)
-	if r := b.rooms[room]; r != nil && r.sender != nil {
-		s := r.sender
-		s.pending--
+	if s.active() {
 		if !ok {
 			f := Failed
 			s.concluded = &f
@@ -223,7 +245,7 @@ func (b *PeerBackend) WriteLanded(id uint64, ok bool) error {
 }
 
 // Pending is the writes in flight.
-func (b *PeerBackend) Pending() int { return len(b.writeRoom) }
+func (b *PeerBackend) Pending() int { return len(b.writeSender) }
 
 // NewSender makes the prefill end of a room.
 func (b *PeerBackend) NewSender(room int64) Sender {
@@ -267,21 +289,30 @@ func (s *peerSender) wakeUp() {
 
 func (s *peerSender) Init(numPages, auxIndex int) { s.aux = auxIndex }
 
+// A room number can be reused while the old sender still has a WRITE in flight.
+func (s *peerSender) active() bool { return s.r.sender == s && s.concluded == nil }
+
 // Send writes one segment's pages to the decode node; the last segment also carries the metadata
 // row, which leaves in DONE when every write has landed.
 func (s *peerSender) Send(pages []int64, numKVTokens int, seg Segment) {
+	// Failed or cleared rooms cannot enqueue another chunk
+	// (python/sglang/srt/disaggregation/nixl/conn.py:3570-3575@c4af57ff,
+	// python/sglang/srt/disaggregation/mooncake/conn.py:3789-3802@c4af57ff).
+	if !s.active() {
+		return
+	}
 	m := s.r.meta
 	if m == nil {
 		panic(fmt.Sprintf("disagg: a send for room %d before the decode node's METADATA was delivered", s.id))
 	}
 	if s.b.queues != nil {
 		// Mooncake: the chunk waits on its transfer queue (mooncake.go).
-		c := mooncakeChunk{room: s.id, last: seg.Last}
+		c := mooncakeChunk{sender: s, last: seg.Last}
 		if len(pages) > 0 {
 			s.b.nextWrite++
 			id := s.b.nextWrite
 			c.write = &Write{ID: id, Room: s.id, To: m.from, Pages: len(pages), Tokens: numKVTokens}
-			s.b.writeRoom[id] = s.id
+			s.b.writeSender[id] = s
 			s.pending++
 		}
 		s.b.enqueue(s.b.shardOf(m.from), c)
@@ -291,7 +322,7 @@ func (s *peerSender) Send(pages []int64, numKVTokens int, seg Segment) {
 		s.b.nextWrite++
 		id := s.b.nextWrite
 		s.b.writes = append(s.b.writes, Write{ID: id, Room: s.id, To: m.from, Pages: len(pages), Tokens: numKVTokens})
-		s.b.writeRoom[id] = s.id
+		s.b.writeSender[id] = s
 		s.pending++
 	}
 	if seg.Last {
@@ -346,6 +377,7 @@ func (s *peerSender) Abort() {
 }
 
 func (s *peerSender) Clear() {
+	s.wake = nil
 	s.r.sender = nil
 	s.b.forget(s.id)
 }
