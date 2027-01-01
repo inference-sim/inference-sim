@@ -125,10 +125,15 @@ var pdOverlap = false
 
 func pdEngine(t *testing.T, mode string, page, tokens, rows, extra int) *Engine {
 	t.Helper()
+	return pdEngineWithBackend(t, mode, "nixl", page, tokens, rows, extra)
+}
+
+func pdEngineWithBackend(t *testing.T, mode, backend string, page, tokens, rows, extra int) *Engine {
+	t.Helper()
 	chunk := 64
 	a := SchedArgs{PageSize: page, SchedulePolicy: "fcfs", MaxPrefillTokens: 16384, ChunkedPrefillSize: &chunk,
 		DisableRadixCache: mode == "decode", DisableOverlapSchedule: !pdOverlap, ScheduleConservativeness: 1, DisaggregationMode: mode,
-		PD: &PDArgs{NumReservedDecodeTokens: 4, DecodePollingInterval: 1, DecodeExtraSlots: extra, TransferBackend: "nixl", AllocationPolicy: "early"}}
+		PD: &PDArgs{NumReservedDecodeTokens: 4, DecodePollingInterval: 1, DecodeExtraSlots: extra, TransferBackend: backend, AllocationPolicy: "early"}}
 	cfg, err := SchedConfig(a, Runtime{MaxTotalNumTokens: tokens, ReqPoolSize: rows, MaxRunningRequests: rows, ContextLen: 4096,
 		EOSTokenIDs: []int64{100}, VocabSize: 1000}, DefaultEnv())
 	if err != nil {
@@ -290,8 +295,13 @@ func (p *pair) send(at int64, id string, prompt, out, room int) {
 	})
 }
 
-func (p *pair) run() {
+func (p *pair) run() { p.runUntil(nil) }
+
+func (p *pair) runUntil(stop func() bool) {
 	for n := 0; p.q.Len() > 0; n++ {
+		if stop != nil && stop() {
+			return
+		}
 		if n > p.stepLimit {
 			p.t.Fatal("the pair did not settle")
 		}
@@ -545,4 +555,237 @@ func TestPairNodesKeepAsManyBatchesInFlightAsTheirLoopAllows(t *testing.T) {
 		}
 	}
 	pdOverlap = false
+}
+
+// An abort can arrive after a prefill is launched and before the host returns
+// its result. Already-issued WRITEs may land, but a late result must not issue more.
+func TestPairAbortDuringPrefill(t *testing.T) {
+	bothLoops(t, func(t *testing.T) {
+		for _, prompt := range []int{64, 128, 256} {
+			t.Run(fmt.Sprintf("prompt-%d", prompt), func(t *testing.T) {
+				pre := pdEngine(t, "prefill", 16, 4096, 8, 0)
+				dec := pdEngine(t, "decode", 16, 4096, 4, 4)
+				p := newPair(t, pre, dec)
+				p.send(0, "a", prompt, 6, roomOf(0))
+				p.runUntil(func() bool { return p.nodes["p:1"].inFlight > 0 })
+				launched := pre.Snapshot()
+				if launched.KVBlocksUsed == 0 || launched.InFlight != min(prompt/64, pre.InFlightLimit()) {
+					t.Fatalf("prefill did not launch the expected chunks: %+v", launched)
+				}
+				passes, writes := p.passes["p:1 a/p"], len(p.writes)
+				if err := dec.Finish("a/d", engine.FinishAbort, p.now); err != nil {
+					t.Fatal(err)
+				}
+				if err := pre.Finish("a/p", engine.FinishAbort, p.now); err != nil {
+					t.Fatal(err)
+				}
+				for _, addr := range []string{"p:1", "d:1"} {
+					p.drain(p.nodes[addr])
+					p.kick(p.nodes[addr])
+				}
+				if launched.InFlight == 2 {
+					p.runUntil(func() bool { return p.nodes["p:1"].inFlight < 2 })
+					if s := pre.Snapshot(); s.InFlight != 1 || s.KVBlocksUsed != launched.KVBlocksUsed {
+						t.Errorf("prefill KV changed before the final result: %d blocks to %+v", launched.KVBlocksUsed, s)
+					}
+				}
+				p.run()
+				if got := p.passes["p:1 a/p"]; got != passes {
+					t.Errorf("%d extra passes after abort", got-passes)
+				}
+				if len(p.writes) != writes {
+					t.Errorf("WRITE count changed from %d to %d after abort", writes, len(p.writes))
+				}
+				if got := p.nodes["p:1"].fates["a/p"]; len(got) > 1 || len(got) == 1 && got[0].Reason != engine.FinishError {
+					t.Errorf("prefill after abort: %+v", got)
+				}
+				if s := pre.Snapshot(); s.KVBlocksUsed != 0 || s.Waiting != 0 || s.InFlight != 0 || pre.pd.be.Pending() != 0 {
+					t.Errorf("prefill did not drain: %+v, pending WRITEs %d", s, pre.pd.be.Pending())
+				}
+				if p.lastMsg("done", "d:1", int64(roomOf(0))) >= 0 {
+					t.Error("cancelled prefill sent DONE")
+				}
+				p.send(p.now+1, "b", 64, 6, roomOf(0))
+				p.run()
+				if f := p.nodes["d:1"].fates["b/d"]; len(f) != 1 || f[0].OutputTokens != 6 {
+					t.Errorf("next decode: %+v, want six tokens once", f)
+				}
+			})
+		}
+	})
+}
+
+// Admit the whole group before the next Schedule so their WRITEs contend
+// for one worker. All metadata comes from the same decode endpoint.
+func admittedPrefills(t *testing.T, backend string, length int, ids ...string) *Engine {
+	t.Helper()
+	pre := pdEngineWithBackend(t, "prefill", backend, 16, 4096, 8, 0)
+	if err := pre.SetPeerAddr("p:1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := pre.PlacePeer("d:1", plan.Endpoint{}); err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range ids {
+		prompt := make([]int32, length)
+		prompt[0] = int32(i + 200)
+		req := engine.Request{ID: id, Prompt: prompt, MaxOutputTokens: 1, Output: []int32{300},
+			RemoteDecode: true, Tags: map[string]string{TagBootstrapRoom: fmt.Sprint(roomOf(i))}}
+		if err := pre.Add(req, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range ids {
+		deliverPrefillMetadata(t, pre, roomOf(i), length/16, i, 1)
+	}
+	return pre
+}
+
+func deliverPrefillMetadata(t *testing.T, pre *Engine, room, pages, slot int, at engine.Time) {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{"k": "metadata", "r": room, "p": pages, "a": slot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := engine.PeerMessage{From: "d:1", To: "p:1", Seq: uint64(slot + 1), Bytes: int64(len(data)), Payload: data}
+	if err := pre.Deliver(msg, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPairAbortBetweenPrefillChunks(t *testing.T) {
+	bothLoops(t, func(t *testing.T) {
+		pre := admittedPrefills(t, "nixl", 256, "a")
+		b, err := pre.Schedule(2)
+		if err != nil || b.Empty() {
+			t.Fatalf("first chunk: %v, %v", b, err)
+		}
+		if _, err := pre.Complete(b.ID, engine.Outcome{}, 3); err != nil {
+			t.Fatal(err)
+		}
+		if err := pre.Finish("a", engine.FinishAbort, 4); err != nil {
+			t.Fatal(err)
+		}
+		next, err := pre.Schedule(5)
+		if err != nil || !next.Empty() || len(next.TransfersStarted) != 0 || len(pre.pd.rooms) != 0 {
+			t.Fatalf("aborted chunk rescheduled: %+v, err=%v, rooms=%v", next, err, pre.pd.rooms)
+		}
+	})
+}
+
+// A failed WRITE promotes its successor before Schedule hands it to the host.
+// If that successor is cancelled, the next request must still make progress.
+func TestPairMooncakeAbortPromotedWrite(t *testing.T) {
+	bothLoops(t, func(t *testing.T) {
+		pre := admittedPrefills(t, "mooncake", 16, "a", "b", "c")
+		b, err := pre.Schedule(2)
+		if err != nil || b.Empty() {
+			t.Fatalf("prefill: %v, %v", b, err)
+		}
+		if _, err := pre.Complete(b.ID, engine.Outcome{}, 3); err != nil {
+			t.Fatal(err)
+		}
+		first, err := pre.Schedule(4)
+		if err != nil || len(first.TransfersStarted) != 1 || first.TransfersStarted[0].Request != "a" {
+			t.Fatalf("first WRITE: %+v, %v", first.TransfersStarted, err)
+		}
+		if err := pre.Finish("a", engine.FinishAbort, 5); err != nil {
+			t.Fatal(err)
+		}
+		if err := pre.TransferDone(first.TransfersStarted[0].ID, false, 5); err != nil {
+			t.Fatal(err)
+		}
+		if err := pre.Finish("b", engine.FinishAbort, 5); err != nil {
+			t.Fatal(err)
+		}
+		next, err := pre.Schedule(6)
+		if err != nil || len(next.TransfersStarted) != 1 || next.TransfersStarted[0].Request != "c" {
+			t.Fatalf("expected only c to start, got %+v, %v", next.TransfersStarted, err)
+		}
+		if err := pre.TransferDone(next.TransfersStarted[0].ID, true, 7); err != nil {
+			t.Fatal(err)
+		}
+		last, err := pre.Schedule(8)
+		if err != nil || len(last.Finished) != 1 || last.Finished[0].ID != "c" || last.Finished[0].Reason != engine.FinishLength {
+			t.Errorf("final request: %+v, %v", last.Finished, err)
+		}
+		if len(pre.pd.rooms) != 0 || pre.pd.be.Pending() != 0 || len(pre.pd.writes) != 0 {
+			t.Error("resources still held after final WRITE")
+		}
+		checkFreshBootstrap(t, pre, roomOf(1))
+	})
+}
+
+// A cancelled request in the waiting queue must release its bootstrap room.
+func TestPairAbortWaitingForPrefill(t *testing.T) {
+	bothLoops(t, func(t *testing.T) {
+		pre := admittedPrefills(t, "nixl", 64, "a", "b")
+		first, err := pre.Schedule(2)
+		if err != nil || len(first.Reqs) != 1 || first.Reqs[0].ID != "a" {
+			t.Fatalf("first prefill batch: %+v, %v", first, err)
+		}
+		if err := pre.Finish("b", engine.FinishAbort, 3); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pre.Complete(first.ID, engine.Outcome{}, 4); err != nil {
+			t.Fatal(err)
+		}
+		after, err := pre.Schedule(5)
+		if err != nil || len(after.TransfersStarted) != 1 || after.TransfersStarted[0].Request != "a" {
+			t.Fatalf("pending prefill after cancellation: %+v, %v", after, err)
+		}
+		if err := pre.TransferDone(after.TransfersStarted[0].ID, true, 6); err != nil {
+			t.Fatal(err)
+		}
+		checkFreshBootstrap(t, pre, roomOf(1))
+	})
+}
+
+func checkFreshBootstrap(t *testing.T, pre *Engine, room int) {
+	t.Helper()
+	// No metadata has arrived for the new request.
+	d := engine.Request{ID: "d", Prompt: make([]int32, 16), Output: []int32{300}, MaxOutputTokens: 1,
+		RemoteDecode: true, Tags: map[string]string{TagBootstrapRoom: fmt.Sprint(room)}}
+	if err := pre.Add(d, 9); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := pre.Schedule(10); err != nil || !b.Empty() || len(b.TransfersStarted) != 0 {
+		t.Fatalf("reused room started without new metadata: %+v, %v", b, err)
+	}
+	deliverPrefillMetadata(t, pre, room, 1, 3, 11)
+	if b, err := pre.Schedule(12); err != nil || len(b.Reqs) != 1 || b.Reqs[0].ID != d.ID {
+		t.Errorf("request did not start with fresh metadata: %+v, %v", b, err)
+	}
+}
+
+// A failure can arrive after Complete queued the final WRITE and before
+// Schedule has handed it to the host.
+func TestPairWriteFailsBeforeFinalHandoff(t *testing.T) {
+	bothLoops(t, func(t *testing.T) {
+		pre := admittedPrefills(t, "nixl", 128, "a")
+		first, err := pre.Schedule(2)
+		if err != nil || first.Empty() {
+			t.Fatalf("first chunk: %+v, %v", first, err)
+		}
+		if _, err := pre.Complete(first.ID, engine.Outcome{}, 3); err != nil {
+			t.Fatal(err)
+		}
+		next, err := pre.Schedule(4)
+		if err != nil || next.Empty() || len(next.TransfersStarted) != 1 || next.TransfersStarted[0].Request != "a" {
+			t.Fatalf("first WRITE and second chunk: %+v, %v", next, err)
+		}
+		if _, err := pre.Complete(next.ID, engine.Outcome{}, 5); err != nil {
+			t.Fatal(err)
+		}
+		if err := pre.TransferDone(next.TransfersStarted[0].ID, false, 6); err != nil {
+			t.Fatal(err)
+		}
+		done, err := pre.Schedule(7)
+		if err != nil || len(done.TransfersStarted) != 0 || len(done.Finished) != 1 || done.Finished[0].ID != "a" || done.Finished[0].Reason != engine.FinishError {
+			t.Fatalf("failed prefill: transfers=%+v finished=%+v err=%v", done.TransfersStarted, done.Finished, err)
+		}
+		if len(pre.pd.rooms) != 0 || pre.pd.be.Pending() != 0 || len(pre.pd.writes) != 0 {
+			t.Error("failed prefill retained resources")
+		}
+	})
 }

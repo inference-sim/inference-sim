@@ -200,9 +200,10 @@ func inBatch(b *Batch, rid string) bool {
 // reads Failed and takes the failure path SGLang takes for a peer that went away
 // (handle_bootstrap_failure, handle_inflight_transfer_failure, prefill.py:1564-1625@c4af57ff;
 // the failure branches of decode.py:1447-1503, 3648-3873), and the request is reported finished
-// then; FinishPD returns false. A decode request past its transfer leaves the waiting queue or the
-// running batch at once and frees what it holds; FinishPD returns true. An unknown or finished
-// request is a no-op that returns true.
+// then; FinishPD returns false. A prefill in progress stops launching chunks and releases its
+// KV once the last outstanding pass returns. A decode request past its transfer leaves the
+// waiting queue or the running batch at once and frees what it holds. FinishPD returns true
+// when the caller can forget the request immediately, including an unknown or finished ID.
 func (s *Scheduler) FinishPD(id string) bool {
 	for i, r := range s.recvPending {
 		if r.RID() == id {
@@ -216,6 +217,18 @@ func (s *Scheduler) FinishPD(id string) bool {
 	}
 	if s.pd.pf != nil {
 		r.pd.sender.Abort()
+		if r.pd.where == whereNone {
+			// A request in a batch is no longer polled by any prefill queue.
+			prepareAbort(r)
+			if s.chunkedReq == r {
+				s.chunkedReq = nil
+			}
+			if r.pd.prefillPasses == 0 {
+				s.retireAbortedPrefill(r)
+				delete(s.pdByRID, id)
+				return true
+			}
+		}
 		return false
 	}
 	if dr := r.pd.dec; dr != nil && dr.receiver != nil {

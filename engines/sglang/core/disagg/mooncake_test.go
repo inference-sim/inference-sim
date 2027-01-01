@@ -169,3 +169,47 @@ func TestMooncakeSkipsTheChunksOfAFailedRoom(t *testing.T) {
 		t.Fatalf("pending %d, want 1 (room 2's write)", m.b.Pending())
 	}
 }
+
+// A cancelled prefill can leave a WRITE with the host and another chunk
+// on the worker. Neither belongs to a new sender using the same room.
+func TestMooncakeAbortBeforeRoomReuse(t *testing.T) {
+	m := newPair(t, NewMooncakeBackend("", MooncakeQueues))
+	for room := int64(1); room <= 3; room++ {
+		m.open(room, "d:8", int(room)-1)
+		m.s[room].Send([]int64{room}, 64, Segment{End: 64, Last: true})
+	}
+	_, ids := m.writes()
+	for _, room := range []int64{1, 2} {
+		m.s[room].Abort()
+		m.s[room].Clear()
+		m.s[room] = m.b.NewSender(room)
+	}
+	if err := m.b.WriteLanded(ids[0], false); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.s[1].Poll(); got != Bootstrapping {
+		t.Errorf("new sender polls %v before METADATA", got)
+	}
+	w, ids := m.writes()
+	if !slices.Equal(w, [][2]int64{{3, 1}}) {
+		t.Fatalf("writes after cancellation %v, want only room 3", w)
+	}
+	m.land(ids[0])
+	if got := m.dones(); !slices.Equal(got, []int64{3}) || m.b.Pending() != 0 {
+		t.Fatalf("DONE %v, pending %d", got, m.b.Pending())
+	}
+}
+
+func TestNIXLNoWritesAfterFailure(t *testing.T) {
+	m := newPair(t, NewPeerBackend(""))
+	m.open(1, "d:8", 0)
+	m.s[1].Send([]int64{1}, 64, Segment{End: 64})
+	_, ids := m.writes()
+	if err := m.b.WriteLanded(ids[0], false); err != nil {
+		t.Fatal(err)
+	}
+	m.s[1].Send([]int64{2}, 64, Segment{Start: 64, End: 128, Last: true})
+	if w, _ := m.writes(); len(w) != 0 || m.b.Pending() != 0 {
+		t.Fatalf("failed sender started writes %v, pending %d", w, m.b.Pending())
+	}
+}

@@ -51,9 +51,7 @@ type peerNode struct {
 	kvToken int64
 
 	nextTransfer engine.TransferID
-	// queued are the writes the backend made and no batch has started yet; writes are those started
-	// and not yet landed, by transfer.
-	queued []disagg.Write
+	// writes are those started by the host and not yet landed, by transfer.
 	writes map[engine.TransferID]disagg.Write
 	// rooms are the rooms of the live requests, by room, to refuse a room used twice.
 	rooms map[int64]string
@@ -141,7 +139,7 @@ func (e *Engine) forget(id string) {
 	}
 }
 
-// collect moves what the backend queued into the engine's outbox and its write list.
+// collect moves peer messages into the engine's outbox. WRITEs wait for Schedule.
 func (e *Engine) collect() {
 	if e.pd == nil {
 		return
@@ -150,7 +148,6 @@ func (e *Engine) collect() {
 		e.pd.seq++
 		e.pd.out = append(e.pd.out, engine.PeerMessage{From: e.pd.addr, To: m.To, Seq: e.pd.seq, Bytes: max(m.Bytes, 1), Payload: m.Payload})
 	}
-	e.pd.queued = append(e.pd.queued, e.pd.be.TakeWrites()...)
 }
 
 // schedulePD is Schedule of a P/D node: the iteration of its loop up to the forward pass. The
@@ -170,15 +167,14 @@ func (e *Engine) schedulePD() (engine.Batch, error) {
 	for _, f := range step.Finished {
 		b.Finished = append(b.Finished, e.finishedPD(f))
 	}
-	e.collect()
-	for _, w := range e.pd.queued {
+	for _, w := range e.pd.be.TakeWrites() {
 		t, err := e.writeTransfer(w)
 		if err != nil {
 			return engine.Batch{}, err
 		}
 		b.TransfersStarted = append(b.TransfersStarted, t)
 	}
-	e.pd.queued = nil
+	e.collect()
 	if step.Launched != nil {
 		e.nextBatch++
 		b.ID = e.nextBatch
