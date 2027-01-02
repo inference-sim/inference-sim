@@ -339,8 +339,8 @@ func (m *Metrics) buildMeasured() (MeasuredMetrics, measuredLatencies) {
 		// The instant the client has the response: its last content chunk, before the completion
 		// overhead (ClientLatencyTicks). The window runs over client instants, as the rows state them.
 		completionUs := int64(m.RequestCompletionTimes[id]) - rm.completionOverheadTicks
-		if rm.timedOut && e2e <= 0 {
-			continue // failed_requests (RecordTimeout)
+		if rm.failed && e2e <= 0 {
+			continue // already counted as a timeout or a drop
 		}
 		if e2e > 0 && m.MeasuredWindow.beforeStart(completionUs) {
 			continue // completed in the warm-up: outside the window, and not cancelled

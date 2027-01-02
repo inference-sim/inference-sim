@@ -354,18 +354,27 @@ func (d *EngineDriver) schedule(ev DriverEvent) {
 func (d *EngineDriver) inPipeline() int {
 	n := 0
 	for _, e := range d.eventQueue {
-		var req *Request
-		switch ev := e.event.(*driverShim).ev.(type) {
-		case *driverArrivalEvent:
-			req = ev.req
-		case *driverQueuedEvent:
-			req = ev.req
-		}
-		if req != nil && req.State != StateTimedOut && !d.legAborted(req.ID) {
+		if d.liveAdmission(e) != nil {
 			n++
 		}
 	}
 	return n
+}
+
+// liveAdmission returns the request waiting to reach the engine, if the event
+// still represents one. A timed-out request or a cancelled push leg has ended.
+func (d *EngineDriver) liveAdmission(e eventEntry) *Request {
+	var req *Request
+	switch ev := e.event.(*driverShim).ev.(type) {
+	case *driverArrivalEvent:
+		req = ev.req
+	case *driverQueuedEvent:
+		req = ev.req
+	}
+	if req == nil || req.State == StateTimedOut || d.legAborted(req.ID) {
+		return nil
+	}
+	return req
 }
 
 // HasPendingEvents reports whether an event is queued.
@@ -574,14 +583,7 @@ func (e *driverQueuedEvent) run(d *EngineDriver) {
 	if leg != nil && leg.aborted {
 		return
 	}
-	if req.State == StateTimedOut {
-		return
-	}
-	if req.Deadline > 0 && req.Deadline <= e.at {
-		req.State = StateTimedOut
-		d.Metrics.TimedOutRequests++
-		d.Metrics.RecordTimeout(req)
-		d.done(req, e.at)
+	if req.State == StateTimedOut || d.expireAdmission(req, e.at) {
 		return
 	}
 	if d.refused != nil {
@@ -616,6 +618,19 @@ func (e *driverQueuedEvent) run(d *EngineDriver) {
 		d.schedule(dr.timeout)
 	}
 	d.stepAfterArrivals(e.at)
+}
+
+// expireAdmission checks the client deadline before handing off or dropping a
+// request. Until admission ends there is no driverTimeoutEvent for it.
+func (d *EngineDriver) expireAdmission(req *Request, now int64) bool {
+	if req.Deadline <= 0 || req.Deadline > now {
+		return false
+	}
+	req.State = StateTimedOut
+	d.Metrics.TimedOutRequests++
+	d.Metrics.RecordTimeout(req)
+	d.done(req, now)
+	return true
 }
 
 // KVTransferParamsTag is the engine.Request tag that carries a request's kv_transfer_params
@@ -1496,6 +1511,8 @@ func (d *EngineDriver) Evict(req *Request, now int64) bool {
 	}
 	d.noteFreed(req.ID)
 	d.abandonWrites(req.ID, now)
+	// The cluster counts this failure. A partial response can outlive the evicted leg.
+	d.Metrics.markFailed(req.ID)
 	req.State = StateCompleted
 	d.dropReq(req.ID)
 	d.kick(now)
