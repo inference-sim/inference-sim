@@ -261,8 +261,8 @@ func (g *Gateway) Start(host cluster.GatewayHost) (err error) {
 	for _, inst := range host.Instances() {
 		capacities = append(capacities, endpointCapacity{gpuBlocks: inst.TotalKVBlocks()})
 	}
-	page := promptPageSize(router.WantsKVEvents(), int(host.BlockSizeTokens()))
-	g.canon = newPromptCanon(g.rt.seed, page, 1, g.req.PrefixIndexes...)
+	defaultSize := promptPageSize(router.WantsKVEvents(), int(host.BlockSizeTokens()))
+	g.canon = newPromptCanon(g.rt.seed, defaultSize, 1, g.req.PrefixIndexes...)
 	g.growCanonCapacity(capacities)
 	g.kvHeld = map[cluster.InstanceID]map[string]int{}
 	g.kvChains = map[cluster.InstanceID]map[string]*engineChain{}
@@ -321,6 +321,7 @@ func (g *Gateway) check(req embed.Requirements, pool embed.Pool) error {
 		}
 	}
 	var podLabels []map[string]string
+	var pageSizes []int
 	var resolved []cluster.EndpointTopology
 	for _, inst := range g.host.Instances() {
 		if g.host.EndpointRanks(inst.ID()) == nil {
@@ -331,6 +332,9 @@ func (g *Gateway) check(req embed.Requirements, pool embed.Pool) error {
 			return fmt.Errorf("the router configuration cannot be simulated faithfully: %w", err)
 		}
 		podLabels = append(podLabels, labels)
+		if len(req.PrefixIndexes) > 0 {
+			pageSizes = append(pageSizes, g.enginePageSize(inst))
+		}
 		resolved = append(resolved, podLocation(labels))
 	}
 	if g.topologyRequested {
@@ -338,7 +342,10 @@ func (g *Gateway) check(req embed.Requirements, pool embed.Pool) error {
 			return fmt.Errorf("simulated Node topology: %w", err)
 		}
 	}
-	if err := checkEngineSignals(req, podLabels, int(g.host.BlockSizeTokens())); err != nil {
+	if len(req.PrefixIndexes) > 0 && len(pageSizes) == 0 {
+		pageSizes = append(pageSizes, int(g.host.BlockSizeTokens()))
+	}
+	if err := checkEngineSignals(req, podLabels, pageSizes...); err != nil {
 		return fmt.Errorf("the router configuration cannot be simulated faithfully: %w", err)
 	}
 	return checkTargetPorts(pool)
@@ -1231,6 +1238,17 @@ func (g *Gateway) HeldUntil(since int64) int64 {
 	return until
 }
 
+// enginePageSize is the number of tokens the engine publishes per hash.
+// Under decode context parallelism this spans several configured blocks.
+func (g *Gateway) enginePageSize(inst *cluster.InstanceSimulator) int {
+	if d := inst.Driver(); d != nil {
+		if size := d.Snapshot().KVBlockSize; size > 0 {
+			return size
+		}
+	}
+	return int(g.host.BlockSizeTokens())
+}
+
 // checkLatePod applies the startup checks to a pod that appears during the run.
 func (g *Gateway) checkLatePod(inst *cluster.InstanceSimulator) error {
 	labels, err := g.podLabelsForInstance(inst)
@@ -1246,7 +1264,7 @@ func (g *Gateway) checkLatePod(inst *cluster.InstanceSimulator) error {
 			return fmt.Errorf("instance %s, added during the run: simulated Node topology: %w", inst.ID(), err)
 		}
 	}
-	if err := checkEngineSignals(g.req, []map[string]string{labels}, int(g.host.BlockSizeTokens())); err != nil {
+	if err := checkEngineSignals(g.req, []map[string]string{labels}, g.enginePageSize(inst)); err != nil {
 		return fmt.Errorf("instance %s, added during the run: the router configuration cannot be simulated faithfully: %w", inst.ID(), err)
 	}
 	if err := validateTopology(g.req, g.host); err != nil {

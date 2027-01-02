@@ -68,7 +68,7 @@ func TestKVEventBatch_CarriesTheStoredBlocksIdentity(t *testing.T) {
 	g := &Gateway{canon: newPromptCanon(1, 4, 100)}
 	h := func(c byte) string { return hashBlock(string(c), []sim.TokenID{1, 2, 3, 4}) }
 	lora := []any{[]any{"lora", "sql", "sql"}}
-	batch := g.kvEventBatch(5, []sim.KVEvent{
+	batch := g.kvEventBatch(5, 4, []sim.KVEvent{
 		{Hash: h('a'), Tokens: []sim.TokenID{1, 2, 3, 4}, LoRAID: intp(1), LoRAName: "sql", ExtraKeys: lora, GroupIdx: intp(0), SpecKind: "full_attention"},
 		{Hash: h('b'), Parent: h('a'), Tokens: []sim.TokenID{1, 2, 3, 4}, LoRAID: intp(1), LoRAName: "sql", GroupIdx: intp(0), SpecKind: "full_attention"},
 		{Hash: h('c'), Tokens: []sim.TokenID{1, 2, 3, 4}, GroupIdx: intp(0), SpecKind: "full_attention"},
@@ -105,7 +105,7 @@ func TestKVEventBatch_CarriesTheStoredBlocksIdentity(t *testing.T) {
 func TestKVEventBatch_RemovalNamesTheGroupOfTheStore(t *testing.T) {
 	g := &Gateway{canon: newPromptCanon(1, 4, 100)}
 	h := func(c byte) string { return hashBlock(string(c), []sim.TokenID{1, 2, 3, 4}) }
-	batch := g.kvEventBatch(5, []sim.KVEvent{
+	batch := g.kvEventBatch(5, 4, []sim.KVEvent{
 		{Removed: true, Hash: h('a'), GroupIdx: intp(0)},
 		{Removed: true, Hash: h('b'), GroupIdx: intp(0)},
 		{Removed: true, Hash: h('c'), GroupIdx: intp(1)},

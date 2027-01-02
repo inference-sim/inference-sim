@@ -50,10 +50,10 @@ func TestPrecisePrefix_StoresPreservePagesAndSharedKeys(t *testing.T) {
 	var parent uint64
 	for i, e := range []sim.KVEvent{first, second} {
 		evs := chainEvents(chains, []sim.KVEvent{e})
-		if err := c.pinBlock(evs[0]); err != nil {
+		if err := c.pinBlock(evs[0], 12); err != nil {
 			t.Fatal(err)
 		}
-		batch := g.kvEventBatch(0, evs)
+		batch := g.kvEventBatch(0, 12, evs)
 		store := batch.Events[0].(embed.BlockStored)
 		if store.BlockSize != 12 || len(store.Hashes) != 1 || store.Parent != parent ||
 			!slices.Equal(store.Tokens, want[i*12:(i+1)*12]) {
@@ -84,7 +84,7 @@ func TestPrecisePrefix_PinsSharedKeysUntilTheLastRemoval(t *testing.T) {
 		{Hash: ha, Tier: "cpu"},
 		{Hash: hb, Tokens: b},
 	} {
-		if err := c.pinBlock(e); err != nil {
+		if err := c.pinBlock(e, 4); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -102,26 +102,35 @@ func TestPrecisePrefix_PinsSharedKeysUntilTheLastRemoval(t *testing.T) {
 	if got := churn(); !slices.Equal(got[:2], before[:2]) || slices.Equal(got[2:], before[2:]) {
 		t.Fatalf("only the shared key should survive the last copy of the first page: %v -> %v", before, got)
 	}
+	// A pod with smaller pages stores the shared key as a page of its own.
+	small := sim.KVEvent{Hash: hashBlock("", a[:2]), Tokens: a[:2]}
+	if err := c.pinBlock(small, 2); err != nil {
+		t.Fatal(err)
+	}
 	c.unpinBlock(hb)
+	if got := churn(); !slices.Equal(got[:2], before[:2]) {
+		t.Fatalf("removing the larger pages released the smaller page: %v -> %v", before, got)
+	}
+	c.unpinBlock(small.Hash)
 	if got := churn(); slices.Equal(got[:2], before[:2]) {
-		t.Errorf("the shared key survived churn after both pages were removed: %v -> %v", before, got)
+		t.Errorf("the shared key survived churn after all pages were removed: %v -> %v", before, got)
 	}
 }
 
 // A location-only update cannot supply the canonical parent for a child store.
 func TestPrecisePrefix_ChildNeedsTheParentTokens(t *testing.T) {
 	c := newPromptCanon(1, 4, 2, embed.PrefixIndex{BlockSize: 2})
-	if err := c.pinBlock(sim.KVEvent{Hash: "parent", Tier: "cpu"}); err != nil {
+	if err := c.pinBlock(sim.KVEvent{Hash: "parent", Tier: "cpu"}, 4); err != nil {
 		t.Fatal(err)
 	}
 	child := sim.KVEvent{Hash: "child", Parent: "parent", Tokens: tokens(4, 2)}
-	if err := c.pinBlock(child); err == nil {
+	if err := c.pinBlock(child, 4); err == nil {
 		t.Fatal("accepted a child without its parent's tokens")
 	}
-	if err := c.pinBlock(sim.KVEvent{Hash: "parent", Tokens: tokens(4, 1)}); err != nil {
+	if err := c.pinBlock(sim.KVEvent{Hash: "parent", Tokens: tokens(4, 1)}, 4); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.pinBlock(child); err != nil {
+	if err := c.pinBlock(child, 4); err != nil {
 		t.Fatalf("the parent now has tokens: %v", err)
 	}
 }
