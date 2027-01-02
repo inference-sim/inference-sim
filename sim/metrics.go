@@ -85,6 +85,11 @@ type Metrics struct {
 
 	// Classes is the same steps by kernel class (design section 9.5); see classes.go. Empty for an engine that states no class times.
 	Classes ClassLedger
+	// GroupClasses is a data-parallel group's steps by kernel class at their per-step
+	// slowest rank, on the leader's metrics (engine_driver_group.go); the Result's cluster
+	// figure reads it (clusterLedgers) beside each independent instance's Classes. Each
+	// rank's own steps are on that rank's own Classes, so a member's GroupClasses stays empty.
+	GroupClasses ClassLedger
 
 	// Measured-window inputs of the --metrics-path aggregates (#1938); see
 	// metrics_measured.go. MeasuredWindow, when set, fixes the window's bounds (aiperf's

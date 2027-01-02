@@ -9,7 +9,7 @@ type ClassPricer interface {
 	StepClassNanos(b engine.Batch) map[string]int64
 }
 
-// StepClassNanos implements engine.ClassTimed; nil when the pricer states none. A data-parallel group does not implement it: its step is the slowest rank's, and the group's classes are not yet stated.
+// StepClassNanos implements engine.ClassTimed; nil when the pricer states none. A data-parallel group states its classes at its slowest rank, like its time (its StepClassNanos below).
 func (e *Engine) StepClassNanos(b engine.Batch) map[string]int64 {
 	if p, ok := e.pricer.(ClassPricer); ok {
 		return p.StepClassNanos(b)
@@ -53,6 +53,22 @@ func (g *DPGroup) StepTimeClasses(b engine.Batch) (engine.Duration, map[string]i
 		worst = max(worst, d)
 	}
 	return max(worst, 1), slowestClasses(ranks)
+}
+
+// StepClassesAcrossDP states each rank's class times for one lockstep step, from one estimate
+// of each rank when the pricer can give both (DPClassStepPricer), else each rank's alone
+// (DPClassPricer); nil for a pricer that states none. kickGroup records each rank's own times
+// on that rank's own ledger, beside the group's slowest-rank figure (StepTimeClasses).
+func (g *DPGroup) StepClassesAcrossDP(b engine.Batch) []map[string]int64 {
+	per := g.rankBatches(b)
+	if p, ok := g.pricer.(DPClassStepPricer); ok {
+		_, ranks := p.StepTimesClassesAcrossDP(per)
+		return ranks
+	}
+	if p, ok := g.pricer.(DPClassPricer); ok {
+		return p.StepClassNanosAcrossDP(per)
+	}
+	return nil
 }
 
 // StepClassNanos implements engine.ClassTimed for the group: the step takes the slowest rank's time, so its classes are the slowest rank's (the rank whose class times sum highest; the first

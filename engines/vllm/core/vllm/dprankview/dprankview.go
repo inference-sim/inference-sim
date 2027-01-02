@@ -68,6 +68,23 @@ func (v *view) Schedule(now engine.Time) (engine.Batch, error) {
 // StepTime prices the group's lockstep step (the slowest rank's forward pass).
 func (v *view) StepTime(b engine.Batch) engine.Duration { return v.g.StepTime(b) }
 
+// StepTimeClasses prices the group's lockstep step and states where its time goes by kernel
+// class (engine.ClassPriced): the slowest rank's classes, per step, as the group's own
+// StepTimeClasses reduces them (the rank whose class times sum highest, of that step). The
+// leader driver prices the step it records through this, so the group's classes are stated
+// at the recording boundary (VAL-16: a data-parallel group reports the slowest rank's
+// classes, per step, not one rank's over the whole window).
+func (v *view) StepTimeClasses(b engine.Batch) (engine.Duration, map[string]int64) {
+	return v.g.StepTimeClasses(b)
+}
+
+// StepClassesAcrossDP states each rank's class times for one lockstep step, as the group's own
+// StepClassesAcrossDP states them, for the leader's driver to record each rank's own classes
+// on that rank's own ledger, beside the group's slowest-rank figure (#2827 review).
+func (v *view) StepClassesAcrossDP(b engine.Batch) []map[string]int64 {
+	return v.g.StepClassesAcrossDP(b)
+}
+
 // Complete applies the group's in-flight step on the leader's view. A member view schedules no
 // batch, so it has none to complete: any id is unknown to it.
 func (v *view) Complete(id engine.BatchID, o engine.Outcome, end engine.Time) (engine.Result, error) {
