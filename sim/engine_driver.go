@@ -583,14 +583,7 @@ func (e *driverQueuedEvent) run(d *EngineDriver) {
 	if leg != nil && leg.aborted {
 		return
 	}
-	if req.State == StateTimedOut {
-		return
-	}
-	if req.Deadline > 0 && req.Deadline <= e.at {
-		req.State = StateTimedOut
-		d.Metrics.TimedOutRequests++
-		d.Metrics.RecordTimeout(req)
-		d.done(req, e.at)
+	if req.State == StateTimedOut || d.expireAdmission(req, e.at) {
 		return
 	}
 	if d.refused != nil {
@@ -625,6 +618,19 @@ func (e *driverQueuedEvent) run(d *EngineDriver) {
 		d.schedule(dr.timeout)
 	}
 	d.stepAfterArrivals(e.at)
+}
+
+// expireAdmission checks the client deadline before handing off or dropping a
+// request. Until admission ends there is no driverTimeoutEvent for it.
+func (d *EngineDriver) expireAdmission(req *Request, now int64) bool {
+	if req.Deadline <= 0 || req.Deadline > now {
+		return false
+	}
+	req.State = StateTimedOut
+	d.Metrics.TimedOutRequests++
+	d.Metrics.RecordTimeout(req)
+	d.done(req, now)
+	return true
 }
 
 // KVTransferParamsTag is the engine.Request tag that carries a request's kv_transfer_params

@@ -619,6 +619,49 @@ func TestPDDrain_ImmediatePrefillAfterDecodeStarts(t *testing.T) {
 	h.checkDrops(t, reqs, drainAt, sim.DropUnservable)
 }
 
+func TestPDDrain_ImmediatePushAdmissionTimeout(t *testing.T) {
+	for _, role := range []PoolRole{PoolRolePrefill, PoolRoleDecode} {
+		t.Run(role.String(), func(t *testing.T) {
+			f := newPushFixture(1, 1, 1000, 1000)
+			f.cfg.InstanceLifecycle = InstanceLifecycleConfig{DrainPolicy: string(DrainPolicyImmediate)}
+			build := f.cfg.NewEngine
+			f.cfg.NewEngine = func(index int, conf sim.InstanceConfig) (*sim.EngineDriver, error) {
+				d, err := build(index, conf)
+				if err != nil {
+					return nil, err
+				}
+				return sim.NewEngineDriver(d.Engine(), sim.EngineDriverConfig{
+					Horizon: conf.Horizon, QueueingTime: func(*sim.Request) int64 { return 10 },
+				}), nil
+			}
+			reqs := pushRequests(1, 64, 3)
+			reqs[0].Deadline, reqs[0].SessionID = 5, "session"
+			h := pdDrainHarnessOf(f.cfg, reqs)
+			timeouts := 0
+			h.cs.sessionCallback = func(r *sim.Request, at int64) []*sim.Request {
+				timeouts++
+				if r.SessionID != "session" || r.ID != reqs[0].ID || r.State != sim.StateTimedOut || at != 8 {
+					t.Errorf("unexpected session callback for %s (%q) in state %v at %d", r.ID, r.SessionID, r.State, at)
+				}
+				return nil
+			}
+			h.scaleDownAt(8, role)
+			mustRun(t, h.cs)
+			fate, ok := h.cs.Fates().Fate(reqs[0].ID)
+			if !ok || fate.Fate != sim.FateTimedOut || fate.At != 8 || timeouts != 1 {
+				t.Errorf("fate %+v, session timeouts %d, want one timeout at 8", fate, timeouts)
+			}
+			m := h.cs.AggregatedMetrics()
+			if m.TimedOutRequests != 1 || m.DroppedUnservable != 0 || m.StillQueued != 0 {
+				t.Errorf("timeouts %d, drops %d, queued %d", m.TimedOutRequests, m.DroppedUnservable, m.StillQueued)
+			}
+			if measured := m.Measured(); measured.FailedRequests != 1 || measured.CancelledRequests != 0 {
+				t.Errorf("failed %d, cancelled %d, want one timeout only", measured.FailedRequests, measured.CancelledRequests)
+			}
+		})
+	}
+}
+
 // The second pair arrives at the drain tick. The first can be in admission,
 // writing KV, or already streaming. Neither can end a second time.
 func TestPDDrain_ImmediatePushMixedAdmission(t *testing.T) {

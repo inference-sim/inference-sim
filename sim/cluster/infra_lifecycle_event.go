@@ -160,20 +160,19 @@ func NewDrainPolicy(name DrainPolicyName) DrainPolicy {
 	}
 }
 
-// drainImmediate terminates the instance at once. Every request it holds, waiting or running, is
-// dropped as unservable (the instance's DroppedUnservable counts them, and each request's fate is
-// written, SIM-8); new requests are no longer routed to it, and its GPUs are released.
+// drainImmediate terminates the instance at once. Expired admissions time out.
+// The remaining requests drop as unservable. Each gets one fate (SIM-8).
 type drainImmediate struct{}
 
 func (d *drainImmediate) Drain(inst *InstanceSimulator, cs *ClusterSimulator) {
 	inst.TransitionTo(sim.InstanceStateDraining)
 
 	if cs != nil && inst.HasSim() {
-		// The drops are counted on the instance, and the cluster's books follow its counters as
+		// The instance counts drops and timeouts, and the cluster follows its counters as
 		// they do after any instance event (in-flight decrement, then the drain-completion check
 		// that terminates an empty draining instance and releases its GPUs).
 		before := countersOf(inst)
-		// The counter delta below owns the release of a dropped push leg.
+		// The counter delta below owns the release of an abandoned push leg.
 		wasInInstanceEvent := cs.inInstanceEvent
 		cs.inInstanceEvent = true
 		inst.Abandon(cs.clock)

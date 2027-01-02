@@ -9,11 +9,10 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
 
-// Abandon drops every live request on an instance at an IMMEDIATE drain.
-// Only requests that reached the engine need Finish. Admissions still count
-// as unservable and notify the cluster at the same tick, so it records the
-// request's fate (SIM-8) and stops the session. Callbacks run in request ID
-// order (R2). Abandon returns the number of drops.
+// Abandon ends every live request on an instance at an IMMEDIATE drain.
+// Only requests that reached the engine need Finish. Expired admissions
+// time out. All others count as unservable drops. Callbacks run at the
+// drain tick in request ID order (R2). Abandon returns only the drop count.
 func (d *EngineDriver) Abandon(now int64) int {
 	defer d.drainPeer(now)
 	requests := make([]*Request, 0, len(d.reqs))
@@ -39,6 +38,7 @@ func (d *EngineDriver) Abandon(now int64) int {
 	}
 
 	slices.SortFunc(requests, func(a, b *Request) int { return cmp.Compare(a.ID, b.ID) })
+	dropped := 0
 	for _, req := range requests {
 		if d.reqs[req.ID] != nil {
 			if err := d.eng.Finish(req.ID, engine.FinishAbort, now); err != nil {
@@ -48,7 +48,10 @@ func (d *EngineDriver) Abandon(now int64) int {
 			d.abandonWrites(req.ID, now)
 			d.dropReq(req.ID)
 			d.unserved = markUnserved(d.unserved, req.ID)
+		} else if d.expireAdmission(req, now) {
+			continue
 		}
+		dropped++
 		d.Metrics.DroppedUnservable++
 		d.Metrics.RecordUnserved(req, false)
 		if req.TTFTSet && req.ArrivalTime+req.FirstTokenTime <= now {
@@ -63,5 +66,5 @@ func (d *EngineDriver) Abandon(now int64) int {
 		req.State = StateQueued
 		d.done(req, now)
 	}
-	return len(requests)
+	return dropped
 }

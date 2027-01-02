@@ -984,6 +984,46 @@ func TestEngineDriver_AbandonIncludesAdmission(t *testing.T) {
 	}
 }
 
+func TestEngineDriver_AbandonHonorsAdmissionDeadline(t *testing.T) {
+	d := admissionDriver(t, 0, 10, plan.AdmissionQueue{WorkersPerServer: 1})
+	var done []string
+	d.OnRequestDone = func(req *Request, at int64) []*Request {
+		if at != 8 {
+			t.Errorf("%s ended at %d, want the drain tick 8", req.ID, at)
+		}
+		done = append(done, req.ID)
+		return nil
+	}
+	before := &Request{ID: "a", Deadline: 5}
+	equal := &Request{ID: "b", Deadline: 8}
+	later := &Request{ID: "c", Deadline: 9}
+	for _, r := range []*Request{later, equal, before} {
+		r.InputTokens, r.OutputTokens = tokens(2), tokens(1)
+		d.InjectArrival(r)
+	}
+	for d.HasPendingEvents() && d.PeekNextEventTime() < 8 {
+		d.ProcessNextEvent()
+	}
+	if !d.HasPendingEvents() || d.PeekNextEventTime() != 10 {
+		t.Fatal("expected admission to finish at 10")
+	}
+	if got := d.Abandon(8); got != 1 {
+		t.Errorf("drain dropped %d requests, want only c", got)
+	}
+	d.Run()
+	if before.State != StateTimedOut || equal.State != StateTimedOut || later.State != StateQueued {
+		t.Errorf("states %v, %v, %v, want two timeouts and a drop", before.State, equal.State, later.State)
+	}
+	if !reflect.DeepEqual(done, []string{"a", "b", "c"}) {
+		t.Errorf("callbacks %v, want [a b c] once each", done)
+	}
+	m := d.Metrics
+	if m.TimedOutRequests != 2 || m.DroppedUnservable != 1 || m.EngineAccepted != 0 || len(m.Requests) != 2 {
+		t.Errorf("timeouts %d, drops %d, accepted %d, rows %d",
+			m.TimedOutRequests, m.DroppedUnservable, m.EngineAccepted, len(m.Requests))
+	}
+}
+
 func TestEngineDriver_AbandonSkipsRetiredAdmissions(t *testing.T) {
 	d := admissionDriver(t, 10, 0, plan.AdmissionQueue{WorkersPerServer: 1})
 	leg := &Request{ID: "peer", InputTokens: tokens(2), OutputTokens: tokens(1)}

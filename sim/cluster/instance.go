@@ -562,8 +562,8 @@ func (i *InstanceSimulator) DrainWaitQueue(keep func(*sim.Request) bool) []*sim.
 	return i.drv.DrainWaiting(i.drv.Clock, keep)
 }
 
-// Abandon drops every request this instance holds, for an IMMEDIATE drain (sim.EngineDriver.Abandon),
-// and returns how many.
+// Abandon ends the instance's requests at an IMMEDIATE drain and returns the
+// number dropped, excluding admissions that timed out (sim.EngineDriver.Abandon).
 func (i *InstanceSimulator) Abandon(now int64) int { return i.drv.Abandon(now) }
 
 // EvictRequest removes a request from this instance due to gateway-level eviction.

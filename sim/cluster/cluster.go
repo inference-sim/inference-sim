@@ -667,12 +667,19 @@ func (cs *ClusterSimulator) wireInstance(inst *InstanceSimulator) {
 		if cs.sessionCallback == nil {
 			return nil
 		}
-		if parent != nil && doneOutcome(req) == DoneDropped {
+		if parent != nil && req.State != sim.StateCompleted {
+			if req.IsDecodeSubRequest && req.State == sim.StateTimedOut {
+				// decodeTimedOut reports this timeout to the session.
+				return nil
+			}
 			// Only the parent carries the session ID. Report a failed round
 			// without changing the original request shared with the gateway.
-			drop := *parent.OriginalRequest
-			drop.State = sim.StateQueued
-			req = &drop
+			failed := *parent.OriginalRequest
+			failed.State = sim.StateQueued
+			if req.State == sim.StateTimedOut {
+				failed.State = sim.StateTimedOut
+			}
+			req = &failed
 		}
 		for _, next := range cs.sessionCallback(req, clientAt) {
 			cs.pushArrival(next, next.ArrivalTime, &cs.workloadSender)
