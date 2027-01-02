@@ -93,6 +93,8 @@ type Engine struct {
 	pricer  Pricer
 	metrics *metrics.Model
 
+	frontendLoRA *metrics.LoRAActivity // shared only by ranks behind one endpoint
+
 	reqs map[string]*reqState
 	// hashSeed is the deployment's PYTHONHASHSEED (nil: unset), the root of every request's
 	// block-hash chain.
@@ -1167,6 +1169,7 @@ func (e *Engine) Finish(id string, _ engine.FinishReason, now engine.Time) error
 	st.finished = true
 	e.s.Abort([]string{id})
 	e.metrics.ForgetLoRA(id)
+	e.frontendLoRA.Forget(id)
 	e.pd.aborted(id)
 	if e.inFlight(id) {
 		// A batch in flight still names it: its entry goes once that batch completes (apply).

@@ -19,6 +19,7 @@ import (
 
 	core "github.com/inference-sim/inference-sim/engines/vllm/core/engine"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
+	engmetrics "github.com/inference-sim/inference-sim/engines/vllm/core/metrics"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/placement"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 )
@@ -45,6 +46,8 @@ import (
 // The iteration's own forward passes are what it prices; the group's all-reduce still ends
 // every iteration, so the contract keeps one iteration in flight.
 type DPGroup struct {
+	frontendLoRA *engmetrics.LoRAActivity
+
 	// settings are the resolved settings the group was built from, which its twins are built from, and
 	// rankPreempted counts the preemptions each rank's scheduler has made.
 	settings      settings
@@ -176,6 +179,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 		g.dp.Waves = append(g.dp.Waves, &core.Wave{PrefillScheduleInterval: st.dp.prefillInterval,
 			SyncInterval: st.dp.syncInterval})
 	}
+	g.configureLoRAFrontend()
 	if err := g.offsetPeerPorts(); err != nil {
 		return nil, err
 	}
@@ -716,6 +720,43 @@ func (g *DPGroup) PublishedCounter(family, source string) float64 {
 	return total
 }
 
+// One OutputProcessor sees every rank's outputs only with a single API server
+// (vllm/v1/engine/async_llm.py:937-967, vllm/v1/core/sched/scheduler.py:2840,3025-3031@3b3ffc97).
+// The host can override the engine block's client count before the first request.
+func (g *DPGroup) configureLoRAFrontend() {
+	if g.balancing != "" || g.settings.sched.MaxLoRAs == 0 {
+		return
+	}
+	if g.dp.LB.ClientCount() > 1 {
+		g.frontendLoRA = nil
+	} else if g.frontendLoRA == nil {
+		g.frontendLoRA = engmetrics.NewLoRAActivity(g.settings.sched.MaxLoRAs)
+	}
+	for _, rank := range g.ranks {
+		rank.e.frontendLoRA = g.frontendLoRA
+	}
+}
+
+// AdapterBatchLimit reports max_lora to the router. Zero omits the gauge
+// when BLIS cannot reproduce the API servers' combined publication.
+func (g *DPGroup) AdapterBatchLimit() int {
+	if g.dp.LB.ClientCount() > 1 {
+		return 0
+	}
+	return g.ranks[0].e.AdapterBatchLimit()
+}
+
+// PublishedLoRA reads the internal balancer's shared frontend.
+func (g *DPGroup) PublishedLoRA() (string, int64, bool) { return g.frontendLoRA.Published() }
+
+// RankPublishedLoRA reads one externally balanced endpoint.
+func (g *DPGroup) RankPublishedLoRA(rank int) (string, int64, bool) {
+	if g.dp.LB.ClientCount() > 1 {
+		return "", 0, false
+	}
+	return g.ranks[rank].e.PublishedLoRA()
+}
+
 // RankPublishedCounter reads the counter of a single externally balanced rank.
 func (g *DPGroup) RankPublishedCounter(rank int, family, source string) float64 {
 	return g.ranks[rank].e.PublishedCounter(family, source)
@@ -806,8 +847,16 @@ func (g *DPGroup) LastActive() []bool {
 // batch split cannot do for a Removed or Cleared event (it names no request).
 func (g *DPGroup) LastKVEventsByRank() [][]engine.KVEvent { return g.lastKVEvents }
 
-// Assumptions are the pricer's disclosed assumptions, as Engine reports them.
-func (g *DPGroup) Assumptions() []string { return g.ranks[0].e.Assumptions() }
+// Assumptions includes gaps in the router's view of the group.
+func (g *DPGroup) Assumptions() []string {
+	a := g.ranks[0].e.Assumptions()
+	if g.settings.sched.MaxLoRAs > 0 && g.dp.LB.ClientCount() > 1 {
+		// Prometheus sums timestamps for identical labels across processes
+		// (vllm/v1/metrics/loggers.py:1106-1126@3b3ffc97).
+		return append(slices.Clip(a), "vllm:lora_requests_info omitted from router metrics: BLIS does not model how multiple API servers combine LoRA reports")
+	}
+	return a
+}
 
 // Plan implements engine.Planned: the pool's plan, which every rank states its transfers against. The
 // ranks differ in the node they sit on, which a transfer states, not in the plan.

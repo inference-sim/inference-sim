@@ -173,6 +173,9 @@ func (e *Engine) finishStep(b core.Batch, emitted map[string]int, drafts []metri
 	}
 	before := e.series.counts(e.metrics)
 	transfers := e.metrics.Step(st)
+	if e.frontendLoRA != nil {
+		e.frontendLoRA.Record(st)
+	}
 	e.series.record(int64(at), before, e.metrics, transfers)
 }
 

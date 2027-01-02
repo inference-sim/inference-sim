@@ -73,7 +73,10 @@ func (g *DPGroup) SetFrontend(f Frontend) error {
 				return err
 			}
 		}
-		return g.dp.LB.SetClientCount(f.APIServerCount)
+		if err := g.dp.LB.SetClientCount(f.APIServerCount); err != nil {
+			return err
+		}
+		g.configureLoRAFrontend()
 	}
 	return nil
 }

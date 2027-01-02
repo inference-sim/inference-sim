@@ -18,6 +18,9 @@ func TestLoRARequestsInfoReportsGPUSlots(t *testing.T) {
 		{"larger_cpu_cache", "max_loras: 2\nmax_cpu_loras: 16\n", 16, `max_lora="2"`},
 		{"default_cpu_cache", "max_loras: 4\n", 4, `max_lora="4"`},
 		{"disabled", "", 0, ""},
+		{"one_server_dp", "data_parallel_size: 2\nmax_loras: 2\napi_server_count: 1\n", 0, `max_lora="2"`},
+		{"multi_server_dp", "data_parallel_size: 2\nmax_loras: 2\napi_server_count: 2\n", 0, ""},
+		{"disabled_dp", "data_parallel_size: 2\n", 0, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dep := testDeployment(1)
@@ -37,7 +40,7 @@ func TestLoRARequestsInfoReportsGPUSlots(t *testing.T) {
 			_, series, found := strings.Cut(metrics, "vllm:lora_requests_info{")
 			if tc.wantLabel == "" {
 				if found {
-					t.Fatal("unexpected vllm:lora_requests_info with LoRA disabled")
+					t.Fatal("unexpected vllm:lora_requests_info")
 				}
 				return
 			}

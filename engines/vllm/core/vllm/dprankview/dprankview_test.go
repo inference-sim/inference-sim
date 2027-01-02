@@ -3,6 +3,7 @@
 package dprankview_test
 
 import (
+	"strings"
 	"testing"
 
 	vllm "github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
@@ -15,9 +16,14 @@ import (
 // public Factory, so this external test does not reach the vllm package's internal helpers.
 func externalGroup(t *testing.T) *vllm.DPGroup {
 	t.Helper()
+	return externalGroupWith(t, "")
+}
+
+func externalGroupWith(t *testing.T, extra string) *vllm.DPGroup {
+	t.Helper()
 	cfg := "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 32\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
 		"async_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 4\n" +
-		"enable_prefix_caching: true\ndata_parallel_external_lb: true\n"
+		"enable_prefix_caching: true\ndata_parallel_external_lb: true\n" + extra
 	var n yaml.Node
 	if err := yaml.Unmarshal([]byte(cfg), &n); err != nil {
 		t.Fatal(err)
@@ -210,5 +216,69 @@ func TestEndpointViewsExposeTieringMetricsPerRank(t *testing.T) {
 		if got, want := len(q.OffloadTieringMetrics()), len(g.RankOffloadTieringMetrics(r)); got != want {
 			t.Errorf("endpoint view %d OffloadTieringMetrics has %d families, its rank has %d: the view must forward its own rank's series", r, got, want)
 		}
+	}
+}
+
+func TestLoRAActivityStaysOnItsEndpoint(t *testing.T) {
+	views := dprankview.NewEndpointViews(externalGroupWith(t, "max_loras: 1\nmax_cpu_loras: 8\n"))
+	for i, name := range []string{"a", "b"} {
+		r := mkreq(name, 16)
+		r.Adapter = name
+		if err := views[i].Add(r, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := views[0].Schedule(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := views[0].Complete(b.ID, engine.Outcome{}, 100); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"a", "b", "", ""} {
+		q, ok := views[i].(interface {
+			AdapterBatchLimit() int
+			PublishedLoRA() (string, int64, bool)
+		})
+		if !ok || q.AdapterBatchLimit() != 1 {
+			t.Fatalf("rank %d: missing or wrong batch limit", i)
+		}
+		if names, at, ok := q.PublishedLoRA(); names != want || (want != "" && (!ok || at != 100)) {
+			t.Errorf("rank %d: got %q at %d, published=%v, want %q", i, names, at, ok, want)
+		}
+	}
+}
+
+func TestExternalLoRAWithTwoAPIServers(t *testing.T) {
+	g := externalGroupWith(t, "max_loras: 1\n")
+	if err := g.SetFrontend(vllm.Frontend{APIServerCount: 2}); err != nil {
+		t.Fatal(err)
+	}
+	views := dprankview.NewEndpointViews(g)
+	r := mkreq("r", 16)
+	r.Adapter = "a"
+	if err := views[1].Add(r, 0); err != nil {
+		t.Fatal(err)
+	}
+	b, err := views[0].Schedule(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := views[0].Complete(b.ID, engine.Outcome{}, 100); err != nil {
+		t.Fatal(err)
+	}
+	v := views[1].(interface {
+		AdapterBatchLimit() int
+		PublishedLoRA() (string, int64, bool)
+		Assumptions() []string
+	})
+	if v.AdapterBatchLimit() != 0 {
+		t.Error("unexpected LoRA gauge on an external endpoint with two API servers")
+	}
+	if names, _, ok := v.PublishedLoRA(); ok {
+		t.Errorf("two API servers reported %q", names)
+	}
+	if !strings.Contains(strings.Join(v.Assumptions(), " "), "vllm:lora_requests_info") {
+		t.Error("missing multiprocess LoRA assumption")
 	}
 }
